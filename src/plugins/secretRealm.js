@@ -843,11 +843,16 @@ export const applyConsumableEffectsOf = (units = [], effects = []) => {
 }
 
 /**
- * 回血丹口径（2026-11-17 战斗模型批）。
+ * 回血丹口径（2026-11-17 战斗模型批；**2026-11-28 #4 起读单品 `effect.value`**）。
  *
  * **每层自动服 1 粒**：单位当前血量 ≤ `thresholdPct` 时吃一粒，回 `healRatio × 上限`；
- * 一个单位一层最多吃一粒（不叠加、没拿到的硬扛）。`healRatio` 每阶相同 = 30%。
+ * 一个单位一层最多吃一粒（不叠加、没拿到的硬扛）。
+ * `healRatio` 是**兜底值**：条目带 `effect.value` 时以单品为准（三阶差异化 30 / 35 / 40%，
+ * 《百艺配方设计方针》§1.5），没带（老档 / 未配效果的条目）才退回全局 30%。
  * 不消耗 rng —— 加药不能改变战斗随机序列。
+ *
+ * ⚠ 全局 30% 仍然是 `HEAL_PILL_TUNING.healRatio`，现有三条回血丹的 `value` 也都是 0.3，
+ *   所以这次改口对现有数据**逐位不变**；`sim:buff` 的二 / 三阶装载才真正用到 35 / 40%。
  */
 export const HEAL_PILL_TUNING = {
   healRatio: 0.3,
@@ -859,7 +864,8 @@ export const HEAL_PILL_TUNING = {
  * 层间自动服回血丹（2026-11-17 战斗模型批）。
  *
  * 每个**活着且在场**的单位：当前血量 ≤ `thresholdPct × 上限` 时吃 1 粒，
- * 回 `healRatio × 上限`（每阶都是 30%）。一个单位一层最多 1 粒；药不够就硬扛。
+ * 回 `healRatio × 上限`（条目带 `effect.value` 时以单品为准：30 / 35 / 40%）。
+ * 一个单位一层最多 1 粒；药不够就硬扛。
  * 就地扣 `stock[].remaining`，返回消耗账本（按 `itemId` 合并由调用方做）。
  */
 export const consumeHealPillsOf = (units = [], stock = [], options = {}) => {
@@ -874,7 +880,10 @@ export const consumeHealPillsOf = (units = [], stock = [], options = {}) => {
     if (num(unit.currentHealth, max) / max > thresholdPct) continue
     const entry = takeConsumableOf(list)
     if (!entry) continue
-    unit.currentHealth = Math.min(max, num(unit.currentHealth, 0) + max * healRatio)
+    // 单品 `recover` 的 value 优先（三阶 30 / 35 / 40%）；缺省 / 脏值退回全局
+    const itemRatio = num(entry.effect?.value, 0)
+    const ratio = itemRatio > 0 && itemRatio <= 1 ? itemRatio : healRatio
+    unit.currentHealth = Math.min(max, num(unit.currentHealth, 0) + max * ratio)
     spent.push({
       itemId: entry.itemId,
       baseId: entry.baseId,

@@ -250,12 +250,17 @@ check('四图：诸猎人山口', L2?.name, '诸猎人山口')
 check('四图：长岭关外', L3?.name, '长岭关外')
 check('四图：飞鹰镇外', L4?.name, '飞鹰镇外')
 check(
-  '四图事件数 17 / 18 / 18 / 18（前两张多残碑）',
+  '四图事件数 19 / 20 / 21 / 20（前两张多残碑；2026-11-28 料源补齐 叶/果/藤）',
   [L1.events.length, L2.events.length, L3.events.length, L4.events.length].join(','),
-  '17,18,18,18'
+  '19,20,21,20'
 )
 const allEvents = [L1, L2, L3, L4].flatMap(location => location.events)
-check('事件 id 全局唯一', new Set(allEvents.map(event => event.id)).size, 71)
+check('事件 id 全局唯一', new Set(allEvents.map(event => event.id)).size, 80)
+check('练气四图都有叶 / 果 / 藤（2026-11-28 掉落调平）', [L1, L2, L3, L4].every(location =>
+  ['叶', '果', '藤'].every(type =>
+    location.events.some(event => (event.reward?.items || []).some(spec => (spec.types || []).includes(type)))
+  )
+), true)
 check(
   '事件大类都在七类内',
   allEvents.every(event => CATEGORY_ORDER.includes(event.category)),
@@ -315,9 +320,11 @@ check('灵果园 → 灵材 / 果', `${firstItemOf(orchard).category}/${firstIte
 const flowerPatch = rollExploreEvent({ location: L1, eventId: 'cl_flower', playerLevel: 1, rng: () => 0.5 })
 check('灵花丛 → 灵材 / 花', `${firstItemOf(flowerPatch).category}/${firstItemOf(flowerPatch).itemType}`, '灵材/花')
 const tea = rollExploreEvent({ location: L4, eventId: 'fy_tea', playerLevel: 9, rng: () => 0.5 })
-check('灵茶园 → 灵材（叶/花/果）', firstItemOf(tea).category, '灵材')
-checkTrue('灵茶园 fallback 到同阶花/果', ['叶', '花', '果'].includes(firstItemOf(tea).itemType))
-check('灵茶园兜底 = 二阶（练气段高阶）', firstItemOf(tea).tier, 2)
+check('灵茶园 → 灵材 / 叶', `${firstItemOf(tea).category}/${firstItemOf(tea).itemType}`, '灵材/叶')
+// 2026-11-28：叶没有四阶底材，mixed + fallback 会被花/果抢走 ⇒ 固定段内低阶
+check('灵茶园固定段内低阶（练气 = 一阶）', firstItemOf(tea).tier, 1)
+const teaCore = rollExploreEvent({ location: locationById('xiaomoyuan'), eventId: 'xm_tea', playerLevel: 30, rng: () => 0.5 })
+check('灵茶园在金丹段仍掉叶（三阶）', `${firstItemOf(teaCore).itemType}/${firstItemOf(teaCore).tier}`, '叶/3')
 const wildHerb = rollExploreEvent({ location: L1, eventId: 'cl_herb', playerLevel: 1, rng: () => 0.5 })
 check('发现灵植 → 灵植', firstItemOf(wildHerb).category, '灵植')
 const vine = rollExploreEvent({ location: L2, eventId: 'zl_vine', playerLevel: 3, rng: () => 0.5 })
@@ -694,9 +701,9 @@ check(
   '11,14,17,20'
 )
 check(
-  '筑基四图事件数 16 / 17 / 18 / 18',
+  '筑基四图事件数 18 / 19 / 21 / 20（2026-11-28 料源补齐）',
   baseMaps.map(location => location.events.length).join(','),
-  '16,17,18,18'
+  '18,19,21,20'
 )
 check(
   '筑基四图段内高阶 0 / 30 / 60 / 90%',
@@ -705,7 +712,7 @@ check(
 )
 const everyEvent = [...locations].flatMap(location => location.events)
 check('十六图事件 id 全局唯一', new Set(everyEvent.map(event => event.id)).size, everyEvent.length)
-check('十六图事件总数 209', everyEvent.length, 209)
+check('十六图事件总数 236（2026-11-28 料源补齐 +27）', everyEvent.length, 236)
 check(
   '十六图权重合计 100',
   [...locations]
@@ -777,9 +784,9 @@ check(
   '21,24,27,30'
 )
 check(
-  '金丹四图事件数 16 / 17 / 18 / 18',
+  '金丹四图事件数 18 / 19 / 21 / 20（2026-11-28 料源补齐）',
   coreMaps.map(location => location.events.length).join(','),
-  '16,17,18,18'
+  '18,19,21,20'
 )
 check(
   '金丹四图段内高阶 0 / 30 / 60 / 90%',
@@ -1598,6 +1605,19 @@ const pillEmpty = makeUnit({ uid: 'h3', source: 'player', name: '庚', stats: { 
 pillEmpty.currentHealth = 10
 consumeHealPillsOf([pillEmpty], noPillStock)
 check('回血丹：没药就硬扛（血量不变）', pillEmpty.currentHealth, 10)
+// 6b-2) 三阶差异化（2026-11-28 #4）：条目带 effect.value 时**按单品回**，30 / 35 / 40%
+const RECOVER35 = { type: 'recover', value: 0.35, scope: 'floor' }
+const pill35Stock = normalizeConsumableStockOf({ heal: [potionEntry('h35', 2, RECOVER35, 1)] })
+const pill35 = makeUnit({ uid: 'h4', source: 'player', name: '辛', stats: { health: 100, maxHealth: 100, damage: 10, defense: 10, speed: 10 } })
+pill35.currentHealth = 50
+consumeHealPillsOf([pill35], pill35Stock)
+check('回血丹：单品 35% 覆盖全局 30%', pill35.currentHealth, 85)
+// 老档 / 未配效果的条目（effect 为空）退回全局 30%
+const pillBareStock = normalizeConsumableStockOf({ heal: [potionEntry('hbare', 1, null, 1)] })
+const pillBare = makeUnit({ uid: 'h5', source: 'player', name: '壬', stats: { health: 100, maxHealth: 100, damage: 10, defense: 10, speed: 10 } })
+pillBare.currentHealth = 50
+consumeHealPillsOf([pillBare], pillBareStock)
+check('回血丹：条目无 effect 退回全局 30%', pillBare.currentHealth, 80)
 
 // 6c) 层间余血 / 倒地到段末（2026-11-17）：坦克带 1 血脆皮连打一段
 //   · 脆皮速度最快、第 1 层出手后被打倒 → 第 2 层起不再出场（旧口径会满血复活）

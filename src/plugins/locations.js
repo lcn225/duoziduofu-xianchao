@@ -122,7 +122,8 @@ export const locations = [
         text: '一处野果林挂满{灵果名}，你攀枝摘了数枚，揣入囊中。',
         reward: {
           stones: [0, 3],
-          items: [{ category: '灵材', types: ['果'], count: [1, 2], tierPolicy: 'mixed' }]
+          // 2026-11-28：果没有四阶底材 ⇒ 固定段内低阶
+          items: [{ category: '灵材', types: ['果'], count: [1, 2], tierPolicy: 'low' }]
         }
       },
       {
@@ -748,16 +749,15 @@ export const locations = [
         id: 'fy_tea',
         name: '灵茶园',
         category: 'gatherHerb',
-        // 叶属于灵材；池子里「叶」目前只到二阶，找不到同阶时换同阶花/果
+        // 2026-11-28：叶没有四阶底材，mixed + fallback 会被花/果抢走 ⇒ 固定段内低阶
         text: '一处废弃茶园，几株老茶树上还挂着{灵叶名}，你摘了一兜，清香扑鼻。',
         reward: {
           stones: [0, 96],
           items: [{
             category: '灵材',
             types: ['叶'],
-            fallbackTypes: ['花', '果'],
-            count: [1, 2],
-            tierPolicy: 'mixed'
+            count: [2, 3],
+            tierPolicy: 'low'
           }]
         }
       },
@@ -1022,7 +1022,8 @@ export const locations = [
         text: '驿道旁一片无人打理的果林，枝头还挂着{灵果名}，你攀枝摘了数枚。',
         reward: {
           stones: [0, 210],
-          items: [{ category: '灵材', types: ['果'], count: [1, 2], tierPolicy: 'mixed' }]
+          // 2026-11-28：果没有四阶底材 ⇒ 固定段内低阶
+          items: [{ category: '灵材', types: ['果'], count: [1, 2], tierPolicy: 'low' }]
         }
       },
       {
@@ -1205,7 +1206,8 @@ export const locations = [
         text: '一株不知长了几百年的古藤缠满岩壁，藤心沁着灵气，你割了几段下来。',
         reward: {
           stones: [0, 280],
-          items: [{ category: '灵植', types: ['树', '草'], count: [1, 1], tierPolicy: 'mixed' }]
+          // 2026-11-28：文案是古藤，掉落也回藤（原先误掉树/草）
+          items: [{ category: '灵植', types: ['藤', '树'], count: [1, 1], tierPolicy: 'mixed' }]
         }
       },
       // —— 采集·灵材 3 ——
@@ -1615,16 +1617,15 @@ export const locations = [
         id: 'dh_tea',
         name: '灵茶园',
         category: 'gatherHerb',
-        // 叶属于灵材；池子里「叶」找不到同阶时换同阶花/果
+        // 2026-11-28：叶没有四阶底材，mixed + fallback 会被花/果抢走 ⇒ 固定段内低阶
         text: '断崖背风处竟有一片野茶树，叶背泛红，是地火养出的{灵叶名}，你采了一兜。',
         reward: {
           stones: [0, 420],
           items: [{
             category: '灵材',
             types: ['叶'],
-            fallbackTypes: ['花', '果'],
-            count: [1, 2],
-            tierPolicy: 'mixed'
+            count: [2, 3],
+            tierPolicy: 'low'
           }]
         }
       },
@@ -1875,7 +1876,8 @@ export const locations = [
         text: '一株野果树泡在黑水里，果子却红得发亮。你袖袍一拂，{灵果名}尽数落入掌心。',
         reward: {
           stones: [0, 630],
-          items: [{ category: '灵材', types: ['果'], count: [1, 2], tierPolicy: 'mixed' }]
+          // 2026-11-28：果没有四阶底材 ⇒ 固定段内低阶
+          items: [{ category: '灵材', types: ['果'], count: [1, 2], tierPolicy: 'low' }]
         }
       },
       {
@@ -2059,7 +2061,8 @@ export const locations = [
         text: '一株不知年岁的古藤从河堤垂进水里，你截了一段，藤心沁着水灵气。',
         reward: {
           stones: [0, 840],
-          items: [{ category: '灵植', types: ['树', '草'], count: [1, 1], tierPolicy: 'mixed' }]
+          // 2026-11-28：文案是古藤，掉落也回藤（原先误掉树/草）
+          items: [{ category: '灵植', types: ['藤', '树'], count: [1, 1], tierPolicy: 'mixed' }]
         }
       },
       // —— 采集·灵材 3 ——
@@ -2470,16 +2473,15 @@ export const locations = [
         id: 'xm_tea',
         name: '灵茶园',
         category: 'gatherHerb',
-        // 叶属于灵材；池子里「叶」找不到同阶时换同阶花/果
+        // 2026-11-28：叶没有四阶底材，mixed + fallback 会被花/果抢走 ⇒ 固定段内低阶
         text: '崖背风处有一片野茶树，叶背泛黑，是魔气养出的{灵叶名}。你袖袍一拂，采了一兜。',
         reward: {
           stones: [0, 1260],
           items: [{
             category: '灵材',
             types: ['叶'],
-            fallbackTypes: ['花', '果'],
-            count: [1, 2],
-            tierPolicy: 'mixed'
+            count: [2, 3],
+            tierPolicy: 'low'
           }]
         }
       },
@@ -2669,6 +2671,71 @@ export const locations = [
     ]
   }
 ]
+
+// ---------- 料源补齐（2026-11-28，用户拍板「补事件 + 掉落调平」） ----------
+//
+// 问题（`npm run audit:materials` 实测）：叶 / 果 / 藤 只在少数图上掉，
+// 而玩家实际刷的是段末图 ⇒ 符箓（每层 1 张）与丹药的料几乎没来源。
+// 口径：**每张图都要有叶 / 果 / 藤三路料源**——灵茶园 / 灵果园 / 古藤崖。
+//
+// 为什么不手抄 27 份：文案与数值完全同构，只有灵石区间跟图走；统一模板、
+// 从该图现有采集事件取 `stones`，缺哪类补哪类。生成后与手写事件结构一致。
+// ⚠ 会改变 `locations` 的 events（模块初始化时 push）——断言里的「事件数」跟着改。
+const RESOURCE_GATHER_SPECS = [
+  {
+    key: 'tea',
+    name: '灵茶园',
+    text: '一处废弃茶园，几株老茶树上还挂着{灵叶名}，你摘了一兜，清香扑鼻。',
+    category: 'gatherHerb',
+    hasType: '叶',
+    // 叶没有四阶底材：**必须 low**，否则金丹段会被 fallback 抢成花/果
+    items: [{ category: '灵材', types: ['叶'], count: [2, 3], tierPolicy: 'low' }]
+  },
+  {
+    key: 'orchard',
+    name: '灵果园',
+    text: '一处野果林挂满{灵果名}，你攀枝摘了数枚，揣入囊中。',
+    category: 'gatherHerb',
+    hasType: '果',
+    // 果没有四阶底材：同叶，走段内低阶
+    items: [{ category: '灵材', types: ['果'], count: [1, 2], tierPolicy: 'low' }]
+  },
+  {
+    key: 'vine',
+    name: '古藤崖',
+    text: '崖壁上一株不知年岁的古藤缠满岩缝，藤心沁着灵气，你割了几段下来。',
+    category: 'gatherHerb',
+    hasType: '藤',
+    items: [{ category: '灵植', types: ['藤', '树'], count: [1, 2], tierPolicy: 'mixed' }]
+  }
+]
+
+const eventDropsTypeOf = (event, type) =>
+  (event?.reward?.items || []).some(spec => (spec.types || []).includes(type))
+
+/** 新事件沿用该图第一条采集事件的灵石区间（同图同档，不另造一套价） */
+const resourceStonesOf = location => {
+  const anchor = (location.events || []).find(event => event.category === 'gatherHerb')
+  return Array.isArray(anchor?.reward?.stones) ? [...anchor.reward.stones] : [0, 0]
+}
+
+for (const location of locations) {
+  const prefix = String(location.events?.[0]?.id || location.id).split('_')[0]
+  const stones = resourceStonesOf(location)
+  for (const spec of RESOURCE_GATHER_SPECS) {
+    if ((location.events || []).some(event => eventDropsTypeOf(event, spec.hasType))) continue
+    location.events.push({
+      id: `${prefix}_${spec.key}`,
+      name: spec.name,
+      category: spec.category,
+      text: spec.text,
+      reward: {
+        stones: [...stones],
+        items: spec.items.map(one => ({ ...one, types: [...one.types] }))
+      }
+    })
+  }
+}
 
 /**
  * 子嗣历练的简化大类权重（《探索系统》§七，2026-10-20 拍板）。
