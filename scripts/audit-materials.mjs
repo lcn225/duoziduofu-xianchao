@@ -34,12 +34,8 @@ import {
   itemTypeTotalsOfAcc,
   sweepExpectationOf
 } from './lib/audit-sources.mjs'
-import {
-  DEFAULT_LOADOUT,
-  designRecipeById,
-  outputCountOf,
-  recipesOfTier
-} from './lib/design-recipes.mjs'
+import { outputCountOf, recipeById, recipesOfTier } from '../src/plugins/arts.js'
+import { DEFAULT_LOADOUT } from './lib/buff-loadout.mjs'
 import { MATERIAL_BOX_UNITS } from '../src/plugins/chest.js'
 import { locations as LOCATIONS } from '../src/plugins/locations.js'
 
@@ -216,7 +212,7 @@ for (const segment of segments) {
   )
   let runOk = 0
   for (const slot of ['potion', 'talisman', 'array', 'heal']) {
-    const recipe = designRecipeById(loadout[slot].recipeId)
+    const recipe = recipeById(loadout[slot].recipeId)
     if (!recipe) continue
     const need = RUN_NEED[slot]
     const perBatch = outputCountOf(recipe)

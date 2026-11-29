@@ -31,7 +31,7 @@ import {
   stonesOfAcc,
   sweepExpectationOf
 } from './lib/audit-sources.mjs'
-import { outputCountOf, recipesOfTier } from './lib/design-recipes.mjs'
+import { outputCountOf, recipesOfTier } from '../src/plugins/arts.js'
 
 const arg = (name, fallback) => {
   const hit = process.argv.slice(2).find(a => a.startsWith(`--${name}=`))

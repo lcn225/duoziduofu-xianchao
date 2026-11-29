@@ -146,12 +146,14 @@ check(
   true
 )
 check(
-  '配方：灵器都是 1 阶（练气段个人产二阶）',
-  [...new Set(RECIPES.filter(r => r.output?.kind === '灵器').map(r => r.tier))],
-  [1]
+  '配方：灵器底材阶 = 配方阶（个人产同系列高一阶）',
+  RECIPES.filter(r => r.output?.kind === '灵器').every(
+    r => Number(itemById(r.output.baseId)?.tier) === Number(r.tier)
+  ),
+  true
 )
-check('配方：炼器 7 条（凡俗 3 + 灵器 4）', recipesOfArt('forge').length, 7)
-check('开局配方：7 条都认得', STARTER_RECIPE_IDS.length, 7)
+check('配方：炼器 12 条（凡俗 3 + 核心 9）', recipesOfArt('forge').length, 12)
+check('开局配方：6 条都认得', STARTER_RECIPE_IDS.length, 6)
 check('开局配方：都指向存在的配方', STARTER_RECIPE_IDS.every(id => !!recipeById(id)), true)
 
 // ================= 二、熟练度（五档，2026-11-20） =================
@@ -391,15 +393,15 @@ tier2.arts.selected = ['alchemy']
 tier2.arts.knownRecipes = ['alchemy_xuanyuan']
 tier2.arts.activeRecipe = { alchemy: 'alchemy_xuanyuan' }
 tier2.items = [mat('c1', 'cao_1', '草', 1, 20), mat('f1', 'hua_1', '花', 1, 20)]
-// 图纸门槛：二阶配方要**一阶表**精通（500 经验）；不到就 blocked
-check('store：二阶配方 skill 门槛 = 精通（下标 2）', recipeById('alchemy_xuanyuan').skill, 2)
-check('store：炼阵豁免（skill = 0）', recipeById('array_juling').skill, 0)
-tier2.arts.skill.alchemy = 499
-check('store：经验 499 时二阶配方 blocked = skill',
-  tier2.advanceArtRound('alchemy').blocked, 'skill')
-tier2.arts.skill.alchemy = 500 // 一阶表精通
-for (let i = 0; i < 2; i += 1) tier2.advanceArtRound('alchemy')
-check('store：二阶配方完成一次 +3 经验', tier2.arts.skill.alchemy, 503)
+// 图纸门槛（2026-11-28 改口）：二阶以下只吃残页；三阶 = 大师（一阶表 2,000 轮）
+check('store：二阶配方不要熟练度门（skill = 0）', recipeById('alchemy_xuanyuan').skill, 0)
+check('store：三阶配方要大师（skill = 3）', recipeById('alchemy_xuling').skill, 3)
+check('store：三阶炼阵也要大师（豁免已删）', recipeById('array_dajuling').skill, 3)
+tier2.arts.skill.alchemy = 0
+const gateFree = tier2.advanceArtRound('alchemy')
+check('store：0 经验也能做二阶（不 blocked）', gateFree?.blocked, undefined)
+for (let i = 0; i < 3; i += 1) tier2.advanceArtRound('alchemy')
+check('store：二阶配方完成一次 +3 经验', tier2.arts.skill.alchemy, 3)
 check('store：二阶 1,500 经验 = 精通', proficiencyOf(1500, 2).name, '精通')
 
 // ================= 七之三、道法万物（反哺） =================
@@ -443,7 +445,7 @@ const legacy = makeStore({
 check('迁移：老档跑一次 = true', legacy.migrateArtsV2(), true)
 check('迁移：版本号变 2', legacy.arts.artsVersion, 2)
 check('迁移：默认不勾', legacy.arts.selected, [])
-check('迁移：补学灵器配方', legacy.arts.knownRecipes.length, 7)
+check('迁移：补学灵器配方', legacy.arts.knownRecipes.length, 6)
 check('迁移：保留累计产出', legacy.arts.crafted.forge, 12)
 check('迁移：幂等（第二次 false）', legacy.migrateArtsV2(), false)
 
@@ -470,16 +472,21 @@ check(
 
 // ================= 九、B11-a2：三艺 / 残页 / 解锁 / 消耗品 =================
 check(
-  '三艺：炼丹 8 条（4 一阶 + 3 二阶 + 1 三阶；2026-11-17 加三条回血丹）',
+  '三艺：炼丹 9 条（3 一阶 + 3 二阶 + 3 三阶）',
   recipesOfArt('alchemy').map(r => r.tier).sort(),
-  [1, 1, 1, 1, 2, 2, 2, 3]
+  [1, 1, 1, 2, 2, 2, 3, 3, 3]
 )
 check(
-  '三艺：制符 5 条（3 一阶 + 2 二阶）',
+  '三艺：制符 9 条（3 一阶 + 3 二阶 + 3 三阶）',
   recipesOfArt('talisman').map(r => r.tier).sort(),
-  [1, 1, 1, 2, 2]
+  [1, 1, 1, 2, 2, 2, 3, 3, 3]
 )
-check('三艺：炼阵 3 条且全部二阶（骨材最低二阶）', recipesOfArt('array').map(r => r.tier), [2, 2, 2])
+check(
+  '三艺：炼阵 9 条（3 一阶 + 3 二阶 + 3 三阶）',
+  recipesOfArt('array').map(r => r.tier).sort(),
+  [1, 1, 1, 2, 2, 2, 3, 3, 3]
+)
+check('配方：全表 39 条', RECIPES.length, 39)
 check(
   '三艺：消耗品只有丹药 / 符箓 / 阵法三类',
   [
@@ -489,8 +496,14 @@ check(
   ].sort(),
   ['丹药', '符箓', '阵法']
 )
-check('三艺：二阶配方要 10 张残页', fragmentsNeededOf(recipeById('alchemy_xuanyuan')), 10)
-check('三艺：一阶配方免残页', fragmentsNeededOf(recipeById('alchemy_huichun')), 0)
+check('三艺：二阶配方要 5 张残页', fragmentsNeededOf(recipeById('alchemy_xuanyuan')), 5)
+check('三艺：三阶配方要 8 张残页', fragmentsNeededOf(recipeById('alchemy_xuling')), 8)
+check('三艺：一阶配方免残页', fragmentsNeededOf(recipeById('alchemy_huixue')), 0)
+check(
+  '配方：二阶不要熟练度门 / 三阶要大师',
+  [recipeById('alchemy_xuanyuan').skill, recipeById('alchemy_xuling').skill, recipeById('array_xiaojuling').skill],
+  [0, 3, 0]
+)
 check('三艺：开局只送炼器', STARTER_ARTS, ['forge'])
 
 // 解锁：第一张残页 → 解锁该艺 + 补一阶配方
@@ -507,11 +520,11 @@ check(
   true
 )
 check('解锁：第一张残页还没学会二阶配方', unlockStore.arts.knownRecipes.includes('alchemy_xuanyuan'), false)
-check('解锁：残页记到 1/10', unlockStore.arts.recipeFragments.alchemy_xuanyuan, 1)
+check('解锁：残页记到 1/5', unlockStore.arts.recipeFragments.alchemy_xuanyuan, 1)
 let lastFrag = firstFrag
-for (let i = 0; i < 9; i += 1) lastFrag = unlockStore.gainRecipeFragment('alchemy_xuanyuan')
-check('残页：集齐 10 张自动学会', lastFrag.learned && unlockStore.arts.knownRecipes.includes('alchemy_xuanyuan'), true)
-check('残页：一阶配方不收残页', unlockStore.gainRecipeFragment('alchemy_huichun').success, false)
+for (let i = 0; i < 4; i += 1) lastFrag = unlockStore.gainRecipeFragment('alchemy_xuanyuan')
+check('残页：集齐 5 张自动学会', lastFrag.learned && unlockStore.arts.knownRecipes.includes('alchemy_xuanyuan'), true)
+check('残页：一阶配方不收残页', unlockStore.gainRecipeFragment('alchemy_huixue').success, false)
 check('残页：已学会的不再收', unlockStore.gainRecipeFragment('alchemy_xuanyuan').success, false)
 
 // P62 第三刀（2026-11-15）：残页池改成「静态池 + 按 knownRecipes 数组缓存」。
@@ -537,10 +550,10 @@ check(
 // 境界段门：配方阶 = 境界段，不是物品阶
 const gateStore = makeStore()
 gateStore.arts.unlockedArts = ['forge', 'alchemy', 'array']
-gateStore.arts.knownRecipes = [...STARTER_RECIPE_IDS, 'array_juling', 'alchemy_huichun']
+gateStore.arts.knownRecipes = [...STARTER_RECIPE_IDS, 'array_juling', 'alchemy_juqi']
 gateStore.realmTier = 'qi'
 check('境界：练气做不了二阶阵法', gateStore.activeRecipeOf('array'), null)
-check('境界：练气能排一阶丹方', gateStore.activeRecipeOf('alchemy')?.id, 'alchemy_huichun')
+check('境界：练气能排一阶丹方', gateStore.activeRecipeOf('alchemy')?.id, 'alchemy_juqi')
 check('境界：练气选不了二阶阵法', gateStore.setArtRecipe('array', 'array_juling'), false)
 gateStore.realmTier = 'foundation'
 check('境界：筑基能排二阶阵法', gateStore.activeRecipeOf('array')?.id, 'array_juling')
@@ -574,39 +587,46 @@ check(
 )
 
 // 产物：消耗品形状 / 文案 / 堆叠 / 迁移保全
-const pillOut = buildRecipeOutput(recipeById('alchemy_huichun'))
+const pillOut = buildRecipeOutput(recipeById('alchemy_yusui'))
 check('产物：丹药 category', pillOut.category, '丹药')
-check('产物：丹药阶 = 配方阶 + 1', pillOut.tier, 2)
+check('产物：丹药阶 = 配方阶 + 1', pillOut.tier, 3)
 // 2026-11-08 B11-a3：`heal` → `health`（生命上限）。秘境每层满血重开，
 // 「回血」加在满血队伍上是空效果，所以改成 +气血上限，和 buff「气血增加」同口径。
-check('产物：丹药效果文案', pillOut.effectText, '每 5 层气血 +15%')
+check('产物：丹药效果文案', pillOut.effectText, '每 5 层气血 +25%')
 check('产物：丹药效果是 health（不是 heal）', pillOut.effect.type, 'health')
 check('产物：老档 heal 文案仍是「气血」', effectTextOf({ type: 'heal', value: 0.15, scope: 'segment' }), '每 5 层气血 +15%')
 check('产物：丹药效果走 effectTextOf', effectTextOf(pillOut.effect), pillOut.effectText)
 check('产物：丹药可堆叠', isStackable(pillOut), true)
-check('产物：丹药合并键带阶', stackKeyOf(pillOut).endsWith('|2'), true)
+check('产物：丹药合并键带阶', stackKeyOf(pillOut).endsWith('|3'), true)
+check('产物：一批出 5 粒（outputCount）', unitsOf(pillOut), 5)
+check('产物：符箓一批出 10 张', unitsOf(buildRecipeOutput(recipeById('talisman_jifeng'))), 10)
+check('产物：阵法一批 1 件', unitsOf(buildRecipeOutput(recipeById('array_juling'))), 1)
 
-// 回血丹（2026-11-17 战斗模型批）：recover 是**回血**，不是 health（生命上限）
+// 回血丹（2026-11-17 战斗模型批）：recover 是**回血**，不是 health（生命上限）；
+// 2026-11-28 #4 起三阶差异化 30 / 35 / 40%（读单品 `effect.value`）。
 const healPillOut = buildRecipeOutput(recipeById('alchemy_huixue'))
 check('回血丹：效果类型 = recover', healPillOut?.effect?.type, 'recover')
-check('回血丹：每阶都回上限 30%', healPillOut?.effect?.value, 0.3)
+check('回血丹：一阶回上限 30%', healPillOut?.effect?.value, 0.3)
+check('回血丹：二阶回上限 35%', buildRecipeOutput(recipeById('alchemy_yangyuan'))?.effect?.value, 0.35)
+check('回血丹：三阶回上限 40%', buildRecipeOutput(recipeById('alchemy_xuling'))?.effect?.value, 0.4)
 check('回血丹：文案 = 每层自动服 1 粒', effectTextOf(healPillOut?.effect), '每层自动服 1 粒，回气血上限 30%')
 check('回血丹：一阶配方免残页', fragmentsNeededOf(recipeById('alchemy_huixue')), 0)
 check('回血丹：不进三个消耗品槽位（单独自动服）', consumableKindOf(healPillOut), null)
 check('回血丹：三阶配方存在（金丹段）', recipeById('alchemy_xuling')?.tier, 3)
 check(
   '产物：不同阶不同合并键',
-  stackKeyOf(pillOut) === stackKeyOf({ ...pillOut, tier: 3 }),
+  stackKeyOf(pillOut) === stackKeyOf({ ...pillOut, tier: 2 }),
   false
 )
-const stackedPills = addUnits([], pillOut, 2)
+const singlePill = { ...pillOut, count: 1 }
+const stackedPills = addUnits([], singlePill, 2)
 check('产物：同配方合并成一条 ×2', stackedPills.length === 1 && unitsOf(stackedPills[0]) === 2, true)
 check('产物：迁移不把配方产物当「底材已删」清掉', normalizeStacks(stackedPills, () => false).list.length, 1)
 check('产物：符箓文案（每层）', buildRecipeOutput(recipeById('talisman_jifeng')).effectText, '每层速度 +10%')
 const arrayOut = buildRecipeOutput(recipeById('array_juling'))
 check('产物：阵法阶 = 二阶配方 + 1', arrayOut.tier, 3)
-check('产物：阵法文案（整趟）', arrayOut.effectText, '整趟攻击 +10%')
-check('产物：缚灵阵是负向（敌方）', buildRecipeOutput(recipeById('array_fuling')).effectText, '整趟敌方攻击 −10%')
+check('产物：阵法文案（整趟）', arrayOut.effectText, '整趟攻击 +20%')
+check('产物：缚灵阵是负向（敌方）', buildRecipeOutput(recipeById('array_fuling')).effectText, '整趟敌方攻击 −15%')
 
 // ---------- 秘境消耗品：分类与库存排序（B11-a3，2026-11-08） ----------
 const stockEntry = (id, tier, count = 1) => ({ itemId: `it_${id}`, baseId: id, name: id, tier, count })
@@ -627,15 +647,15 @@ check('库存排序：同阶按配方表顺序', tiersDesc.map(e => e.baseId).jo
 
 // 玩家调过的顺序优先；新做出来的配方追加在末尾（不打乱已排好的）
 const reordered = sortConsumableStock(
-  [stockEntry('alchemy_huichun', 2), stockEntry('alchemy_juqi', 2), stockEntry('alchemy_xuanyuan', 3)],
-  ['alchemy_juqi', 'alchemy_huichun']
+  [stockEntry('alchemy_ningshen', 2), stockEntry('alchemy_juqi', 2), stockEntry('alchemy_xuanyuan', 3)],
+  ['alchemy_juqi', 'alchemy_ningshen']
 )
 check('库存排序：玩家顺序优先', reordered[0].baseId, 'alchemy_juqi')
 check('库存排序：新配方排在末尾', reordered[2].baseId, 'alchemy_xuanyuan')
 
 // 存档顺序里已经没有的 id 要丢掉
 const normalized = normalizeConsumableOrder(
-  [stockEntry('alchemy_juqi', 2), stockEntry('alchemy_huichun', 2)],
+  [stockEntry('alchemy_juqi', 2), stockEntry('alchemy_ningshen', 2)],
   ['alchemy_deleted', 'alchemy_juqi']
 )
 check('顺序归一：丢掉已删除的配方', normalized.includes('alchemy_deleted'), false)

@@ -16,7 +16,8 @@
 //     与 `sim:realm --solve` 同一份，改队伍请改那个文件。
 //   · **不喂 Roguelike Buff**：本工具测的是消耗品，`buffs` 恒空。
 //   · 装载默认取《百艺配方设计方针》v0.3 的「本阶攻击向三槽 + 回血丹」，
-//     数值来自 `scripts/lib/design-recipes.mjs`；`--slot=` 可逐槽覆盖。
+//     数值读生产 `src/plugins/arts.js` 的 RECIPES（选哪几条见 `scripts/lib/buff-loadout.mjs`）；
+//     `--slot=` 可逐槽覆盖。
 //
 // 验收（G7）：同难度、同段，带齐 vs 不带 **≥ +15pp**，且**不带不是 100%**。
 
@@ -26,7 +27,8 @@ import {
   TUNING
 } from '../src/plugins/secretRealm.js'
 import { calibrationParty } from './lib/sim-party.mjs'
-import { DEFAULT_LOADOUT, designRecipeById } from './lib/design-recipes.mjs'
+import { recipeById } from '../src/plugins/arts.js'
+import { DEFAULT_LOADOUT } from './lib/buff-loadout.mjs'
 
 const arg = (name, fallback) => {
   const hit = process.argv.slice(2).find(a => a.startsWith(`--${name}=`))
@@ -147,9 +149,9 @@ const pct = v => `${Math.round(v * 100)}%`
 const pp = v => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}pp`
 
 const loadoutLine = [
-  `丹药 每5层 ${LOADOUT.potion.effect.type} ${(LOADOUT.potion.effect.value * 100).toFixed(0)}%（${designRecipeById(LOADOUT.potion.recipeId)?.name || '?'}）`,
-  `符箓 每层 ${LOADOUT.talisman.effect.type} ${(LOADOUT.talisman.effect.value * 100).toFixed(0)}%（${designRecipeById(LOADOUT.talisman.recipeId)?.name || '?'}）`,
-  `阵法 整趟 ${LOADOUT.array.effect.type} ${(LOADOUT.array.effect.value * 100).toFixed(0)}%（${designRecipeById(LOADOUT.array.recipeId)?.name || '?'}）`,
+  `丹药 每5层 ${LOADOUT.potion.effect.type} ${(LOADOUT.potion.effect.value * 100).toFixed(0)}%（${recipeById(LOADOUT.potion.recipeId)?.name || '?'}）`,
+  `符箓 每层 ${LOADOUT.talisman.effect.type} ${(LOADOUT.talisman.effect.value * 100).toFixed(0)}%（${recipeById(LOADOUT.talisman.recipeId)?.name || '?'}）`,
+  `阵法 整趟 ${LOADOUT.array.effect.type} ${(LOADOUT.array.effect.value * 100).toFixed(0)}%（${recipeById(LOADOUT.array.recipeId)?.name || '?'}）`,
   PILL_ON ? `回血丹 每层 ${(LOADOUT.heal.ratio * 100).toFixed(0)}%` : '回血丹 不带'
 ].join(' · ')
 

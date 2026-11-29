@@ -784,7 +784,7 @@ check(
   3
 )
 
-const ALCHEMY_RECIPE = recipeById('alchemy_huichun')
+const ALCHEMY_RECIPE = recipeById('alchemy_juqi')
 const TALISMAN_RECIPE = recipeById('talisman_jifeng')
 const ARRAY_RECIPE = recipeById('array_juling')
 
@@ -797,7 +797,7 @@ const pillDay = advanceEstateDay(
 check(
   '丹炉：产 1 件',
   pillDay.autoArt.produced.map(p => `${p.recipeId}/${p.art}/${p.building}/${p.units}`),
-  ['alchemy_huichun/alchemy/furnace/1']
+  ['alchemy_juqi/alchemy/furnace/1']
 )
 check('丹炉：耗 3 灵植', pillDay.state.storage.herb, 0)
 check('丹炉：不再入账（成品进背包）', pillDay.gains.chainStone1, 0)

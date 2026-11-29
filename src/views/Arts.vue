@@ -68,11 +68,7 @@
                   </n-text>
                 </template>
                 <n-text v-if="!view.options.length" depth="3" style="font-size: 12px">
-                  {{
-                    view.art === 'array'
-                      ? '炼阵配方从筑基段起（骨材最低二阶），练气期先把残页攒着'
-                      : '本艺暂无可用配方'
-                  }}
+                  本艺暂无可用配方
                 </n-text>
               </div>
 
@@ -135,7 +131,7 @@
               </div>
 
               <n-text depth="3" style="font-size: 12px">
-                一阶配方：解锁本艺即可做；二阶起：集齐「5 × 配方阶」张残页自动学会（二阶 = 10 张）。
+                一阶配方：解锁本艺即可做；二阶 5 张 / 三阶 8 张残页自动学会（三阶另需大师）。
                 残页来源：探索 / 秘境 / 宝匣。熟练度只涨「亲手做」，乡间自动不涨（B11-b）。
               </n-text>
             </n-space>

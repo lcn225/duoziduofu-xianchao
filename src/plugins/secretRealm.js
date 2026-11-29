@@ -851,8 +851,8 @@ export const applyConsumableEffectsOf = (units = [], effects = []) => {
  * 《百艺配方设计方针》§1.5），没带（老档 / 未配效果的条目）才退回全局 30%。
  * 不消耗 rng —— 加药不能改变战斗随机序列。
  *
- * ⚠ 全局 30% 仍然是 `HEAL_PILL_TUNING.healRatio`，现有三条回血丹的 `value` 也都是 0.3，
- *   所以这次改口对现有数据**逐位不变**；`sim:buff` 的二 / 三阶装载才真正用到 35 / 40%。
+ * ⚠ 全局 30% 是**兜底值**（`HEAL_PILL_TUNING.healRatio`）；三条回血丹自 2026-11-28 起
+ *   `value` = 30 / 35 / 40%（一 / 二 / 三阶），读单品时以单品为准。
  */
 export const HEAL_PILL_TUNING = {
   healRatio: 0.3,

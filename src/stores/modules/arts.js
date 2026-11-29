@@ -205,7 +205,7 @@ export const actions = {
    *
    * 两条规则（§11.5）：
    *   ① **第一张残页就解锁该艺** —— 这是本批「凭残页解锁」的落点；
-   *   ② 集齐 `5 × 配方阶` 张自动学会该配方（二阶 = 10 张）。
+   *   ② 集齐 **二阶 5 / 三阶 8** 张自动学会该配方（`TUNING.fragmentsByTier`）。
    * 一阶配方不吃残页（`fragmentsNeededOf = 0`），已学会的也不再收。
    *
    * @returns {{ success:boolean, learned:boolean, artUnlocked:boolean, recipe:object|null }}
@@ -251,7 +251,7 @@ export const actions = {
    * 某艺的**配方图鉴**（`views/Arts.vue` 用，顺序 = RECIPES 源顺序）。
    *
    * `state` 五态：`known` 可做 / `fragment` 残页未齐 / `realm` 境界未到 / `art` 艺未解锁 /
-   * `skill` 熟练度未到（2026-11-20：二阶 = 精通 / 三阶 = 大师，炼阵豁免）。
+   * `skill` 熟练度未到（2026-11-28 改口：**二阶以下不设门**；三阶 = 大师）。
    * 一阶配方在艺解锁时就是 `known`，不会出现 `fragment`。
    */
   artRecipeViewOf(art) {

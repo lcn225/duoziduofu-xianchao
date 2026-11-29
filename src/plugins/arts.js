@@ -62,7 +62,7 @@ export const recipeRealmLabelOf = recipe => RECIPE_REALM_LABELS[Number(recipe?.t
 // ======================= 消耗品效果（B11-a2 写数值位，a3 生效） =======================
 //
 // 真正的消耗口在 `runSegment` 的层循环开头（B11-a3，见 `plugins/secretRealm.js`
-// 的 `applyConsumableEffectsOf`）。这里负责把「回春丹 → 每 5 层气血 +15%」这层意思
+// 的 `applyConsumableEffectsOf`）。这里负责把「玉髓丹 → 每 5 层气血上限 +25%」这层意思
 // 写进物品，UI 与战斗都读它。
 //
 // ⚠ **`health` 是「生命上限」，不是「回血」**（2026-11-08 拍板）：
@@ -260,8 +260,11 @@ export const TUNING = {
    * 消耗品吃的是**效果百分比**，用独立一套轻系数，别混用。
    */
   consumableQualityCoef: { 下: 1, 中: 1, 上: 1.15, 极: 1.3 },
-  /** 二阶及以上配方的残页数 = 5 × 阶（《模块七》§二） */
-  fragmentsPerTier: 5
+  /**
+   * 二阶及以上配方的残页数（《百艺配方设计方针》v0.3 §6.2，2026-11-28 拍板）：
+   * **二阶 5 张 / 三阶 8 张**。旧口径「5 × 阶」（10 / 15）已作废。
+   */
+  fragmentsByTier: { 2: 5, 3: 8 }
 }
 
 /** 开局功法。放在 `arts.manuals` 的工厂默认值里，老档经 deepMerge 同样获得 */
@@ -349,9 +352,17 @@ export const rollQualityOf = (rankIndex, rng = Math.random) => {
 export const consumableQualityCoefOf = quality =>
   TUNING.consumableQualityCoef[quality] ?? TUNING.consumableQualityCoef['中']
 
-/** 学某条配方需要的残页数（凡俗与一阶 = 0） */
+/** 学某条配方需要的残页数（凡俗与一阶 = 0；二阶 5 / 三阶 8） */
 export const fragmentsNeededOf = recipe =>
-  Number(recipe?.tier) >= 2 ? TUNING.fragmentsPerTier * Number(recipe.tier) : 0
+  Number(recipe?.tier) >= 2 ? TUNING.fragmentsByTier[Number(recipe.tier)] || 0 : 0
+
+/**
+ * **一批出几件**（2026-11-28 用户拍板「增加符箓 / 丹药每次产量」）。
+ *
+ * 只作用于**桂冈亲手**；乡间自动仍按「每级每天 1 件」的产能口径走
+ * （`estate.AUTO_ART_LINES`，别在两处同时乘）。料按**批**扣、不按件扣。
+ */
+export const outputCountOf = recipe => Math.max(1, Math.floor(Number(recipe?.outputCount) || 1))
 
 /**
  * 残页在宝匣里挂在第几阶（宝匣最多 7 阶）。
@@ -406,13 +417,18 @@ export const pickFragmentRecipeOf = ({ knownRecipes = [], rng = Math.random, tie
 }
 
 /**
- * 炼器配方表。
+ * 配方总表（39 条，《百艺配方设计方针》v0.3 §五，2026-11-28 校准后并入）。
+ * 炼丹 9 / 制符 9 / 炼阵 9 / 炼器 12（凡俗 3 + 核心 9）。
  *
- * 凡俗（`output.kind: 'crafted'`）：沿用 v1 的三件金饰，产物仍是 `category: 'crafted'`。
+ * 凡俗（`output.kind: 'crafted'`）：三件金饰，产物仍是 `category: 'crafted'`。
  *   它们同时是家族工作「工坊匠人」的产出模板（`buildCraftedItem`），**别删 id**。
  *   阶位写 1（不是 0）：B2 的「杂物 tier 0 + 30 大子回收」是另一件事，本批不做，
  *   所以它们仍走灵石的回收口（2 灵石/件），不然就是静默的收益减少。
- * 灵器（`output.kind: '灵器'`）：`output.baseId` 指向物品池底材，桂冈亲手做产**同系列高一阶**灵器。
+ * 灵器（`output.kind: '灵器'`）：`output.baseId` 指向物品池底材，桂冈亲手做产**同系列高一阶**灵器；
+ *   没有同系列下一阶时由 `upgradedBaseOf` 原地升阶。
+ *
+ * **`outputCount` = 一批出几件**：只有丹药（5）/ 符箓（10）/ 回血丹（10）写，
+ * 缺省 1（阵法 / 炼器 / 凡俗）。只压**桂冈亲手**的产线（见 `outputCountOf`）。
  *
  * ⚠ `inputs[].type` 对应物品池的 `type`（金属 / 宝晶 / 叶 / 藤 / 骨材 / 灵土…），
  *   不是 `category`。匹配规则见 `planMaterialsOf`。
@@ -430,7 +446,7 @@ export const RECIPES = [
     output: { kind: 'crafted' },
     // 旧字段保留：`buildCraftedItem` 还按它生成凡俗产物
     slot: 'accessory',
-    stats: { attack: 8 }
+    stats: { attack: 3 }
   },
   {
     id: 'jin_zan',
@@ -442,7 +458,7 @@ export const RECIPES = [
     inputs: [{ type: '金属', count: 2 }],
     output: { kind: 'crafted' },
     slot: 'head',
-    stats: { defense: 6, health: 60 }
+    stats: { defense: 2, health: 20 }
   },
   {
     id: 'jin_chai',
@@ -454,9 +470,10 @@ export const RECIPES = [
     inputs: [{ type: '金属', count: 2 }],
     output: { kind: 'crafted' },
     slot: 'head',
-    stats: { defense: 4, health: 50, speed: 2 }
+    stats: { defense: 2, health: 20, speed: 1 }
   },
-  // ---------- 灵器（tier 1 = 练气段，个人产二阶） ----------
+  // ---------- 灵器（配方阶 = 底材阶，个人产**同系列高一阶**） ----------
+  // 练气段：产二阶
   {
     id: 'forge_huiguang',
     name: '辉光剑',
@@ -469,19 +486,6 @@ export const RECIPES = [
       { type: '宝晶', count: 1 }
     ],
     output: { kind: '灵器', baseId: 'huiguang_1' }
-  },
-  {
-    id: 'forge_jinggang',
-    name: '精钢刺',
-    art: 'forge',
-    tier: 1,
-    rounds: 1,
-    skill: 0,
-    inputs: [
-      { type: '金属', count: 2 },
-      { type: '宝晶', count: 1 }
-    ],
-    output: { kind: '灵器', baseId: 'jinggang_ci' }
   },
   {
     id: 'forge_lingteng',
@@ -509,21 +513,102 @@ export const RECIPES = [
     ],
     output: { kind: '灵器', baseId: 'crown_qingyu' }
   },
-
-  // ==================== 炼丹（B11-a2）====================
-  // 料是灵植：草 / 花 / 树 / 果（果在物品池里是 `灵材`，匹配只看 `type`，见 planMaterialsOf）。
-  // 练气段（tier 1）三条，个人产**二阶**丹药；筑基段（tier 2）两条要 10 张残页。
+  // 筑基段：产三阶
   {
-    id: 'alchemy_huichun',
-    name: '回春丹',
+    id: 'forge_xuanbing_2',
+    name: '月影玄冰剑',
+    art: 'forge',
+    tier: 2,
+    rounds: 2,
+    skill: 0,
+    inputs: [
+      { type: '金属', count: 3 },
+      { type: '宝晶', count: 2 }
+    ],
+    output: { kind: '灵器', baseId: 'xuanbing_2' }
+  },
+  {
+    id: 'forge_taotie_2',
+    name: '饕餮纹白玉牌',
+    art: 'forge',
+    tier: 2,
+    rounds: 2,
+    skill: 0,
+    inputs: [
+      { type: '金属', count: 2 },
+      { type: '宝晶', count: 3 }
+    ],
+    output: { kind: '灵器', baseId: 'taotie_white_2' }
+  },
+  {
+    id: 'forge_crown_zixia',
+    name: '紫霞冠',
+    art: 'forge',
+    tier: 2,
+    rounds: 3,
+    skill: 0,
+    inputs: [
+      { type: '金属', count: 2 },
+      { type: '宝晶', count: 3 }
+    ],
+    output: { kind: '灵器', baseId: 'crown_zixia' }
+  },
+  // 金丹段：产四阶
+  {
+    id: 'forge_xuanbing_3',
+    name: '极寒玄冰剑',
+    art: 'forge',
+    tier: 3,
+    rounds: 3,
+    skill: 0,
+    inputs: [
+      { type: '金属', count: 4 },
+      { type: '宝晶', count: 3 }
+    ],
+    output: { kind: '灵器', baseId: 'xuanbing_3' }
+  },
+  {
+    id: 'forge_houtu_3',
+    name: '厚土镜',
+    art: 'forge',
+    tier: 3,
+    rounds: 4,
+    skill: 0,
+    inputs: [
+      { type: '金属', count: 3 },
+      { type: '宝晶', count: 4 }
+    ],
+    output: { kind: '灵器', baseId: 'houtu_3' }
+  },
+  {
+    id: 'forge_crown_taotie',
+    name: '饕餮纹金冠',
+    art: 'forge',
+    tier: 3,
+    rounds: 4,
+    skill: 0,
+    inputs: [
+      { type: '金属', count: 4 },
+      { type: '宝晶', count: 3 }
+    ],
+    output: { kind: '灵器', baseId: 'crown_taotie' }
+  },
+
+  // ==================== 炼丹（9 条）====================
+  // 料是灵植：草 / 花 / 树 / 果（果在物品池里是 `灵材`，匹配只看 `type`，见 planMaterialsOf）。
+  // 产量：普通丹药 5 粒/批、回血丹 10 粒/批（`outputCount`）。
+  {
+    id: 'alchemy_huixue',
+    name: '回血丹',
     art: 'alchemy',
     tier: 1,
     rounds: 1,
     skill: 0,
-    inputs: [{ type: '草', count: 2 }],
+    outputCount: 10,
+    inputs: [{ type: '草', count: 1 }],
     output: { kind: '丹药' },
-    effect: { type: 'health', value: 0.15, scope: 'segment' },
-    desc: '秘境中每跨过 5 层，全队气血 +15%。'
+    effect: { type: 'recover', value: 0.3, scope: 'floor' },
+    desc: '秘境与击杀任务中每层自动服 1 粒，回气血上限 30%。'
   },
   {
     id: 'alchemy_juqi',
@@ -532,6 +617,7 @@ export const RECIPES = [
     tier: 1,
     rounds: 1,
     skill: 0,
+    outputCount: 5,
     inputs: [
       { type: '草', count: 2 },
       { type: '果', count: 1 }
@@ -547,6 +633,7 @@ export const RECIPES = [
     tier: 1,
     rounds: 2,
     skill: 0,
+    outputCount: 5,
     inputs: [
       { type: '花', count: 2 },
       { type: '树', count: 1 }
@@ -556,12 +643,29 @@ export const RECIPES = [
     desc: '秘境中每跨过 5 层，全队防御 +10%。'
   },
   {
-    id: 'alchemy_xuanyuan',
-    name: '玄元丹',
+    id: 'alchemy_yusui',
+    name: '玉髓丹',
     art: 'alchemy',
     tier: 2,
     rounds: 2,
     skill: 0,
+    outputCount: 5,
+    inputs: [
+      { type: '花', count: 3 },
+      { type: '果', count: 2 }
+    ],
+    output: { kind: '丹药' },
+    effect: { type: 'health', value: 0.25, scope: 'segment' },
+    desc: '秘境中每跨过 5 层，全队气血上限 +25%。'
+  },
+  {
+    id: 'alchemy_xuanyuan',
+    name: '玄元丹',
+    art: 'alchemy',
+    tier: 2,
+    rounds: 3,
+    skill: 0,
+    outputCount: 5,
     inputs: [
       { type: '草', count: 3 },
       { type: '花', count: 2 }
@@ -571,52 +675,20 @@ export const RECIPES = [
     desc: '秘境中每跨过 5 层，全队攻击 +20%。'
   },
   {
-    id: 'alchemy_yusui',
-    name: '玉髓丹',
-    art: 'alchemy',
-    tier: 2,
-    rounds: 3,
-    skill: 0,
-    inputs: [
-      { type: '花', count: 3 },
-      { type: '果', count: 2 }
-    ],
-    output: { kind: '丹药' },
-    effect: { type: 'health', value: 0.25, scope: 'segment' },
-    desc: '秘境中每跨过 5 层，全队气血 +25%。'
-  },
-
-  // ============ 回血丹（2026-11-17 战斗模型批：层间余血 + 回血丹）============
-  // 与上面五条**不是一套**：回血丹按「每层自动服 1 粒」消费，不占每 5 层的丹药槽。
-  // 每阶都回上限 30%（`value` 不随阶涨），阶只决定可用境界段与产量（个人产 = 配方阶 + 1）。
-  // 成本刻意压到最便宜：一场 5 层段全队要吃 6~14 粒（见《战斗系统》§七），
-  // 按回春丹的「草 ×2」会卡死灵植经济，所以底味只用草 ×1。
-  {
-    id: 'alchemy_huixue',
-    name: '回血丹',
-    art: 'alchemy',
-    tier: 1,
-    rounds: 1,
-    skill: 0,
-    inputs: [{ type: '草', count: 1 }],
-    output: { kind: '丹药' },
-    effect: { type: 'recover', value: 0.3, scope: 'floor' },
-    desc: '秘境与击杀任务中每层自动服 1 粒，回气血上限 30%。'
-  },
-  {
     id: 'alchemy_yangyuan',
     name: '养元丹',
     art: 'alchemy',
     tier: 2,
     rounds: 2,
     skill: 0,
+    outputCount: 10,
     inputs: [
-      { type: '草', count: 1 },
+      { type: '草', count: 2 },
       { type: '花', count: 1 }
     ],
     output: { kind: '丹药' },
-    effect: { type: 'recover', value: 0.3, scope: 'floor' },
-    desc: '秘境与击杀任务中每层自动服 1 粒，回气血上限 30%。'
+    effect: { type: 'recover', value: 0.35, scope: 'floor' },
+    desc: '秘境与击杀任务中每层自动服 1 粒，回气血上限 35%。'
   },
   {
     id: 'alchemy_xuling',
@@ -625,17 +697,52 @@ export const RECIPES = [
     tier: 3,
     rounds: 3,
     skill: 0,
+    outputCount: 10,
     inputs: [
-      { type: '草', count: 1 },
-      { type: '花', count: 1 },
+      { type: '草', count: 3 },
+      { type: '花', count: 2 },
       { type: '果', count: 1 }
     ],
     output: { kind: '丹药' },
-    effect: { type: 'recover', value: 0.3, scope: 'floor' },
-    desc: '秘境与击杀任务中每层自动服 1 粒，回气血上限 30%。'
+    effect: { type: 'recover', value: 0.4, scope: 'floor' },
+    desc: '秘境与击杀任务中每层自动服 1 粒，回气血上限 40%。'
+  },
+  {
+    id: 'alchemy_jiuzhuan',
+    name: '九转丹',
+    art: 'alchemy',
+    tier: 3,
+    rounds: 4,
+    skill: 0,
+    outputCount: 5,
+    inputs: [
+      { type: '草', count: 4 },
+      { type: '花', count: 3 },
+      { type: '果', count: 2 }
+    ],
+    output: { kind: '丹药' },
+    effect: { type: 'attack', value: 0.3, scope: 'segment' },
+    desc: '秘境中每跨过 5 层，全队攻击 +30%。'
+  },
+  {
+    id: 'alchemy_taiqing',
+    name: '太清丹',
+    art: 'alchemy',
+    tier: 3,
+    rounds: 4,
+    skill: 0,
+    outputCount: 5,
+    inputs: [
+      { type: '花', count: 4 },
+      { type: '树', count: 3 },
+      { type: '果', count: 2 }
+    ],
+    output: { kind: '丹药' },
+    effect: { type: 'defense', value: 0.25, scope: 'segment' },
+    desc: '秘境中每跨过 5 层，全队防御 +25%。'
   },
 
-  // ==================== 制符（B11-a2）====================
+  // ==================== 制符（9 条，10 张/批）====================
   // ⚠ 设计写的是「叶 + 藤 + 妖兽」，但**物品池里没有「妖兽材料」这个 type**
   //   （灵兽是灵宠，不是材料），所以本批只用叶 / 藤。加妖兽材料要动物品池，另批。
   {
@@ -645,6 +752,7 @@ export const RECIPES = [
     tier: 1,
     rounds: 1,
     skill: 0,
+    outputCount: 10,
     inputs: [{ type: '叶', count: 2 }],
     output: { kind: '符箓' },
     effect: { type: 'speed', value: 0.1, scope: 'floor' },
@@ -657,6 +765,7 @@ export const RECIPES = [
     tier: 1,
     rounds: 1,
     skill: 0,
+    outputCount: 10,
     inputs: [
       { type: '叶', count: 1 },
       { type: '藤', count: 2 }
@@ -672,6 +781,7 @@ export const RECIPES = [
     tier: 1,
     rounds: 2,
     skill: 0,
+    outputCount: 10,
     inputs: [
       { type: '叶', count: 2 },
       { type: '藤', count: 1 }
@@ -687,6 +797,7 @@ export const RECIPES = [
     tier: 2,
     rounds: 2,
     skill: 0,
+    outputCount: 10,
     inputs: [
       { type: '叶', count: 3 },
       { type: '藤', count: 2 }
@@ -702,6 +813,7 @@ export const RECIPES = [
     tier: 2,
     rounds: 3,
     skill: 0,
+    outputCount: 10,
     inputs: [
       { type: '叶', count: 2 },
       { type: '藤', count: 3 }
@@ -710,13 +822,114 @@ export const RECIPES = [
     effect: { type: 'attack', value: 0.25, scope: 'floor' },
     desc: '秘境中每层全队攻击 +25%。'
   },
+  {
+    id: 'talisman_luanshen',
+    name: '乱神符',
+    art: 'talisman',
+    tier: 2,
+    rounds: 2,
+    skill: 0,
+    outputCount: 10,
+    inputs: [
+      { type: '叶', count: 3 },
+      { type: '藤', count: 2 }
+    ],
+    output: { kind: '符箓' },
+    effect: { type: 'enemyAttack', value: -0.15, scope: 'floor' },
+    desc: '秘境中每层敌方攻击 −15%。'
+  },
+  {
+    id: 'talisman_tianfeng',
+    name: '天风速符',
+    art: 'talisman',
+    tier: 3,
+    rounds: 3,
+    skill: 0,
+    outputCount: 10,
+    inputs: [
+      { type: '叶', count: 4 },
+      { type: '藤', count: 3 }
+    ],
+    output: { kind: '符箓' },
+    effect: { type: 'speed', value: 0.3, scope: 'floor' },
+    desc: '秘境中每层全队速度 +30%。'
+  },
+  {
+    id: 'talisman_potian',
+    name: '破天符',
+    art: 'talisman',
+    tier: 3,
+    rounds: 4,
+    skill: 0,
+    outputCount: 10,
+    inputs: [
+      { type: '叶', count: 3 },
+      { type: '藤', count: 4 }
+    ],
+    output: { kind: '符箓' },
+    effect: { type: 'attack', value: 0.35, scope: 'floor' },
+    desc: '秘境中每层全队攻击 +35%。'
+  },
+  {
+    id: 'talisman_zhenmo',
+    name: '镇魔符',
+    art: 'talisman',
+    tier: 3,
+    rounds: 4,
+    skill: 0,
+    outputCount: 10,
+    inputs: [
+      { type: '叶', count: 4 },
+      { type: '藤', count: 3 }
+    ],
+    output: { kind: '符箓' },
+    effect: { type: 'enemyAttack', value: -0.25, scope: 'floor' },
+    desc: '秘境中每层敌方攻击 −25%。'
+  },
 
-  // ==================== 炼阵（B11-a2）====================
-  // ⚠ **整表从筑基段起**（2026-11-07 拍板）：物品池的骨材最低就是二阶（9 件里一阶 0 件），
-  //   而「料阶 ≤ 配方阶」在 tier 1 下配不出任何骨材 —— 练气段炼阵无料可用。
-  //   所以炼阵没有一阶配方：练气期入口显示「筑基后开放」，二阶骨材在练气期就能囤。
-  //   因此本艺所有配方的 `skill` 必须是 0 —— 熟练度只靠亲手制作涨，
-  //   要求 >0 会让「没有一阶配方 → 做不了 → 永远达不到」变成死锁。
+  // ==================== 炼阵（9 条）====================
+  // 一阶只用灵土 / 宝晶（练气段就有）；二阶起才吃骨材（物品池骨材最低二阶）。
+  // 2026-11-28 补上一阶三条后，**炼阵不再需要「熟练度门槛豁免」** ——
+  // 有了一阶练习配方，三阶的「大师」门就能靠亲手制作达到（旧死锁理由已消失）。
+  {
+    id: 'array_xiaojuling',
+    name: '小聚灵阵',
+    art: 'array',
+    tier: 1,
+    rounds: 1,
+    skill: 0,
+    inputs: [{ type: '灵土', count: 2 }],
+    output: { kind: '阵法' },
+    effect: { type: 'attack', value: 0.1, scope: 'run' },
+    desc: '整趟秘境全队攻击 +10%。'
+  },
+  {
+    id: 'array_xiaohushan',
+    name: '小护山阵',
+    art: 'array',
+    tier: 1,
+    rounds: 1,
+    skill: 0,
+    inputs: [{ type: '灵土', count: 2 }],
+    output: { kind: '阵法' },
+    effect: { type: 'defense', value: 0.1, scope: 'run' },
+    desc: '整趟秘境全队防御 +10%。'
+  },
+  {
+    id: 'array_jixing',
+    name: '疾行阵',
+    art: 'array',
+    tier: 1,
+    rounds: 2,
+    skill: 0,
+    inputs: [
+      { type: '灵土', count: 1 },
+      { type: '宝晶', count: 1 }
+    ],
+    output: { kind: '阵法' },
+    effect: { type: 'speed', value: 0.1, scope: 'run' },
+    desc: '整趟秘境全队速度 +10%。'
+  },
   {
     id: 'array_juling',
     name: '聚灵阵',
@@ -729,8 +942,8 @@ export const RECIPES = [
       { type: '骨材', count: 1 }
     ],
     output: { kind: '阵法' },
-    effect: { type: 'attack', value: 0.1, scope: 'run' },
-    desc: '整趟秘境全队攻击 +10%。'
+    effect: { type: 'attack', value: 0.2, scope: 'run' },
+    desc: '整趟秘境全队攻击 +20%。'
   },
   {
     id: 'array_hushan',
@@ -744,8 +957,8 @@ export const RECIPES = [
       { type: '灵土', count: 1 }
     ],
     output: { kind: '阵法' },
-    effect: { type: 'defense', value: 0.15, scope: 'run' },
-    desc: '整趟秘境全队防御 +15%。'
+    effect: { type: 'defense', value: 0.25, scope: 'run' },
+    desc: '整趟秘境全队防御 +25%。'
   },
   {
     id: 'array_fuling',
@@ -759,36 +972,84 @@ export const RECIPES = [
       { type: '灵土', count: 2 }
     ],
     output: { kind: '阵法' },
-    effect: { type: 'enemyAttack', value: -0.1, scope: 'run' },
-    desc: '整趟秘境敌方攻击 −10%。'
+    effect: { type: 'enemyAttack', value: -0.15, scope: 'run' },
+    desc: '整趟秘境敌方攻击 −15%。'
+  },
+  {
+    id: 'array_dajuling',
+    name: '大聚灵阵',
+    art: 'array',
+    tier: 3,
+    rounds: 3,
+    skill: 0,
+    inputs: [
+      { type: '骨材', count: 3 },
+      { type: '灵土', count: 3 }
+    ],
+    output: { kind: '阵法' },
+    effect: { type: 'attack', value: 0.3, scope: 'run' },
+    desc: '整趟秘境全队攻击 +30%。'
+  },
+  {
+    id: 'array_dahushan',
+    name: '大护山阵',
+    art: 'array',
+    tier: 3,
+    rounds: 4,
+    skill: 0,
+    inputs: [
+      { type: '骨材', count: 4 },
+      { type: '灵土', count: 3 }
+    ],
+    output: { kind: '阵法' },
+    effect: { type: 'defense', value: 0.35, scope: 'run' },
+    desc: '整趟秘境全队防御 +35%。'
+  },
+  {
+    id: 'array_suotian',
+    name: '锁天阵',
+    art: 'array',
+    tier: 3,
+    rounds: 4,
+    skill: 0,
+    inputs: [
+      { type: '骨材', count: 4 },
+      { type: '灵土', count: 4 }
+    ],
+    output: { kind: '阵法' },
+    effect: { type: 'enemyAttack', value: -0.25, scope: 'run' },
+    desc: '整趟秘境敌方攻击 −25%。'
   }
 ]
 
 /**
- * 图纸门槛（《模块七》§四 / §11.5，2026-11-20）：
- * **二阶配方 = 精通 / 三阶配方 = 大师**；一阶免门槛；**炼阵整表豁免**（没有一阶练习配方，
- * 设门槛会变成「做不了 → 永远达不到」的死锁）。
+ * 图纸门槛（《百艺配方设计方针》v0.3 §六，2026-11-28 改口）：
+ * **二阶以下只吃残页**；**三阶 = 残页 ×8 + 大师（2,000 轮）**。
+ * 旧口径「二阶 = 精通（500 轮）」已作废；**炼阵整表豁免也一并删除** ——
+ * 2026-11-28 补了一阶阵法，三阶的「大师」门能靠一阶练习配方达到，不再死锁。
  *
- * 存的是**熟练度档位下标**（2 = 精通 / 3 = 大师），判定走 `recipeGateIndexOf`
- * —— ⚠ **一律按一阶表查**：§11.5 的「二阶 = 精通（500 轮）/ 三阶 = 大师（2000 轮）」
- * 是一阶等价轮数；按配方自身的阶查会死锁（二阶配方正是涨二阶经验的唯一来源）。
+ * 存的是**熟练度档位下标**（3 = 大师），判定走 `recipeGateIndexOf`
+ * —— ⚠ **一律按一阶表查**：2,000 轮是**一阶等价轮数**，按配方自身的阶查会死锁。
  *
  * ⚠ RECIPES 表里写的 `skill: 0` 是历史默认值，**整表以这里为准** —— 别在配方上手动改。
  */
 for (const recipe of RECIPES) {
   const tier = Number(recipe.tier) || 1
-  recipe.skill = recipe.art === 'array' ? 0 : tier >= 3 ? 3 : tier === 2 ? 2 : 0
+  recipe.skill = tier >= 3 ? 3 : 0
 }
 
 export const recipeById = id => RECIPES.find(r => r.id === id) || null
 
-/** 开局就认得的配方：萧氏基础卷的凡俗三件 + 练气段四条灵器 */
+/** 开局就认得的配方：萧氏基础卷的凡俗三件 + 练气段三条灵器 */
 export const STARTER_RECIPE_IDS = RECIPES.filter(
   recipe => recipe.art === 'forge' && Number(recipe.tier) <= 1
 ).map(recipe => recipe.id)
 
 /** 某艺的全部配方 */
 export const recipesOfArt = art => RECIPES.filter(r => r.art === art)
+
+/** 某阶（境界段）的全部配方 */
+export const recipesOfTier = tier => RECIPES.filter(r => Number(r.tier) === Number(tier))
 
 /** 配方名 → id（老档没有 `baseId` 时靠名字回填） */
 const RECIPE_ID_BY_NAME = new Map(RECIPES.map(r => [r.name, r.id]))
@@ -1097,7 +1358,7 @@ export const upgradedBaseOf = (baseId, steps = 1) => {
  */
 export const buildConsumableItem = (
   recipe,
-  { seq = 1, tier: tierOverride = null, quality = '中' } = {}
+  { seq = 1, tier: tierOverride = null, quality = '中', count = 1 } = {}
 ) => {
   if (!recipe || !CONSUMABLE_CATEGORIES.includes(recipe.output?.kind)) return null
   const recipeTier = Math.max(1, Number(recipe.tier) || 1)
@@ -1121,7 +1382,7 @@ export const buildConsumableItem = (
     name: recipe.name,
     tier,
     quality: q,
-    count: 1,
+    count: Math.max(1, Math.floor(Number(count) || 1)),
     effect,
     effectText: effectTextOf(effect),
     // 成色 ≠ 中时配方原描述里的百分比已经不对，改写成实际效果（预期行为）
@@ -1146,7 +1407,8 @@ export const buildConsumableItem = (
 export const buildRecipeOutput = (recipe, { seq = 1, quality = '中', level = 1, rng } = {}) => {
   if (!recipe) return null
   if (CONSUMABLE_CATEGORIES.includes(recipe.output?.kind)) {
-    return buildConsumableItem(recipe, { seq, quality })
+    // 桂冈亲手：一批出 `outputCount` 件（丹药 5 / 符箓 10 / 回血丹 10）
+    return buildConsumableItem(recipe, { seq, quality, count: outputCountOf(recipe) })
   }
   if (recipe.output?.kind === '灵器' && recipe.output.baseId) {
     const base = upgradedBaseOf(recipe.output.baseId, 1)
