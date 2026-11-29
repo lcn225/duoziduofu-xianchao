@@ -1,22 +1,23 @@
 <template>
   <!--
-    气运轮盘（2026-11-24，《模块二》§6.0.2）—— 背包页与宝匣并列。
+    气运轮盘（诞生抽奖）—— 背包页与宝匣并列。
+    真源：《模块二》§6.0.2 · 《产出登记表》R74。
 
-    · 每诞生一名子嗣（含孙辈）+1 抽灰档；每达成一个子嗣成就再 +1 抽、档位依次上抬。
-    · 抽数在**出生瞬间**锁定进队列（离线只累计、不自动抽），上线后红点 / 本面板拉杆。
-    · ≤5 抽按出生时间逐条播（逐条延迟显出）；>5 抽跳过动画、按品阶降序汇总
-      （动画资产 Lottie / WebM 另开，这里先用显出节奏占位）。
+    2026-11-29 上线老虎机：九行 = 九档转轴（照原作第 103 章），拉杆一拉、
+    自下而上逐行停格。机器本身是纯表现层（`components/slot/SlotMachine.vue`），
+    这里负责：抽（store）→ 播动画 → 把结果列在侧栏。
+
+    口径不变：≤5 抽逐条播动画、>5 抽不播动画直接按品阶降序汇总；
+    抽数在出生瞬间锁定（离线只累计、不自动抽），本页只消费队列。
   -->
   <div class="wheel-stack">
     <div class="zone">
       <div class="zone-head">
         <div class="zone-title">气运轮盘</div>
         <n-space :size="8" align="center">
-          <!-- 开发期直达模拟台（手测分布 / 队列），构建时 `import.meta.env.DEV` 为 false，整段不渲染 -->
+          <!-- 开发期直达模拟台 / 验收台（构建时 `import.meta.env.DEV` 为 false，整段不渲染） -->
           <n-button v-if="isDev" size="tiny" quaternary @click="goLab">模拟台（开发）</n-button>
-          <n-button type="primary" :disabled="pending <= 0" @click="pull">
-            {{ pending > 0 ? `拉杆 · ${pending} 抽` : '暂无可抽次数' }}
-          </n-button>
+          <n-button v-if="isDev" size="tiny" quaternary @click="goSlotLab">老虎机验收台（开发）</n-button>
         </n-space>
       </div>
       <div class="zone-body">
@@ -27,6 +28,51 @@
           </n-tag>
           <span v-if="!summaryRows.length" class="wheel-dim">还没有待抽的次数</span>
         </div>
+
+        <!-- 老虎机 + 结果侧栏。窄屏（容器 < 880px）自动竖排，机器按容器宽度等比缩放。 -->
+        <div ref="fitEl" class="wheel-lottery" :class="{ 'is-wide': wideLayout }">
+          <div class="wheel-stage-wrap" :style="wrapStyle">
+            <div class="wheel-stage" :style="stageStyle">
+              <SlotMachine ref="machineRef" :pending="pending" :compact="compact" @lever="onLever" />
+            </div>
+          </div>
+
+          <div class="wheel-result-panel">
+            <div class="wheel-result-head">
+              <span class="wheel-result-title">本次结果</span>
+              <n-tag v-if="showResults && wheelResult" size="small" type="primary" :bordered="false">
+                {{ wheelResult.animated ? `${wheelResult.draws} 抽` : `连抽 ${wheelResult.draws} 次 · 已汇总` }}
+              </n-tag>
+              <span v-else-if="spinning" class="wheel-dim">开奖中…</span>
+            </div>
+
+            <div v-if="showResults && resultTiles.length" class="wheel-grid">
+              <div
+                v-for="tile in resultTiles"
+                :key="tile.key"
+                class="wheel-tile"
+                :class="tile.tone"
+                :style="{ animationDelay: `${tile.delay}ms` }"
+              >
+                <span class="wheel-tile-name">{{ tile.name }}</span>
+                <span v-if="tile.count > 1" class="wheel-tile-count">×{{ tile.count }}</span>
+                <span v-if="tile.note" class="wheel-tile-note">{{ tile.note }}</span>
+              </div>
+            </div>
+            <n-empty v-else-if="!spinning" description="拉一下拉杆开抽" />
+
+            <p v-if="showResults && !wheelResult?.animated" class="wheel-hint wheel-dim">
+              超过 5 抽不播动画，已按品阶降序汇总；灰档已直接折成凡俗货币。
+            </p>
+            <p v-else-if="showResults" class="wheel-hint wheel-dim">
+              按出生顺序逐条开出；灰档已直接折成凡俗货币。
+            </p>
+            <p v-else class="wheel-hint wheel-dim">
+              待抽 ≤ 5 次时拉杆逐档开奖；超过 5 次直接汇总，不播动画。
+            </p>
+          </div>
+        </div>
+
         <p class="wheel-hint">
           每诞生一名子嗣（含孙辈）+1 抽（灰档）；每达成一个子嗣成就再 +1 抽、档位依次上抬
           （灰 → 白 → 绿 → 蓝 → 紫封顶）。抽数在出生瞬间锁定，离线只累计、不自动抽。
@@ -54,43 +100,16 @@
         <n-empty v-else description="还没有子嗣诞生" />
       </div>
     </div>
-
-    <n-modal v-model:show="resultVisible" preset="card" style="width: 680px; max-width: calc(100vw - 32px)">
-      <template #header>
-        <n-space align="center" :size="10">
-          <span>轮盘结果</span>
-          <n-tag v-if="wheelResult?.draws" size="small" type="primary" :bordered="false">
-            {{ wheelResult.animated ? `${wheelResult.draws} 抽` : `连抽 ${wheelResult.draws} 次 · 已汇总` }}
-          </n-tag>
-        </n-space>
-      </template>
-      <div class="wheel-grid">
-        <div
-          v-for="(tile, i) in resultTiles"
-          :key="tile.key"
-          class="wheel-tile"
-          :class="tile.tone"
-          :style="{ animationDelay: `${tile.delay}ms` }"
-        >
-          <span class="wheel-tile-name">{{ tile.name }}</span>
-          <span v-if="tile.count > 1" class="wheel-tile-count">×{{ tile.count }}</span>
-          <span v-if="tile.note" class="wheel-tile-note">{{ tile.note }}</span>
-        </div>
-      </div>
-      <n-text depth="3" style="display: block; margin-top: 12px; font-size: 12px">
-        {{ wheelResult?.animated
-          ? '按出生时间逐条开出；灰档已直接折成凡俗货币。'
-          : '已按品阶降序汇总；灰档已直接折成凡俗货币。' }}
-      </n-text>
-    </n-modal>
   </div>
 </template>
 
 <script setup>
-  import { computed, ref } from 'vue'
+  import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
   import { useMessage } from 'naive-ui'
   import { useRouter } from 'vue-router'
   import { usePlayerStore } from '../stores/player'
+  import SlotMachine from './slot/SlotMachine.vue'
+  import { SLOT_CONFIG } from '../plugins/slotMachine.js'
   import { LOTTERY_TIERS, LOTTERY_TIER_META } from '../plugins/lottery.js'
   import { itemColorClassOf } from '../plugins/tiers.js'
   // #8（2026-11-26）：灵材藏成色文字（品阶色仍由 `itemColorClassOf` 给）
@@ -102,6 +121,7 @@
   const router = useRouter()
   const isDev = import.meta.env.DEV
   const goLab = () => router.push('/lottery-lab')
+  const goSlotLab = () => router.push('/slot-lab')
 
   const pending = computed(() => playerStore.lotteryPendingCount)
   const summary = computed(() => playerStore.lotteryQueueSummary)
@@ -111,7 +131,7 @@
       tier,
       name: LOTTERY_TIER_META[tier].name,
       count: Number(summary.value?.[tier]) || 0,
-      tone: `ui-tier-${tier === 'gray' ? 'gray' : tier}`
+      tone: `ui-tier-${tier}`
     })).filter(row => row.count > 0)
   )
 
@@ -124,8 +144,54 @@
     }))
   )
 
+  // ---------------------------------------------------------------------------
+  // 老虎机尺寸：按容器宽度等比缩放（机器内部仍按 `--mw` 的原始像素量轨道）
+  // ---------------------------------------------------------------------------
+  const machineRef = ref(null)
+  const fitEl = ref(null)
+  const fitWidth = ref(0)
+  let fitObserver = null
+
+  const compact = computed(() => fitWidth.value > 0 && fitWidth.value < 560)
+  const machineWidth = computed(() => (compact.value ? SLOT_CONFIG.compactWidth : SLOT_CONFIG.machineWidth))
+  // 机器宽高：`SlotMachine` 的舞台宽 = 机身 + 拉杆留白（34%），高 = 机身 × 1.5
+  const stageW = computed(() => machineWidth.value * 1.34)
+  const stageH = computed(() => machineWidth.value * 1.5)
+  /** 宽屏 = 机器 + 结果侧栏并排；结果栏预留 280px + 间距 */
+  const wideLayout = computed(() => fitWidth.value >= 880)
+  const availableWidth = computed(() => {
+    const width = fitWidth.value || stageW.value
+    return wideLayout.value ? width - 280 - 24 : width
+  })
+  const scale = computed(() => Math.max(0.5, Math.min(1, availableWidth.value / stageW.value)))
+  const stageStyle = computed(() => ({ transform: `scale(${scale.value})`, transformOrigin: 'top left' }))
+  const wrapStyle = computed(() => ({
+    width: `${stageW.value * scale.value}px`,
+    height: `${stageH.value * scale.value}px`
+  }))
+
+  onMounted(() => {
+    if (typeof ResizeObserver === 'undefined' || !fitEl.value) return
+    fitObserver = new ResizeObserver(entries => {
+      const width = entries[0]?.contentRect?.width
+      if (width) fitWidth.value = width
+    })
+    fitObserver.observe(fitEl.value)
+    fitWidth.value = fitEl.value.clientWidth || 0
+  })
+
+  onBeforeUnmount(() => {
+    fitObserver?.disconnect()
+    fitObserver = null
+  })
+
+  // ---------------------------------------------------------------------------
+  // 抽奖 → 播动画 → 结果列表
+  // ---------------------------------------------------------------------------
   const wheelResult = ref(null)
-  const resultVisible = ref(false)
+  /** 结果在动画播完后才显出来，转轴期间不剧透 */
+  const showResults = ref(false)
+  const spinning = ref(false)
 
   const TIER_TONE = { gray: 'ui-tier-gray', white: 'ui-tier-white', green: 'ui-tier-green', blue: 'ui-tier-blue', purple: 'ui-tier-purple' }
   const QUALITY_ORDER = { 下: 1, 中: 2, 上: 3, 极: 4 }
@@ -155,12 +221,12 @@
   const resultTiles = computed(() => {
     const entries = wheelResult.value?.entries || []
     if (!entries.length) return []
-    // ≤5 抽：逐条按出生时间播放，不合并
+    // ≤5 抽：逐条按出生时间播放，不合并（结果在动画结束后一起显出，给一点错峰）
     if (wheelResult.value?.animated) {
       return entries.map((entry, index) => ({
         key: `one-${index}`,
         count: 1,
-        delay: index * 700,
+        delay: index * 70,
         ...tileOfEntry(entry)
       }))
     }
@@ -181,14 +247,35 @@
     )
   })
 
-  const pull = () => {
+  /**
+   * 拉杆：**先抽（落账 + 清队列），再播结果**。
+   * `pullLottery()` 同步返回逐抽结果；物品在返回前已入包，动画只是展示。
+   * >5 抽按既定口径不播动画，直接列汇总。
+   */
+  const onLever = async () => {
+    if (spinning.value) return
     const result = playerStore.pullLottery()
     if (!result.ok) {
       message.warning(result.message)
       return
     }
     wheelResult.value = result
-    resultVisible.value = true
+    showResults.value = false
+    if (!result.animated) {
+      showResults.value = true
+      return
+    }
+    if (!result.entries.length || !machineRef.value) {
+      showResults.value = true
+      return
+    }
+    spinning.value = true
+    try {
+      await machineRef.value.play(result.entries)
+    } finally {
+      spinning.value = false
+      showResults.value = true
+    }
   }
 </script>
 
@@ -223,41 +310,56 @@
     color: var(--ui-ink-sub);
   }
 
-  .wheel-recent {
+  /* ---------- 老虎机 + 结果侧栏 ---------- */
+  .wheel-lottery {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 20px;
+    width: 100%;
+    /* 机器是主体，别被 .zone-body 的 column 压成窄条 */
+    align-items: flex-start;
   }
 
-  .wheel-recent-row {
+  .wheel-lottery.is-wide {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  /* 竖排时机器居中（宽屏是左右并排，机器靠左） */
+  .wheel-lottery:not(.is-wide) .wheel-stage-wrap {
+    align-self: center;
+  }
+
+  .wheel-stage-wrap {
+    flex: 0 0 auto;
+    position: relative;
+    overflow: visible;
+  }
+
+  /* 缩放用 transform（不改布局尺寸）：`SlotMachine` 量轨道读的是 clientWidth，不受影响 */
+  .wheel-stage {
+    position: absolute;
+    left: 0;
+    top: 0;
+  }
+
+  .wheel-result-panel {
+    flex: 1 1 240px;
+    min-width: 0;
     display: flex;
-    align-items: baseline;
+    flex-direction: column;
     gap: 12px;
-    padding-bottom: 8px;
-    border-bottom: 1px dashed var(--ui-line);
   }
 
-  .wheel-recent-row:last-child {
-    border-bottom: none;
-    padding-bottom: 0;
+  .wheel-result-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
   }
 
-  .wheel-recent-name {
-    min-width: 96px;
-    font-weight: 600;
+  .wheel-result-title {
+    font-weight: 700;
     color: var(--ui-ink);
-  }
-
-  .wheel-recent-ach {
-    flex: 1;
-    font-size: 12.5px;
-    color: var(--ui-ink-sub);
-  }
-
-  .wheel-recent-draws {
-    font-size: 12.5px;
-    color: var(--ui-gold);
-    white-space: nowrap;
   }
 
   .wheel-grid {
@@ -309,5 +411,43 @@
     font-size: 11.5px;
     text-align: center;
     opacity: 0.78;
+  }
+
+  /* ---------- 最近诞生 ---------- */
+  .wheel-recent {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .wheel-recent-row {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px dashed var(--ui-line);
+  }
+
+  .wheel-recent-row:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  .wheel-recent-name {
+    min-width: 96px;
+    font-weight: 600;
+    color: var(--ui-ink);
+  }
+
+  .wheel-recent-ach {
+    flex: 1;
+    font-size: 12.5px;
+    color: var(--ui-ink-sub);
+  }
+
+  .wheel-recent-draws {
+    font-size: 12.5px;
+    color: var(--ui-gold);
+    white-space: nowrap;
   }
 </style>

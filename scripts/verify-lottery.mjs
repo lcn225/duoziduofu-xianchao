@@ -39,6 +39,14 @@ import {
   evaluateOffspringAchievementsOf
 } from '../src/plugins/offspringAchievements.js'
 import { actions as lotteryActions } from '../src/stores/modules/lottery.js'
+import {
+  SLOT_ROW_RECTS,
+  SLOT_TIERS,
+  slotEntryNoteOf,
+  slotEntryTitleOf,
+  slotIconKindOfEntry,
+  slotRowTierOfEntry
+} from '../src/plugins/slotMachine.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let failures = 0
@@ -460,8 +468,26 @@ const bigStore = makeStore({ lottery: { queue: [{ tier: 'gray', count: 6, at: 1 
 const bigPull = bigStore.pullLottery(rngSeq([0.1]))
 check('store：>5 抽 → 跳过动画（animated:false）', [bigPull.draws, bigPull.animated], [6, false])
 
+// ================= 六之三、老虎机映射（2026-11-29 上线） =================
+// 转轴 / 槽位 / 图标都写在 `plugins/slotMachine.js`（纯配置层），界面只消费。
+check('老虎机：九档自下而上 灰→彩', SLOT_TIERS.join(','), 'gray,white,green,blue,purple,gold,darkgold,red,rainbow')
+check('老虎机：九个槽位矩形（与九档一一对应）', [SLOT_TIERS.length, SLOT_ROW_RECTS.length], [9, 9])
+check('老虎机：五档抽奖档都落在九档里', LOTTERY_TIERS.every(tier => SLOT_TIERS.includes(tier)), true)
+check('老虎机：一抽点亮同档行', [slotRowTierOfEntry({ tier: 'white' }), slotRowTierOfEntry({ tier: 'purple' })], ['white', 'purple'])
+check('老虎机：九档之外退灰档（金档仍是合法行，留给 v1.5）', [slotRowTierOfEntry({ tier: 'gold' }), slotRowTierOfEntry({ tier: 'silver' })], ['gold', 'gray'])
+check('老虎机：图标映射（凡俗 / 灵器 / 丹药 / 符箓 / 灵材 / 未知）', [
+  slotIconKindOfEntry({ tier: 'gray', kind: 'currency' }),
+  slotIconKindOfEntry({ tier: 'white', category: '灵器' }),
+  slotIconKindOfEntry({ tier: 'white', category: '丹药' }),
+  slotIconKindOfEntry({ tier: 'white', category: '符箓' }),
+  slotIconKindOfEntry({ tier: 'green', category: '灵材' }),
+  slotIconKindOfEntry({ tier: 'blue', category: '灵兽' })
+], ['mortal', 'sword', 'pill', 'book', 'material', 'book'])
+check('老虎机：结果标题 = 物品名', slotEntryTitleOf({ name: '青锋剑', category: '灵器' }), '青锋剑')
+check('老虎机：灰档副标题带折现金额', slotEntryNoteOf({ kind: 'currency', tier: 'gray', amount: 30 }), '凡俗 · 30 大子')
+
 // ================= 七、静态扫描 =================
-for (const file of ['src/plugins/lottery.js', 'src/plugins/offspringAchievements.js']) {
+for (const file of ['src/plugins/lottery.js', 'src/plugins/offspringAchievements.js', 'src/plugins/slotMachine.js']) {
   const source = readFileSync(join(root, file), 'utf8')
   check(`静态：${file} 不 import Vue`, /from ['"]vue['"]/.test(source), false)
   check(`静态：${file} 不 import Pinia`, /pinia/.test(source), false)
