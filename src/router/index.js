@@ -122,6 +122,12 @@ if (import.meta.env.DEV) {
     name: 'LotteryLab',
     component: () => import('../views/LotteryLab.vue')
   })
+  // 老虎机 M0 验收台（2026-11-28）：九行转轴 + 拉杆 + 停格光效
+  routes.push({
+    path: '/slot-lab',
+    name: 'SlotLab',
+    component: () => import('../views/SlotLab.vue')
+  })
 }
 
 const router = createRouter({
