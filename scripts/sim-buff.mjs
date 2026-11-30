@@ -148,6 +148,20 @@ const rateOf = (level, difficulty, tailFloor, withBuff) => {
 const pct = v => `${Math.round(v * 100)}%`
 const pp = v => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}pp`
 
+/**
+ * G7 单格判定（2026-11-30 #4 回填定稿）：
+ *   · 不带 ≥85%（「已经稳过」）：**带 = 100% 即通过** —— Δ 被 100% 天花板压住，
+ *     再要求 +15pp 在数学上不可能；
+ *   · 不带 <85%（边缘局）：仍要求 **Δ ≥ +15pp**；
+ *   · 不带 = 100%：不计入（没有表现空间）。
+ */
+const SAFE_PLAIN_RATE = 0.85
+const cellPassOf = (plain, buff) => {
+  if (plain >= 1) return false
+  if (plain >= SAFE_PLAIN_RATE) return buff >= 0.999
+  return buff - plain >= 0.15
+}
+
 const loadoutLine = [
   `丹药 每5层 ${LOADOUT.potion.effect.type} ${(LOADOUT.potion.effect.value * 100).toFixed(0)}%（${recipeById(LOADOUT.potion.recipeId)?.name || '?'}）`,
   `符箓 每层 ${LOADOUT.talisman.effect.type} ${(LOADOUT.talisman.effect.value * 100).toFixed(0)}%（${recipeById(LOADOUT.talisman.recipeId)?.name || '?'}）`,
@@ -156,7 +170,7 @@ const loadoutLine = [
 ].join(' · ')
 
 const gearLabel = GEAR ? `${GEAR.tier} 阶 ${GEAR.quality}品` : '裸装'
-console.log(`\n百艺三槽消耗品 · 胜率模拟（G7 目标：+15pp，且不带时不是 100%）`)
+console.log(`\n百艺三槽消耗品 · 胜率模拟（G7 目标：边缘 +15pp；不带 ≥85% 时要求带满 100%）`)
 console.log(`装载：${TIER} 阶 · ${loadoutLine}`)
 console.log(`队伍：桂冈 + 3 名子嗣 + 1 灵兽（${gearLabel}） · 每格 ${N} 场 · 段 = 5 层（不带 Roguelike Buff）`)
 
@@ -167,7 +181,7 @@ const fails = []
 const columnCells = new Map()
 
 for (const difficulty of DIFFICULTIES) {
-  console.log(`\n—— 难度 ${difficulty} ——（格内：不带 → 带，Δ；✓ = 不带<100% 且 Δ≥15pp）`)
+  console.log(`\n—— 难度 ${difficulty} ——（格内：不带 → 带，Δ；✓ = 边缘 Δ≥15pp / 已稳过带满 100%）`)
   console.log(['层数', ...FLOORS.map(f => `F${f}`.padStart(16))].join('  '))
   for (const level of LEVELS) {
     const cells = FLOORS.map(tailFloor => {
@@ -175,7 +189,7 @@ for (const difficulty of DIFFICULTIES) {
       const buff = rateOf(level, difficulty, tailFloor, true)
       const delta = buff - plain
       total += 1
-      const ok = plain < 1 && delta >= 0.15
+      const ok = cellPassOf(plain, buff)
       if (ok) pass += 1
       else if (plain < 1) fails.push(`难度${difficulty} 练气${level}层 F${tailFloor} ${pct(plain)}→${pct(buff)} ${pp(delta)}`)
       // 判读点：只收「不带 30~95%」的格子，取最接近 75% 的那个
@@ -194,7 +208,7 @@ for (const difficulty of DIFFICULTIES) {
   }
 }
 
-console.log(`\nG7 判读：${pass}/${total} 格达标（不带 <100% 且 Δ ≥ +15pp）`)
+console.log(`\nG7 判读：${pass}/${total} 格达标（边缘 Δ ≥ +15pp；不带 ≥85% 时要求带 = 100%）`)
 if (fails.length) {
   console.log(`未达标（不带 <100% 的格）：`)
   for (const line of fails.slice(0, 24)) console.log('  ' + line)
@@ -208,7 +222,7 @@ if (edge.length) {
   console.log(`\n判读点（每列取「不带最接近 75%」的那一层；G7 只看这些格子）：`)
   let edgePass = 0
   for (const cell of edge) {
-    const ok = cell.delta >= 0.15
+    const ok = cellPassOf(cell.plain, cell.buff)
     if (ok) edgePass += 1
     console.log(
       `  难度${cell.difficulty} F${cell.tailFloor} 练气${cell.level}层  ${pct(cell.plain)}→${pct(cell.buff)}  ${pp(cell.delta)}  ${ok ? '✓' : '✗'}`
@@ -217,5 +231,8 @@ if (edge.length) {
   console.log(`  判读点达标：${edgePass}/${edge.length}`)
 }
 
-console.log(`\n说明：不带 = 100% 的格不计入判读（该难度本来稳过，消耗品没有表现空间）。`)
+console.log(
+  `\n说明：不带 = 100% 的格不计入判读（本来稳过、没有表现空间）；不带 ≥85% 的格被 100% 天花板压住，` +
+    `只要求「带 = 100%」，不再要求 +15pp。`
+)
 console.log(`回血丹阈值 ${(HEAL_PILL_TUNING.thresholdPct * 100).toFixed(0)}%（全局兜底 ${(HEAL_PILL_TUNING.healRatio * 100).toFixed(0)}%，单品 effect 优先）\n`)
