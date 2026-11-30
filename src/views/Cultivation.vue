@@ -159,6 +159,30 @@
           <span class="zone-title">修行配置</span>
         </div>
         <div class="zone-body">
+      <!-- 当前主修进度（2026-11-13 设计定稿备忘录 §二.2，2026-11-30 落地）：
+           顶部常驻，显示「当前主修那本」的层内熟练度 done / cost 游戏小时；
+           满级金色「已圆满」。主修 = 哪本在涨层数，与「生效心法取最高」是两回事。 -->
+      <div v-if="activeArtProgress" class="art-progress">
+        <span class="realm-name">当前主修</span>
+        <span class="art-progress-book">
+          {{ activeArtProgress.art.name }}
+          <span class="hint">· {{ artGradeOf(activeArtProgress.art).name }}</span>
+        </span>
+        <n-progress
+          type="line"
+          :color="activeArtProgress.maxed ? 'var(--ui-gold)' : 'var(--ui-jade)'"
+          rail-color="var(--ui-track)"
+          :percentage="activeArtProgress.percent"
+          :height="10"
+        />
+        <span class="realm-num" :class="{ 'art-maxed': activeArtProgress.maxed }">
+          <template v-if="activeArtProgress.maxed">已圆满</template>
+          <template v-else>
+            Lv.{{ activeArtProgress.level }} · {{ activeArtProgress.doneText }} /
+            {{ activeArtProgress.costText }} 游戏小时
+          </template>
+        </span>
+      </div>
       <n-tabs type="line">
         <n-tab-pane name="qiArt" tab="功法">
           <template v-for="group in qiArtGroups" :key="group.category">
@@ -448,6 +472,36 @@
     return `下一层还需 ${Math.ceil(left).toLocaleString()} 游戏小时`
   })
 
+  /**
+   * 当前主修进度条（2026-11-13 设计定稿备忘录 §二.2，2026-11-30 落地）：
+   * 顶部常驻，显示「当前主修那本」的**层内熟练度** done / cost 游戏小时。
+   * 主修 = `qiArts.active`（决定哪本在涨层数），与「生效心法取最高」是两个概念。
+   * 满级显示金色「已圆满」（比例锁 100%）。
+   */
+  const activeArtProgress = computed(() => {
+    const id = playerStore.practice.qiArts.active
+    if (!id) return null
+    const art = QI_ARTS.find(a => a.id === id)
+    if (!art) return null
+    const entry = playerStore.practice.qiArts.known[id]
+    const level = qiArtLevelOf(entry, art)
+    const maxLevel = artGradeOf(art).maxLevel
+    const maxed = level >= maxLevel
+    const hours = (Number(entry?.practiceSeconds) || 0) / 3600
+    const cost = qiArtLevelCostOf(level)
+    const done = Math.min(Math.max(hours - qiArtCumulativeHoursOf(level), 0), cost)
+    const ratio = maxed ? 1 : cost > 0 ? done / cost : 0
+    return {
+      art,
+      level,
+      maxLevel,
+      maxed,
+      percent: Math.round(ratio * 100),
+      doneText: Math.floor(done),
+      costText: Math.round(cost)
+    }
+  })
+
   // ---------- 契合度雷达图（三维）----------
   const dims = computed(() => [
     { key: 'fateItem', name: '同参', value: playerStore.harmony.fateItem },
@@ -591,6 +645,31 @@
     flex: 0 0 auto;
     font-size: 12px;
     opacity: 0.7;
+  }
+
+  /* 当前主修进度条（备忘录 §二.2）：与「当前境界」双条同款行式布局 */
+  .art-progress {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+
+  .art-progress :deep(.n-progress) {
+    flex: 1 1 160px;
+    min-width: 120px;
+  }
+
+  .art-progress-book {
+    flex: 0 1 auto;
+    font-weight: 500;
+  }
+
+  .art-maxed {
+    color: var(--ui-gold);
+    font-weight: 600;
+    opacity: 1;
   }
 
   .danlun-line {
