@@ -11,7 +11,7 @@
 // ⚠ 老档没有 `bath` 字段：靠 `persistence.deepMerge` 按默认值补齐，
 //   **不写 migrate、不动 `SAVE_VERSION`**。
 
-import { addUnits, planFromUnits, takeUnits } from '../../plugins/stacks.js'
+import { addUnits, nextInstanceIdOf, planFromUnits, takeUnits } from '../../plugins/stacks.js'
 import {
   BATH_ELEMENTS,
   BATH_POOL_UNLOCK_MANOR_LEVEL,
@@ -242,7 +242,16 @@ export const actions = {
     this.items = takeUnits(this.items, planFromUnits(picks))
     // `location:'estate'` = 不占背包容量；取出时再改回 'inventory'。
     // 池子库存仍是「一件一条」（`count: 1`），转换/取出逻辑不变。
-    const moved = picks.map(item => ({ ...item, count: 1, location: 'estate' }))
+    // ⚠ **每件必须发一个新的唯一 `id`**（2026-11-30 修）：`picks` 里同一摞的每一件
+    //   都是同一个对象、共用同一个 `id`；直接铺成 N 条会让池内出现 N 条同 id 的条目。
+    //   转换层虽然已改成按对象引用删，但「一件一条」的 id 唯一是池子的原始契约，
+    //   留着重复 id 迟早再坑一次（2026-11-30 真档：一摞 500 件投进去、转 6 件就整摞消失）。
+    const moved = picks.map(item => ({
+      ...item,
+      id: nextInstanceIdOf(item),
+      count: 1,
+      location: 'estate'
+    }))
     this.bath = { ...this.bath, pool: { ...pool, stock: [...pool.stock, ...moved] } }
     this.saveData()
     return { ok: true, count: moved.length }

@@ -388,6 +388,12 @@ export const convertBathPool = (pool, { nowSeconds = 0, medicine, params, maxed 
 
   const isCapped = el => num(med[el]) >= p.cap - BATH_EPS
   const converted = []
+  /**
+   * ⚠ 按**对象引用**记「转走了哪几件」，不能按 `id`（2026-11-30 修）。
+   *   堆叠上线（P57）后同摞每件共用同一个 `id`，池子又是「一件一条」——
+   *   按 id 删会把同 id 的整摞都从存量里抹掉（真档：一摞 500 件只转 6 件就剩 0）。
+   *   `ordered` 里的元素就是 `src.stock` 里的同一批对象，引用相等可靠。
+   */
   const taken = new Set()
   // P62 第二刀（2026-11-15）：五系已经全满 / 外功满级 ⇒ 这几十个小时就是空转
   //（口径「空转不攒」），**一件都不用看**，连排序都省掉。与旧实现逐件 `continue`
@@ -404,7 +410,7 @@ export const convertBathPool = (pool, { nowSeconds = 0, medicine, params, maxed 
       const el = elementOf(item)
       if (capped.has(el)) continue
       med[el] += yieldOf(item)
-      taken.add(item.id)
+      taken.add(item)
       converted.push(item)
       if (isCapped(el)) capped.add(el)
     }
@@ -412,8 +418,9 @@ export const convertBathPool = (pool, { nowSeconds = 0, medicine, params, maxed 
 
   return {
     pool: {
-      // 一件没转时（空转）原样带走，不复制整池数组
-      stock: taken.size ? src.stock.filter(item => !taken.has(item.id)) : src.stock,
+      // 一件没转时（空转）原样带走，不复制整池数组。
+      // 删的是「转走的那些对象」本身 —— 同 id 的其余件必须留在池里（见 `taken` 注释）。
+      stock: taken.size ? src.stock.filter(item => !taken.has(item)) : src.stock,
       // 游标**无条件**推到 now 所在的整小时点：空转的那几个小时不攒（见上面第 2 条）
       lastConvertSeconds: src.lastConvertSeconds + hours * SECONDS_PER_HOUR,
       convertedTotal: src.convertedTotal + converted.length

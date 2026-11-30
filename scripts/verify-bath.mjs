@@ -492,6 +492,19 @@ check(
   ['1:下', '1:极', '3:下']
 )
 
+// ---- 2026-11-30：同一摞共享 id → 只能删「真转走的那几件」，不能整摞带走 ----
+// 真档：Lv.3 池 1000 件一键投入，3~4 秒清零、材料凭空消失。
+// 根因 = 堆叠后同摞每件共用 id，旧实现按 id 删条目。这里用 500 条同 id 复现。
+const sameIdUnit = { ...byTier(1, '中'), id: 'stack_shared' }
+const sameIdStock = Array.from({ length: 500 }, () => ({ ...sameIdUnit }))
+const convSharedId = convertBathPool(
+  { stock: sameIdStock, lastConvertSeconds: 0, convertedTotal: 0 },
+  { nowSeconds: 3600 * 6, medicine: emptyMedicine(), params: bathParamsOf(20, { capMultiplier: 2 }) }
+)
+check('同 id 摞：6 小时只转 6 件', convSharedId.converted.length, 6)
+check('同 id 摞：池内剩 494 件（不再整摞消失）', convSharedId.pool.stock.length, 494)
+check('同 id 摞：药力只按转走的 6 件加（72）', convSharedId.medicine.wood, 72)
+
 // ---- 一键投入 ----
 const fillItems = [byTier(2, '中'), byTier(1, '极'), byTier(1, '下')]
 const fillPlan = planPoolFill({ items: fillItems, stock: [], stockLimit: 100 })
@@ -569,6 +582,28 @@ check('运行时：全部取出 3 件', emptyRes.count, 3)
 check('运行时：取回背包', poolPlayer.items.length, 3)
 check('运行时：取回后 location 回到 inventory', poolPlayer.items.every(item => item.location === 'inventory'), true)
 check('运行时：建池后药浴轮不再吞背包材料', planBathRound(poolPlayer.bathPlanOptions).consumed.length, 0)
+
+// ---- 2026-11-30：一摞投入后每件 id 唯一，转几件只少几件 ----
+const stackPlayer = makePlayer({
+  items: [{ ...byTier(1, '中'), id: 'stack_runtime', count: 40 }],
+  estate: { buildings: { manor: 2, bathhouse: 3 } },
+  clockGameTime: 0
+})
+const stackFill = stackPlayer.fillBathPool()
+check('运行时：一摞 40 件全部投入', stackFill.count, 40)
+check('运行时：投入后池内 40 条', stackPlayer.bath.pool.stock.length, 40)
+check(
+  '运行时：池内每件 id 唯一（堆叠后不再共用 id）',
+  new Set(stackPlayer.bath.pool.stock.map(item => item.id)).size,
+  40
+)
+stackPlayer.settleBathPool(3600 * 2)
+check('运行时：转 2 件只少 2 件', stackPlayer.bath.pool.stock.length, 38)
+check('运行时：药力只按 2 件加', stackPlayer.bath.medicine.wood, 24)
+const stackEmpty = stackPlayer.emptyBathPool()
+check('运行时：剩余 38 件全部取回', stackEmpty.count, 38)
+check('运行时：取回后合并回一摞', stackPlayer.items.length, 1)
+check('运行时：取回的件数守恒', stackPlayer.items[0].count, 38)
 
 const noPool = makePlayer({ items: fiveOfAKind() })
 check('运行时：没建池 settleBathPool 返回 null', noPool.settleBathPool(3600 * 10), null)
