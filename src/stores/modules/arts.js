@@ -29,6 +29,7 @@ import {
   recipeRealmLabelOf,
   recipeFragmentNameOf,
   pickFragmentRecipeOf,
+  entryManualOf,
   advanceProgress,
   planMaterialsOf,
   lockedBaseIdsOf,
@@ -57,7 +58,7 @@ export const state = () => ({
      */
     artsVersion: 0,
     manuals: STARTER_MANUALS.map(m => ({ ...m })),
-    /** 已解锁的艺（`forge` 开局即送；另三艺拿到第一张残页就解锁，B11-a2） */
+    /** 已解锁的艺（`forge` 开局即送；另三艺靠**入门心得**解锁，#4 批次 2） */
     unlockedArts: [...STARTER_ARTS],
     /** 学到的配方（可做，但没做过） */
     knownRecipes: [...STARTER_RECIPE_IDS],
@@ -108,7 +109,17 @@ export const state = () => ({
     /** 每艺当前在排班的配方：`art → recipeId` */
     activeRecipe: {},
     /** 配方残页：`recipeId → 已收集张数`（二阶起才用，B11-a2 拼图入口） */
-    recipeFragments: {}
+    recipeFragments: {},
+    /**
+     * **在研配方**（#4 批次 2，2026-11-30）：`art → recipeId`，每艺最多 1 条。
+     * 残页掉落 50% 落在它；没标时按该艺当前段未完成配方随机。
+     * ⚠ 别复用 `activeRecipe` —— 那个同时驱动排产 / 乡间，且只收「已学 + 本段可做」。
+     */
+    focus: {},
+    /** 在研硬保底：`art → 连续没落中在研的次数`（10 ⇒ 第 11 次必出） */
+    focusPity: {},
+    /** 制作心得进度：`art → 距上一张残页的完成批数`（20 批 = 1 张） */
+    craftInsight: {}
   }
 })
 
@@ -178,7 +189,7 @@ export const actions = {
   /**
    * 解锁一个艺（B11-a2）。
    *
-   * 触发点只有一处：`gainRecipeFragment` 里第一次拿到该艺的残页。
+   * 触发点只有一处：`learnEntryManual` 拿到该艺的**入门心得**（#4 批次 2，2026-11-30）。
    * 解锁时把该艺**一阶配方**全部塞进 `knownRecipes` —— 低阶配方免残页（§11.5），
    * 玩家「做一次」只是为了手感，不是为了授权。炼阵没有一阶配方，所以什么也不加。
    */
@@ -201,14 +212,38 @@ export const actions = {
   },
 
   /**
-   * 获得一张百艺残页（B11-a2）。
+   * **拿到入门心得 → 解锁该艺**（#4 批次 2，2026-11-30 A2 拍板）。
    *
-   * 两条规则（§11.5）：
-   *   ① **第一张残页就解锁该艺** —— 这是本批「凭残页解锁」的落点；
+   * 入门心得**直接解锁、不入包**：写 `arts.manuals`（展示字段）+ 置 `unlockedArts`。
+   * 两个入口：
+   *   · 首通（`startExploration` 第一次进图，`source:'first_clear'`）；老档不追溯；
+   *   · 飞鹰阁兜底（`buyEntryManual`，每周限 1 本）。
+   *
+   * @returns {{ ok:boolean, reason?:string, manual?:object }}
+   */
+  learnEntryManual(art, { source = 'explore', notify = true, save = true } = {}) {
+    const manual = entryManualOf(art)
+    if (!manual) return { ok: false, reason: 'unknown_art' }
+    if (this.artUnlockedOf(art)) return { ok: false, reason: 'already_unlocked' }
+    if (!this.arts) this.arts = {}
+    if (!Array.isArray(this.arts.manuals)) this.arts.manuals = [...STARTER_MANUALS]
+    if (!this.arts.manuals.some(entry => entry.id === manual.id)) {
+      this.arts.manuals.push({ ...manual, tier: '入门' })
+    }
+    this.unlockArt(art, { notify, save: false })
+    if (save) this.saveData()
+    return { ok: true, manual, source }
+  },
+
+  /**
+   * 获得一张百艺残页（B11-a2 / #4 批次 2）。
+   *
+   * 规则：
+   *   ① **艺没解锁就不收它的残页**（解锁只走入门心得，`learnEntryManual`）；
    *   ② 集齐 **二阶 5 / 三阶 8** 张自动学会该配方（`TUNING.fragmentsByTier`）。
    * 一阶配方不吃残页（`fragmentsNeededOf = 0`），已学会的也不再收。
    *
-   * @returns {{ success:boolean, learned:boolean, artUnlocked:boolean, recipe:object|null }}
+   * @returns {{ success:boolean, learned:boolean, artUnlocked:boolean, recipe:object|null, reason?:string }}
    */
   gainRecipeFragment(recipeId, { save = true } = {}) {
     const recipe = recipeById(recipeId)
@@ -220,14 +255,12 @@ export const actions = {
     if (this.arts.knownRecipes.includes(recipe.id)) {
       return { success: false, learned: false, artUnlocked: false, recipe }
     }
+    // 门口检查：残页池已按已解锁艺过滤，这里再兜一次脏档 / 旧事件
+    if (!this.artUnlockedOf(recipe.art)) {
+      return { success: false, learned: false, artUnlocked: false, recipe, reason: 'locked' }
+    }
     if (!this.arts.recipeFragments || typeof this.arts.recipeFragments !== 'object') {
       this.arts.recipeFragments = {}
-    }
-
-    // 先解锁艺（不弹窗、不落盘），再记残页 —— 一次拿残页只发一条通知
-    const wasLocked = !this.artUnlockedOf(recipe.art)
-    if (wasLocked) {
-      this.unlockArt(recipe.art, { notify: true, save: false })
     }
 
     const have = Number(this.arts.recipeFragments[recipe.id]) || 0
@@ -238,13 +271,100 @@ export const actions = {
       learned = true
     }
     if (save) this.saveData()
-    return { success: true, learned, artUnlocked: wasLocked, recipe }
+    return { success: true, learned, artUnlocked: false, recipe }
   },
 
-  /** 随机一条「该掉残页的配方」id（探索 / 秘境 / 宝匣掉残页时用） */
-  pickRecipeFragmentId() {
-    const recipe = pickFragmentRecipeOf({ knownRecipes: this.arts?.knownRecipes || [] })
-    return recipe?.id || null
+  /**
+   * 随机一条「该掉残页的配方」id（探索 / 秘境 / 制作心得用）。
+   *
+   * 路由（#4 批次 2）：按 `source` + 玩家境界段 + 宝匣阶过滤候选池，
+   * 再套在研 50% / 10 次保底，**顺手记保底计数**（`focusPity`）。
+   * 池空（该段已全学 / 艺没解锁）返回 null，调用方把这条奖励丢掉。
+   */
+  pickRecipeFragmentId({
+    source = 'exploration',
+    realmTier = null,
+    chestTier = 0,
+    art = ''
+  } = {}) {
+    const result = pickFragmentRecipeOf({
+      knownRecipes: this.arts?.knownRecipes || [],
+      source,
+      realmTier: realmTier || this.realmTier || 'qi',
+      chestTier,
+      art,
+      unlockedArts: this.arts?.unlockedArts || STARTER_ARTS,
+      focusByArt: this.arts?.focus || {},
+      pityByArt: this.arts?.focusPity || {}
+    })
+    if (!result) return null
+    if (result.hasFocus) {
+      if (!this.arts.focusPity || typeof this.arts.focusPity !== 'object') this.arts.focusPity = {}
+      this.arts.focusPity[result.art] = result.focusHit
+        ? 0
+        : (Number(this.arts.focusPity[result.art]) || 0) + 1
+    }
+    return result.recipe.id
+  },
+
+  /**
+   * **制作心得**（#4 批次 2，§6.3）：桂冈亲手完成一批 → 进度 +1；
+   * 每 `craftInsightEvery`（20）批 → 该艺 1 张残页。
+   *
+   * 只在 `advanceArtRound` / `advanceArtDays` 的**完成**分支调用 ——
+   * 缺料空转、乡间自动都不算（乡间走的是 `buildAutoRecipeOutput`，不经过这里）。
+   */
+  noteCraftCompletion(art) {
+    if (!ARTS.includes(art)) return null
+    const every = Math.max(1, Number(ARTS_TUNING.craftInsightEvery) || 20)
+    if (!this.arts.craftInsight || typeof this.arts.craftInsight !== 'object') {
+      this.arts.craftInsight = {}
+    }
+    const next = (Number(this.arts.craftInsight[art]) || 0) + 1
+    if (next < every) {
+      this.arts.craftInsight[art] = next
+      return null
+    }
+    this.arts.craftInsight[art] = 0
+    const recipeId = this.pickRecipeFragmentId({ source: 'insight', art })
+    if (recipeId) this.gainRecipeFragment(recipeId, { save: false })
+    return recipeId
+  },
+
+  /** 在研配方（没标 / 已学会 / 艺没解锁 → null） */
+  focusRecipeOf(art) {
+    const id = this.arts?.focus?.[art]
+    if (!id) return null
+    const recipe = recipeById(id)
+    if (!recipe || recipe.art !== art) return null
+    if ((this.arts?.knownRecipes || []).includes(id)) return null
+    return recipe
+  },
+
+  /**
+   * 设置 / 清除在研配方（每艺 1 条）。
+   * 只接受**该艺、未学会**的配方；设新值时保底计数归零。
+   */
+  setArtFocus(art, recipeId = '') {
+    if (!ARTS.includes(art)) return false
+    if (!this.artUnlockedOf(art)) return false
+    if (!this.arts.focus || typeof this.arts.focus !== 'object') this.arts.focus = {}
+    if (!this.arts.focusPity || typeof this.arts.focusPity !== 'object') {
+      this.arts.focusPity = {}
+    }
+    if (!recipeId) {
+      delete this.arts.focus[art]
+      this.arts.focusPity[art] = 0
+      this.saveData()
+      return true
+    }
+    const recipe = recipeById(recipeId)
+    if (!recipe || recipe.art !== art) return false
+    if ((this.arts.knownRecipes || []).includes(recipeId)) return false
+    this.arts.focus[art] = recipeId
+    this.arts.focusPity[art] = 0
+    this.saveData()
+    return true
   },
 
   /**
@@ -284,7 +404,11 @@ export const actions = {
         skillNeed: Number(recipe.skill) || 0,
         skillLabel: Number(recipe.skill) ? ARTS_TUNING.proficiency[Number(recipe.skill)]?.name : '',
         // 已排班（选中）也标出来，图鉴里能看出当前在做什么
-        active: this.arts?.activeRecipe?.[art] === recipe.id
+        active: this.arts?.activeRecipe?.[art] === recipe.id,
+        /** 在研标记（#4 批次 2）：残页 50% 落在它 */
+        focus: this.arts?.focus?.[art] === recipe.id,
+        /** 在研保底计数（10 ⇒ 下一张必中） */
+        focusPity: this.arts?.focus?.[art] === recipe.id ? Number(this.arts?.focusPity?.[art]) || 0 : 0
       }
     })
   },
@@ -524,6 +648,8 @@ export const actions = {
     this.arts.skill[art] = exp + proficiencyCoefOf(recipe.tier)
     if (!Array.isArray(this.arts.craftedRecipes)) this.arts.craftedRecipes = []
     if (!this.arts.craftedRecipes.includes(recipe.id)) this.arts.craftedRecipes.push(recipe.id)
+    // 制作心得（#4 批次 2）：20 个完成批 = 1 张该艺残页
+    this.noteCraftCompletion(art)
 
     this.saveData()
     return { completed: true, product, recipe, progress: step }
@@ -612,6 +738,8 @@ export const actions = {
       this.arts.skill[art] = exp
       if (!Array.isArray(this.arts.craftedRecipes)) this.arts.craftedRecipes = []
       if (!this.arts.craftedRecipes.includes(recipe.id)) this.arts.craftedRecipes.push(recipe.id)
+      // 制作心得（#4 批次 2）：与在线 `advanceArtRound` 同一挂点，每完成一批 +1
+      this.noteCraftCompletion(art)
 
       out.completions += 1
       if (product?.name) out.products.push(product.name)

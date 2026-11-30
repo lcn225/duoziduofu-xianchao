@@ -29,6 +29,14 @@ import {
   buildConsumableItem,
   fragmentsNeededOf,
   unlearnedFragmentRecipesOf,
+  pickFragmentRecipeOf,
+  fragmentPoolOf,
+  fragmentPoolsByArtOf,
+  entryManualOf,
+  entryManualForLocationOf,
+  ART_ENTRY_MANUALS,
+  FRAGMENT_ARTS_BY_SEGMENT,
+  FRAGMENT_TIERS_BY_SEGMENT,
   recipeSecondsOf,
   requiredSecondsOf,
   advanceProgress,
@@ -506,12 +514,33 @@ check(
 )
 check('三艺：开局只送炼器', STARTER_ARTS, ['forge'])
 
-// 解锁：第一张残页 → 解锁该艺 + 补一阶配方
+// 解锁（#4 批次 2，2026-11-30）：**入门心得**解锁，第一张残页不再解锁
 const unlockStore = makeStore()
 check('解锁：炼器开局就有', unlockStore.artUnlockedOf('forge'), true)
 check('解锁：炼丹开局没有', unlockStore.artUnlockedOf('alchemy'), false)
-const firstFrag = unlockStore.gainRecipeFragment('alchemy_xuanyuan')
-check('解锁：第一张炼丹残页就解锁炼丹', firstFrag.artUnlocked && unlockStore.artUnlockedOf('alchemy'), true)
+const lockedFrag = unlockStore.gainRecipeFragment('alchemy_xuanyuan')
+check('解锁：没入门的艺不收残页（reason = locked）', lockedFrag.success, false)
+check('解锁：没入门的艺残页被拒的原因', lockedFrag.reason, 'locked')
+check(
+  '解锁：首通图 → 入门心得映射（长岭乡外 / 一线天峡谷 / 炼石废墟）',
+  [
+    entryManualForLocationOf('changling_xiangwai')?.art,
+    entryManualForLocationOf('qingshi_gudao')?.art,
+    entryManualForLocationOf('kugu_zhanchang')?.art
+  ],
+  ['alchemy', 'talisman', 'array']
+)
+check('解锁：没有对应图的入门心得 = null', entryManualForLocationOf('zhulieren_shankou'), null)
+check('解锁：炼器没有入门心得（开局送）', entryManualOf('forge'), null)
+check('解锁：三本入门心得都有 id / 名字', Object.values(ART_ENTRY_MANUALS).every(m => !!m.id && !!m.name), true)
+
+const manualResult = unlockStore.learnEntryManual('alchemy', { source: 'first_clear' })
+check('解锁：拿到入门心得 → 解锁该艺', manualResult.ok && unlockStore.artUnlockedOf('alchemy'), true)
+check(
+  '解锁：心得写进 arts.manuals（不入包）',
+  unlockStore.arts.manuals.some(m => m.id === 'entry_manual_alchemy'),
+  true
+)
 check(
   '解锁：解锁即补三张一阶丹方',
   recipesOfArt('alchemy')
@@ -519,9 +548,10 @@ check(
     .every(r => unlockStore.arts.knownRecipes.includes(r.id)),
   true
 )
+check('解锁：重复学习同一本心得 = already_unlocked', unlockStore.learnEntryManual('alchemy').reason, 'already_unlocked')
+let lastFrag = unlockStore.gainRecipeFragment('alchemy_xuanyuan')
+check('解锁：入门后残页记到 1/5', unlockStore.arts.recipeFragments.alchemy_xuanyuan, 1)
 check('解锁：第一张残页还没学会二阶配方', unlockStore.arts.knownRecipes.includes('alchemy_xuanyuan'), false)
-check('解锁：残页记到 1/5', unlockStore.arts.recipeFragments.alchemy_xuanyuan, 1)
-let lastFrag = firstFrag
 for (let i = 0; i < 4; i += 1) lastFrag = unlockStore.gainRecipeFragment('alchemy_xuanyuan')
 check('残页：集齐 5 张自动学会', lastFrag.learned && unlockStore.arts.knownRecipes.includes('alchemy_xuanyuan'), true)
 check('残页：一阶配方不收残页', unlockStore.gainRecipeFragment('alchemy_huixue').success, false)
@@ -545,6 +575,166 @@ check(
   '★原地 push 学新配方 → 缓存失效、重算',
   unlearnedFragmentRecipesOf(unlockStore.arts.knownRecipes).some(r => r.id === 'array_juling'),
   false
+)
+
+// ================= 九之二、#4 批次 2：残页路由 / 在研 / 制作心得 =================
+// 目的：A1 按段路由（段内同艺、段间不同、炼器练气段出现）、在研 50% + 10 次保底、
+//       制作心得 20 批 = 1 张、残页池只收已解锁艺。
+const tier1Alchemy = recipesOfArt('alchemy')
+  .filter(r => r.tier === 1)
+  .map(r => r.id)
+const routeBase = {
+  knownRecipes: tier1Alchemy,
+  unlockedArts: ['alchemy', 'talisman', 'array', 'forge']
+}
+const qiPool = fragmentPoolOf({ ...routeBase, realmTier: 'qi' })
+check('路由：练气只掉二阶配方残页', qiPool.every(r => Number(r.tier) === 2), true)
+check(
+  '路由：练气段艺 = 炼丹 / 制符 / 炼器（无炼阵）',
+  [...new Set(qiPool.map(r => r.art))].sort(),
+  ['alchemy', 'forge', 'talisman']
+)
+const foundationPool = fragmentPoolOf({ ...routeBase, realmTier: 'foundation' })
+check(
+  '路由：筑基段 = 二阶 + 三阶',
+  foundationPool.every(r => [2, 3].includes(Number(r.tier))),
+  true
+)
+check(
+  '路由：筑基段四条艺全开',
+  [...new Set(foundationPool.map(r => r.art))].sort(),
+  ['alchemy', 'array', 'forge', 'talisman']
+)
+const corePool = fragmentPoolOf({ ...routeBase, realmTier: 'core' })
+check('路由：金丹只掉三阶配方残页', corePool.every(r => Number(r.tier) === 3), true)
+check('路由：金丹段没有制符', corePool.some(r => r.art === 'talisman'), false)
+check('路由：金丹段有炼阵', corePool.some(r => r.art === 'array'), true)
+check(
+  '路由：残页池只收已解锁艺（只解锁炼器）',
+  [...new Set(fragmentPoolOf({ knownRecipes: [], realmTier: 'qi', unlockedArts: ['forge'] }).map(r => r.art))],
+  ['forge']
+)
+check(
+  '路由：段表常量与断言同步',
+  [FRAGMENT_ARTS_BY_SEGMENT.qi, FRAGMENT_TIERS_BY_SEGMENT.foundation],
+  [['alchemy', 'talisman', 'forge'], [2, 3]]
+)
+check(
+  '路由：宝匣 3 阶 → 二阶配方残页',
+  [...new Set(fragmentPoolOf({ ...routeBase, source: 'chest', chestTier: 3 }).map(r => Number(r.tier)))],
+  [2]
+)
+check(
+  '路由：宝匣 5 阶 → 三阶配方残页',
+  [...new Set(fragmentPoolOf({ ...routeBase, source: 'chest', chestTier: 5 }).map(r => Number(r.tier)))],
+  [3]
+)
+check('路由：宝匣 1 阶没有百艺残页', fragmentPoolOf({ ...routeBase, source: 'chest', chestTier: 1 }), [])
+
+// 在研加权：用固定 rng 序列做确定性断言，再用可复现 LCG 做 50% 统计检验
+const seqRng = values => {
+  let i = 0
+  return () => values[Math.min(i++, values.length - 1)]
+}
+const focusOpts = {
+  knownRecipes: tier1Alchemy,
+  unlockedArts: ['alchemy'],
+  realmTier: 'qi',
+  source: 'insight',
+  art: 'alchemy',
+  focusByArt: { alchemy: 'alchemy_xuanyuan' }
+}
+const focusHit = pickFragmentRecipeOf({ ...focusOpts, rng: seqRng([0.1]), pityByArt: {} })
+check('在研：50% 命中 → 落在在研配方', [focusHit.recipe.id, focusHit.focusHit], ['alchemy_xuanyuan', true])
+const focusMiss = pickFragmentRecipeOf({ ...focusOpts, rng: seqRng([0.9, 0]), pityByArt: {} })
+check('在研：没命中 → 落其他配方', [focusMiss.recipe.id !== 'alchemy_xuanyuan', focusMiss.focusHit], [true, false])
+const pityFocus = pickFragmentRecipeOf({ ...focusOpts, rng: seqRng([0.9]), pityByArt: { alchemy: 10 } })
+check('在研：10 次未中 → 第 11 次必出', [pityFocus.recipe.id, pityFocus.focusHit], ['alchemy_xuanyuan', true])
+check(
+  '在研：池空（全学完）返回 null',
+  pickFragmentRecipeOf({
+    knownRecipes: RECIPES.map(r => r.id),
+    unlockedArts: ['alchemy'],
+    realmTier: 'qi',
+    source: 'insight',
+    art: 'alchemy'
+  }),
+  null
+)
+let seed = 42
+const seeded = () => {
+  seed = (seed * 16807) % 2147483647
+  return (seed - 1) / 2147483646
+}
+let focusHits = 0
+const FOCUS_SAMPLES = 2000
+for (let i = 0; i < FOCUS_SAMPLES; i += 1) {
+  if (pickFragmentRecipeOf({ ...focusOpts, rng: seeded, pityByArt: {} }).focusHit) focusHits += 1
+}
+check(
+  '在研：无保底时约 50% 命中（±3%）',
+  Math.abs(focusHits / FOCUS_SAMPLES - 0.5) < 0.03,
+  true
+)
+
+// store 侧保底计数：连续 10 次未中 → 第 11 次必出
+const pityStore = makeStore()
+pityStore.arts.unlockedArts = ['alchemy']
+pityStore.arts.knownRecipes = [...tier1Alchemy]
+pityStore.arts.focus = { alchemy: 'alchemy_xuanyuan' }
+pityStore.arts.focusPity = { alchemy: 0 }
+const oldRandom = Math.random
+try {
+  Math.random = () => 0.9
+  for (let i = 0; i < 10; i += 1) {
+    pityStore.pickRecipeFragmentId({ source: 'insight', art: 'alchemy', realmTier: 'qi' })
+  }
+  check('在研：连续 10 次未中 → 保底计数 10', pityStore.arts.focusPity.alchemy, 10)
+  const forcedId = pityStore.pickRecipeFragmentId({ source: 'insight', art: 'alchemy', realmTier: 'qi' })
+  check('在研：第 11 次必出在研', forcedId, 'alchemy_xuanyuan')
+} finally {
+  Math.random = oldRandom
+}
+check('在研：命中后保底归零', pityStore.arts.focusPity.alchemy, 0)
+check('在研：设未知配方失败', pityStore.setArtFocus('alchemy', 'nope'), false)
+check('在研：设已学会的失败', pityStore.setArtFocus('alchemy', 'alchemy_huixue'), false)
+check('在研：清除在研', pityStore.setArtFocus('alchemy', ''), true)
+check('在研：清除后为空', pityStore.arts.focus.alchemy, undefined)
+check('在研：重新设上', pityStore.setArtFocus('alchemy', 'alchemy_yangyuan'), true)
+check('在研：持久化到 arts.focus', pityStore.arts.focus.alchemy, 'alchemy_yangyuan')
+check(
+  '在研：配方卡带在研标记',
+  pityStore.artRecipeViewOf('alchemy').find(e => e.recipe.id === 'alchemy_yangyuan')?.focus,
+  true
+)
+
+// 制作心得：20 个完成批 = 1 张，只落在本艺
+const insightStore = makeStore()
+insightStore.arts.unlockedArts = ['alchemy']
+insightStore.arts.knownRecipes = [...tier1Alchemy]
+for (let i = 0; i < 19; i += 1) insightStore.noteCraftCompletion('alchemy')
+check('制作心得：19 批还没出', Object.keys(insightStore.arts.recipeFragments).length, 0)
+const insightId = insightStore.noteCraftCompletion('alchemy')
+check(
+  '制作心得：第 20 批出 1 张',
+  !!insightId && insightStore.arts.recipeFragments[insightId],
+  1
+)
+check('制作心得：只落在本艺', recipeById(insightId).art, 'alchemy')
+check('制作心得：计数归零', insightStore.arts.craftInsight.alchemy, 0)
+
+// 接入在线完成分支：第 20 批出货时给
+const craftHook = makeStore()
+craftHook.arts.selected = ['forge']
+craftHook.arts.activeRecipe = { forge: 'forge_huiguang' }
+craftHook.arts.knownRecipes = ['forge_huiguang']
+craftHook.arts.craftInsight = { forge: 19 }
+craftHook.items = [mat('m1', 'jin_1', '金属', 1, 4), mat('m2', 'jing_1', '宝晶', 1, 2)]
+const craftHookOut = craftHook.advanceArtRound('forge')
+check(
+  '制作心得：接入 advanceArtRound（完成批 +1）',
+  craftHookOut.completed && Object.keys(craftHook.arts.recipeFragments).length,
+  1
 )
 
 // 境界段门：配方阶 = 境界段，不是物品阶

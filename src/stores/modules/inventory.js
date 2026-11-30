@@ -52,6 +52,7 @@ import { petInitialLevelOf } from '../../plugins/petUnit.js'
 import { QI_ARTS, artTierOf } from '../../plugins/cultivationData.js'
 import {
   RECIPES,
+  STARTER_ARTS,
   adoptLegacyCraftedItems,
   fragmentsNeededOf,
   recipeFragmentChestTierOf,
@@ -688,9 +689,12 @@ export const actions = {
   buildFragmentPool() {
     const pool = []
     const knownRecipes = this.arts?.knownRecipes || []
+    // #4 批次 2：残页池只收**已解锁艺**的配方（没入门的艺不掉它的残页）
+    const unlockedArts = new Set(this.arts?.unlockedArts || STARTER_ARTS)
     for (const recipe of RECIPES) {
       // 一阶配方免残页（艺解锁即会），不进池子
       if (fragmentsNeededOf(recipe) <= 0) continue
+      if (!unlockedArts.has(recipe.art)) continue
       if (knownRecipes.includes(recipe.id)) continue
       pool.push({
         kind: 'recipe',

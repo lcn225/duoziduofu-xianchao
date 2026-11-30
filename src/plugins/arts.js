@@ -35,9 +35,9 @@ export const ART_LABELS = {
  * 开局就解锁的艺。
  *
  * 口径（《模块解锁方针》§五 / 《模块七》§二）：**炼器开局即送**，
- * 炼丹 / 制符 / 炼阵「**凭功法或残页**解锁」。
- * B11-a2 落的是**残页那一条**：拿到某艺第一张残页就解锁该艺（见 store 的 `gainRecipeFragment`）；
- * 「功法整本」那条留到以后（探索事件掉百艺功法），不影响本批规则。
+ * 炼丹 / 制符 / 炼阵靠 **入门心得**解锁（#4 批次 2，2026-11-30）。
+ * 旧口径「拿到第一张残页即解锁」**已作废** —— 残页池现在按已解锁艺过滤，
+ * 拿残页解锁会形成死锁（见 store 的 `learnEntryManual` / `gainRecipeFragment`）。
  */
 export const STARTER_ARTS = ['forge']
 
@@ -264,13 +264,49 @@ export const TUNING = {
    * 二阶及以上配方的残页数（《百艺配方设计方针》v0.3 §6.2，2026-11-28 拍板）：
    * **二阶 5 张 / 三阶 8 张**。旧口径「5 × 阶」（10 / 15）已作废。
    */
-  fragmentsByTier: { 2: 5, 3: 8 }
+  fragmentsByTier: { 2: 5, 3: 8 },
+  /**
+   * 在研加权（#4 批次 2，2026-11-30 拍板）：残页 **50%** 落在在研配方；
+   * 同艺连续 **10 次**没落中（第 11 次）强制命中。真源《百艺配方设计方针》§6.2。
+   */
+  fragmentFocusChance: 0.5,
+  fragmentFocusPity: 10,
+  /**
+   * 制作心得（§6.3）：每 **20 个实际产出批** → 1 张该艺残页。
+   * 只算桂冈亲手（`advanceArtRound` / 离线 `advanceArtDays` 的完成批），
+   * 缺料空转与乡间自动都不算。先固定 20，不按配方阶加权。
+   */
+  craftInsightEvery: 20
 }
 
 /** 开局功法。放在 `arts.manuals` 的工厂默认值里，老档经 deepMerge 同样获得 */
 export const STARTER_MANUALS = [
   { id: 'xiao_forging_1', name: '萧氏炼器基础卷一', art: 'forge', tier: '1下' }
 ]
+
+/**
+ * **入门心得**（#4 批次 2，2026-11-30 拍板 A2）—— 解锁百艺的唯一道具。
+ *
+ * 口径：
+ *   · 练气 / 筑基 / 金丹 的首通图各给一张（炼器开局送，没有心得）；
+ *   · **直接解锁、不入包**（写 `arts.manuals` + 置 `unlockedArts`），所以它不是物品；
+ *   · **老档不追溯补发**：只在首次 `startExploration` 那一刻发，已走过的图不会再触发；
+ *     老档缺的艺走飞鹰阁兜底（每周限 1 本）。
+ *
+ * 首通图（2026-11-30 已核 minLevel）：长岭乡外 1 / 一线天峡谷 11 / 炼石废墟 17。
+ * `locationId` 是探索图 id，**不是** minLevel —— 改图 id 时这里要一起改。
+ */
+export const ART_ENTRY_MANUALS = {
+  alchemy: { id: 'entry_manual_alchemy', name: '青囊丹经', art: 'alchemy', locationId: 'changling_xiangwai' },
+  talisman: { id: 'entry_manual_talisman', name: '灵符初解', art: 'talisman', locationId: 'qingshi_gudao' },
+  array: { id: 'entry_manual_array', name: '阵道入门', art: 'array', locationId: 'kugu_zhanchang' }
+}
+
+export const entryManualOf = art => ART_ENTRY_MANUALS[art] || null
+
+/** 某张探索图首通时给哪本入门心得（没有就是 null） */
+export const entryManualForLocationOf = locationId =>
+  Object.values(ART_ENTRY_MANUALS).find(manual => manual.locationId === locationId) || null
 
 /**
  * 配方阶 → 熟练度系数：一阶 1 / 二阶 3 / 三阶 9（= 3^(阶−1)）。
@@ -403,17 +439,128 @@ export const unlearnedFragmentRecipesOf = (knownRecipes = []) => {
 }
 
 /**
- * 随机抽一条「该掉残页的配方」。
- *
- * 优先在 `recipeFragmentChestTierOf(recipe) ≤ tierCap` 的范围里抽（宝匣阶门）；
- * 池子空了就退回全池，最后都没有（残页全学完）回 null —— 调用方把这条奖励丢掉。
+ * 残页**来源**（#4 批次 2）：决定按哪张路由表抽艺。
+ *   · `exploration` / `secret`：按**段**（练气 / 筑基 / 金丹）路由；
+ *   · `chest`：按**宝匣阶**路由（与 `RECIPE_FRAGMENT_CHEST_TIER` 同一条线）；
+ *   · `insight`：制作心得，跟着**正在做的艺**（与段无关）。
  */
-export const pickFragmentRecipeOf = ({ knownRecipes = [], rng = Math.random, tierCap = 7 } = {}) => {
+export const FRAGMENT_SOURCES = ['exploration', 'secret', 'chest', 'insight']
+
+/**
+ * 段内掉哪些艺的残页（A1 路由表，2026-11-30 拍板）：
+ *   练气 炼丹 / 制符 / 炼器 · 筑基 四条全开 · 金丹 炼丹 / 炼阵 / 炼器。
+ * **段内所有图一样**（不绑图，消灭「去哪刷」决策）；炼器从练气段就出现。
+ */
+export const FRAGMENT_ARTS_BY_SEGMENT = {
+  qi: ['alchemy', 'talisman', 'forge'],
+  foundation: ['alchemy', 'talisman', 'array', 'forge'],
+  core: ['alchemy', 'array', 'forge']
+}
+
+/**
+ * 段内能拿到的配方阶 = **本段 + 下一段**（2026-11-30 归档说明 §二修正）：
+ * 一阶配方免残页，残页只服务二阶 / 三阶配方 ⇒
+ *   练气 = 二阶 · 筑基 = 二阶 + 三阶 · 金丹 = 三阶。
+ *
+ * ⚠ 这里的「段」是**玩家所在境界段**，不是 `recipe.tier` 的字面值 ——
+ *   练气玩家拿的是**二阶**配方残页（学会后筑基才能做）。
+ */
+export const FRAGMENT_TIERS_BY_SEGMENT = {
+  qi: [2],
+  foundation: [2, 3],
+  core: [3]
+}
+
+/**
+ * 残页候选池（单一真源，按来源 / 段 / 宝匣阶过滤）。
+ *
+ * 三条过滤：
+ *   ① **按已解锁艺** —— 没入门的艺不掉它的残页（否则新解锁模型不生效）；
+ *   ② 探索 / 秘境按段的路由表；宝匣按 `RECIPE_FRAGMENT_CHEST_TIER` **精确匹配**本箱阶；
+ *   ③ 制作心得只抽 `art` 指定的那门艺。
+ */
+export const fragmentPoolOf = ({
+  knownRecipes = [],
+  realmTier = 'qi',
+  source = 'exploration',
+  chestTier = 0,
+  unlockedArts = ARTS,
+  art = ''
+} = {}) => {
+  const seg = FRAGMENT_TIERS_BY_SEGMENT[realmTier] ? realmTier : 'qi'
+  const tierList = FRAGMENT_TIERS_BY_SEGMENT[seg]
+  const artList = source === 'insight' ? (art ? [art] : []) : FRAGMENT_ARTS_BY_SEGMENT[seg]
+  const unlocked = new Set(Array.isArray(unlockedArts) ? unlockedArts : ARTS)
   const all = unlearnedFragmentRecipesOf(knownRecipes)
-  if (!all.length) return null
-  const gated = all.filter(recipe => recipeFragmentChestTierOf(recipe) <= tierCap)
-  const pool = gated.length ? gated : all
-  return pool[Math.min(Math.floor(rng() * pool.length), pool.length - 1)]
+  return all.filter(recipe => {
+    if (!unlocked.has(recipe.art)) return false
+    if (source === 'chest') return recipeFragmentChestTierOf(recipe) === Number(chestTier)
+    if (!artList.includes(recipe.art)) return false
+    return tierList.includes(Number(recipe.tier))
+  })
+}
+
+/** 候选池按艺分组（`{ alchemy: [recipe…], … }`，只保留非空的艺） */
+export const fragmentPoolsByArtOf = (opts = {}) => {
+  const pools = {}
+  for (const recipe of fragmentPoolOf(opts)) {
+    if (!pools[recipe.art]) pools[recipe.art] = []
+    pools[recipe.art].push(recipe)
+  }
+  return pools
+}
+
+/**
+ * 随机抽一条「该掉残页的配方」+ 在研加权。
+ *
+ * 流程：
+ *   1. 按来源路由出「艺 → 池」（空池的艺不参与）；
+ *   2. 选艺：`insight` 固定为正在做的艺，其余在候选艺里**均分**；
+ *   3. 在研：该艺有在研配方时，**50%** 落到它；连续 10 次没落中 ⇒ 第 11 次必出；
+ *   4. 没在研 / 没落中 → 在**其余**配方里均分（池里只有它一条时仍出它）。
+ *
+ * @returns {{ recipe:object, art:string, hasFocus:boolean, focusHit:boolean } | null}
+ *   `null` = 路由后池空（该段已全学 / 艺都没解锁），调用方把这条奖励丢掉。
+ */
+export const pickFragmentRecipeOf = ({
+  knownRecipes = [],
+  rng = Math.random,
+  source = 'exploration',
+  realmTier = 'qi',
+  chestTier = 0,
+  unlockedArts = ARTS,
+  art = '',
+  focusByArt = {},
+  pityByArt = {}
+} = {}) => {
+  const pools = fragmentPoolsByArtOf({ knownRecipes, realmTier, source, chestTier, unlockedArts, art })
+  const arts = ARTS.filter(a => (pools[a] || []).length)
+  if (!arts.length) return null
+  // 制作心得固定在本艺；该艺池空时退回均分（不让心得奖励凭空消失）
+  const pickedArt =
+    art && (pools[art] || []).length
+      ? art
+      : arts[Math.min(Math.floor(rng() * arts.length), arts.length - 1)]
+  const pool = pools[pickedArt]
+  const focusId = focusByArt?.[pickedArt] || ''
+  const focus = focusId ? pool.find(recipe => recipe.id === focusId) || null : null
+  const pity = Math.max(0, Number(pityByArt?.[pickedArt]) || 0)
+
+  let recipe = null
+  let focusHit = false
+  if (focus) {
+    // 硬保底第 11 次必出；否则 50%（`||` 短路，保底时不消耗 rng）
+    if (pity >= TUNING.fragmentFocusPity || rng() < TUNING.fragmentFocusChance) {
+      recipe = focus
+      focusHit = true
+    }
+  }
+  if (!recipe) {
+    const others = focus ? pool.filter(item => item.id !== focus.id) : pool
+    const list = others.length ? others : pool
+    recipe = list[Math.min(Math.floor(rng() * list.length), list.length - 1)]
+  }
+  return { recipe, art: pickedArt, hasFocus: !!focus, focusHit }
 }
 
 /**

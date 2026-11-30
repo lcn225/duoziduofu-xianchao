@@ -250,7 +250,9 @@ export const resolveEventRewards = ({
   // 2026-11-01（药浴五系配平）：地图元素倾向 + 战斗/拾遗不再限定骨材/金属。
   // 原因：战斗 15% + 拾遗 10% 只掉骨材/金属，金系因此吃掉 ~40% 的掉落，
   // 药浴「五系同时 ≥ floor」被金系之外的最短板系卡死（详见日报 2026-11-01 §十三）。
-  const elementBias = location?.elementBias || null
+  // 2026-11-30（#4 批次 2）：**事件级偏置优先**，没填才退回地图级 —— 资源采集事件
+  // 逐类调偏斜，主题绑定 / 叙事 / Boss 类不填（见 `locations.js` 的 `BIAS_ALLOWED_CATEGORIES`）。
+  const elementBias = event?.elementBias || location?.elementBias || null
   const lootUnrestricted = event?.category === 'battle' || event?.category === 'pickup'
 
   // 1. 灵石

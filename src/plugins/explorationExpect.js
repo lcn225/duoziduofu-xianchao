@@ -34,6 +34,8 @@ import {
   qualityOfBaseOf
 } from './items.js'
 import { QI_ART_MAP } from './cultivationData.js'
+import { fragmentPoolOf } from './arts.js'
+import { realmTierOf } from './realm.js'
 
 const DAY = 86400
 const num = (value, fallback = 0) => {
@@ -122,7 +124,8 @@ export const addExpectedRewardsOfEvent = (
   if (!target || !(factor > 0)) return
   const spec = target.reward || {}
   const highTierChance = num(location?.highTierChance, tuning.defaultHighTierChance)
-  const elementBias = location?.elementBias || null
+  // #4 批次 2：事件级偏置优先，与在线 `resolveEventRewards` 同口径
+  const elementBias = target.elementBias || event?.elementBias || location?.elementBias || null
   const lootUnrestricted = target.category === 'battle' || target.category === 'pickup'
   const band = tierBandOf(playerLevel)
 
@@ -437,7 +440,14 @@ export const planOfflineExplorationExpectation = ({
   toSeconds = 0,
   injuryUntilSeconds = 0,
   tuning = EXPLORATION_TUNING,
-  rng = Math.random
+  rng = Math.random,
+  /**
+   * #4 批次 2：残页路由后的池子可能为空（该段已全学 / 艺没入门）。
+   * 传了 `knownRecipes` 就按真实池判断；为空时把残页期望**整条剔掉**，
+   * 否则离线报告会比在线实际掉率高估。不传 = 旧行为（不做这个检查）。
+   */
+  knownRecipes = null,
+  unlockedArts = null
 } = {}) => {
   const empty = { events: 0, wins: 0, losses: 0, narratives: 0, helpChoices: 0, rewards: [], activeSeconds: 0 }
   if (!location) return empty
@@ -485,7 +495,19 @@ export const planOfflineExplorationExpectation = ({
     )
   }
 
-  const rewards = expandExpectedBuckets(acc, rng)
+  // 残页池为空（该段已全学 / 艺没入门）→ 在线会把这条奖励丢掉，这里同步剔除，
+  // 离线报告才不会高估（#4 批次 2）。
+  const fragmentPoolEmpty =
+    Array.isArray(knownRecipes) &&
+    fragmentPoolOf({
+      knownRecipes,
+      realmTier: realmTierOf(Number(location.minLevel) || 1),
+      source: 'exploration',
+      unlockedArts: Array.isArray(unlockedArts) ? unlockedArts : undefined
+    }).length === 0
+  const rewards = expandExpectedBuckets(acc, rng).filter(
+    reward => !(fragmentPoolEmpty && reward.type === 'craft_fragment')
+  )
 
   const wins = stochasticRound(rawEvents * battleP * winChance, rng)
   const losses = stochasticRound(rawEvents * battleP * (1 - winChance), rng)

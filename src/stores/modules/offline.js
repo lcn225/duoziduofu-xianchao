@@ -43,7 +43,11 @@ import {
 } from '../../plugins/offlineSimulation.js'
 import { countUnits, takeUnits } from '../../plugins/stacks.js'
 // P62 阶段 D1：离线材料账本（块首建、块内扣、块末一次写回背包）
-import { beginOfflineMaterialBag, endOfflineMaterialBag } from '../../plugins/arts.js'
+import {
+  beginOfflineMaterialBag,
+  endOfflineMaterialBag,
+  STARTER_ARTS
+} from '../../plugins/arts.js'
 import { addCurrency } from '../../plugins/currency.js'
 import { setBreakthroughSilent } from '../../plugins/breakthroughNotice.js'
 
@@ -349,7 +353,10 @@ export const actions = {
       toSeconds: to,
       // 只服务老档残留养伤；新战败不产生养伤（2026-11-26 #2）
       injuryUntilSeconds: this.injuryUntilSeconds,
-      tuning: EXP_TUNING
+      tuning: EXP_TUNING,
+      // #4 批次 2：残页池为空时同步剔除期望（否则离线报告高估）
+      knownRecipes: this.arts?.knownRecipes || [],
+      unlockedArts: this.arts?.unlockedArts || STARTER_ARTS
     })
     // P62 阶段 H：先合并再落账（统计 / 报告仍读原始 `plan.rewards`，口径不变）
     for (const reward of mergeRewardsOf(plan.rewards)) this.applyExplorationReward(reward)

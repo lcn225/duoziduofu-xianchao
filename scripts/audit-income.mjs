@@ -31,7 +31,8 @@ import {
   stonesOfAcc,
   sweepExpectationOf
 } from './lib/audit-sources.mjs'
-import { outputCountOf, recipesOfTier } from '../src/plugins/arts.js'
+import { recipeById, outputCountOf, recipesOfTier } from '../src/plugins/arts.js'
+import { DEFAULT_LOADOUT } from './lib/buff-loadout.mjs'
 
 const arg = (name, fallback) => {
   const hit = process.argv.slice(2).find(a => a.startsWith(`--${name}=`))
@@ -54,6 +55,13 @@ const MARKET_LEVEL = numArg('market', 0)
 const WINERY_LEVEL = numArg('winery', 0)
 const RUNS_PER_DAY = numArg('runsPerDay', 0)
 const ROUNDS_PER_DAY = numArg('roundsPerDay', 4)
+/**
+ * 「余量卖店」口径（#4 批次 2，2026-11-30 B1）：
+ * 高阶消耗品是**门票**（支撑更高难度秘境），不是商品 —— 先扣秘境三槽消耗，剩余才卖。
+ * 默认 **1 趟/周**（2026-11-30 拍板）；`--runsPerWeek=0` 可关掉这一列。
+ */
+const RUNS_PER_WEEK = numArg('runsPerWeek', 1)
+const SECRET_FLOORS_PER_RUN = 50
 
 const DAYS_PER_MONTH = ESTATE_TUNING.daysPerMonth
 const segments = Object.values(SEGMENTS).filter(
@@ -105,11 +113,44 @@ const marketRecycleOf = segment => {
   return WINERY_LEVEL * product.outputPerLevel * base * ESTATE_TUNING.market.priceCoef * coef
 }
 
+/**
+ * **秘境三槽消耗**折算的回收价（一阶灵石/游戏天）。
+ *
+ * 口径（#4 批次 2 B1）：高阶产品是门票、不是商品 ⇒ 卖店线要扣掉秘境吃掉的量。
+ *   · 丹药：每 5 层 1 粒 → 50 层 10 粒/趟
+ *   · 符箓：每层 1 张 → 50 张/趟
+ *   · 阵法：整趟 1 份
+ * 单价取**本段配方阶**（`segment.productTier`）的消耗品，回收价不看成色。
+ */
+const secretSlotCostOf = segment => {
+  // 装载口径与 G8 同一个真源（`DEFAULT_LOADOUT`），别另挑一套配方
+  const loadout = DEFAULT_LOADOUT[segment.productTier]
+  const slots = [
+    { recipeId: loadout.potion.recipeId, count: Math.ceil(SECRET_FLOORS_PER_RUN / 5) },
+    { recipeId: loadout.talisman.recipeId, count: SECRET_FLOORS_PER_RUN },
+    { recipeId: loadout.array.recipeId, count: 1 }
+  ]
+  let perRun = 0
+  for (const slot of slots) {
+    const recipe = recipeById(slot.recipeId)
+    if (!recipe) continue
+    const outputTier =
+      recipe.output?.kind === 'crafted' ? Number(recipe.tier) : Math.min(Number(recipe.tier) + 1, 5)
+    perRun += slot.count * recyclePriceOfTier(outputTier)
+  }
+  return (perRun * RUNS_PER_WEEK) / 7
+}
+
 console.log(`\n同段日收入审计（单位：一阶灵石 / 游戏天 · 期望值，不掷骰）`)
 console.log(
   `参考配置：下柱俸禄 · 乡侯府 Lv${MANOR} · 村民 ${VILLAGERS} + 子嗣 ${OFFSPRING} · 繁荣 ${PROSPERITY} · 乡间 Lv${AUTO_LEVEL} · 市集 Lv${MARKET_LEVEL} · 酒坊 Lv${WINERY_LEVEL}`
 )
-console.log(`百艺 ${ROUNDS_PER_DAY} 轮/天；秘境 ${RUNS_PER_DAY} 趟/天；达标线：百艺卖店线 = 同段日收入的 10~20%`)
+console.log(
+  `百艺 ${ROUNDS_PER_DAY} 轮/天；秘境 ${RUNS_PER_DAY} 趟/天；秘境消耗按 ${RUNS_PER_WEEK} 趟/周折算`
+)
+console.log(
+  `双口径：毛卖店线 = 同段日收入 10~20%（原目标）· 净余量卖店（毛产出 − 秘境三槽）≤5%（#4 批次 2）`
+)
 
 const salaryDay = stone1PerDayOfSalary()
 const taxDay = stone1PerDayOfTax()
@@ -138,8 +179,27 @@ for (const segment of segments) {
   const market = marketRecycleOf(segment)
   const artisanLine = manualMin + auto + market
   const artisanLineMax = manualMax + auto + market
+  // 余量卖店（#4 批次 2）：毛产出先扣秘境三槽消耗，剩余才是真正能卖的
+  const slotCost = secretSlotCostOf(segment)
+  const netLine = Math.max(0, artisanLine - slotCost)
+  const netLineMax = Math.max(0, artisanLineMax - slotCost)
 
-  rows.push({ segment, income, anchor, exploreStones, secretStones, manualMin, manualMax, auto, market, artisanLine, artisanLineMax })
+  rows.push({
+    segment,
+    income,
+    anchor,
+    exploreStones,
+    secretStones,
+    manualMin,
+    manualMax,
+    auto,
+    market,
+    artisanLine,
+    artisanLineMax,
+    slotCost,
+    netLine,
+    netLineMax
+  })
 }
 
 const HEAD1 = ['段', '俸禄', '税收', '探索', '秘境', '合计/天', '锚(二阶/月)', '锚折一阶/天']
@@ -171,8 +231,21 @@ if (anchorGap) {
 }
 
 console.log(`\n—— 百艺卖店线（回收 = 基础价 × 30%；市集链另计）——`)
-const HEAD2 = ['段', '亲手(轮1~4)', '乡间自动', '市集成品', '合计', '占日收入', '占锚', '判读']
-const W2 = [6, 14, 10, 10, 14, 12, 9, 8]
+const HEAD2 = [
+  '段',
+  '亲手(轮1~4)',
+  '乡间自动',
+  '市集成品',
+  '毛合计',
+  '毛占日收入',
+  '毛占锚',
+  '毛判读',
+  '秘境三槽',
+  '净可卖',
+  '净占日收入',
+  '净判读'
+]
+const W2 = [6, 14, 10, 10, 14, 12, 9, 8, 10, 14, 12, 8]
 console.log(HEAD2.map((h, i) => pad(h, W2[i])).join(''))
 for (const row of rows) {
   const share = row.income > 0 ? row.artisanLine / row.income : Infinity
@@ -181,6 +254,9 @@ for (const row of rows) {
   const shareAnchorMax = row.anchor > 0 ? row.artisanLineMax / row.anchor : Infinity
   const ok = share >= 0.1 && shareMax <= 0.2
   const note = ok ? '✓' : shareMax < 0.1 ? '偏低' : share > 0.2 ? '偏高' : '跨线'
+  const netShare = row.income > 0 ? row.netLine / row.income : Infinity
+  const netShareMax = row.income > 0 ? row.netLineMax / row.income : Infinity
+  const netNote = netShareMax <= 0.05 ? '✓' : '偏高'
   console.log(
     [
       pad(row.segment.label, W2[0]),
@@ -190,14 +266,21 @@ for (const row of rows) {
       pad(`${fmt(row.artisanLine)}~${fmt(row.artisanLineMax)}`, W2[4]),
       pad(`${(share * 100).toFixed(0)}~${(shareMax * 100).toFixed(0)}%`, W2[5]),
       pad(`${(shareAnchor * 100).toFixed(0)}~${(shareAnchorMax * 100).toFixed(0)}%`, W2[6]),
-      pad(note, W2[7])
+      pad(note, W2[7]),
+      pad(fmt(row.slotCost), W2[8]),
+      pad(`${fmt(row.netLine)}~${fmt(row.netLineMax)}`, W2[9]),
+      pad(`${(netShare * 100).toFixed(0)}~${(netShareMax * 100).toFixed(0)}%`, W2[10]),
+      pad(netNote, W2[11])
     ].join('')
   )
 }
 
-console.log(`\nG9 判读：判读按「合计」区间（轮 1 低 / 轮 4 高）整体落在 10~20% 才算达标。`)
+console.log(`\nG9 判读：`)
+console.log(`  · 毛口径（原目标）：合计区间（轮 1 低 / 轮 4 高）整体落在 10~20% 才算达标；`)
+console.log(`  · 净口径（#4 批次 2）：毛产出扣掉秘境三槽消耗后的余量 ≤5% —— 高阶产品是门票，不是商品。`)
 console.log(`口径提醒：`)
 console.log(`  · 俸禄只算**可提现 10%**（90% 是贡献点，只能在飞鹰阁花，不是现银）；`)
 console.log(`  · 探索灵石按「段末等级 + 段内最后一张图 + 12 槽/天」的期望，不含宝匣/秘境灵石；`)
 console.log(`  · 乡间自动 = 4 栋 × Lv × 1 件/天，产**本段阶**；`)
-console.log(`  · 市集成品只有酒（R53 起经营链只剩酒坊一条），需要市集 Lv1。\n`)
+console.log(`  · 市集成品只有酒（R53 起经营链只剩酒坊一条），需要市集 Lv1；`)
+console.log(`  · 秘境三槽 = 丹药 10 粒 + 符箓 50 张 + 阵法 1 份 / 趟 × ${RUNS_PER_WEEK} 趟/周；只扣这三槽，不扣药浴。\n`)

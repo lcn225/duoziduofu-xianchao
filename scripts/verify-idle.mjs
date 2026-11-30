@@ -35,14 +35,27 @@ import {
   formatRewardSummary,
   locationById,
   pickEventAt,
+  resolveEventRewards,
   rollExploreEvent,
   rollItemTier,
   tierBandOf
 } from '../src/plugins/exploration.js'
 import { resolveCoreBigEvent } from '../src/plugins/explorationExpect.js'
 import { realSecondsPerGameDayOf } from '../src/plugins/gameClock.js'
-import { CATEGORY_ORDER, eventWeightTable, locations } from '../src/plugins/locations.js'
-import { pickBaseItemForEvent } from '../src/plugins/items.js'
+import {
+  CATEGORY_ORDER,
+  BIAS_ALLOWED_CATEGORIES,
+  RESOURCE_BIAS_REASONS,
+  eventBiasKeyOf,
+  eventWeightTable,
+  locations
+} from '../src/plugins/locations.js'
+import {
+  eventBaseCandidatesOf,
+  eventCandidateWeightsOf,
+  itemById,
+  pickBaseItemForEvent
+} from '../src/plugins/items.js'
 import { QI_ART_MAP } from '../src/plugins/cultivationData.js'
 import { roguelikeOptions } from '../src/plugins/dungeon.js'
 import {
@@ -2414,6 +2427,78 @@ const explorationView = read('src/views/Exploration.vue')
 check('Exploration.vue 不读旧奖励表', /location\.rewards/.test(explorationView), false)
 check('Exploration.vue 不再显示大子/旧灵草', /da_zi|\bherb\b/.test(explorationView), false)
 check('Exploration.vue 不再写「每游戏小时 1 次」', /每游戏小时 1 次/.test(explorationView), false)
+
+// ================= 事件级五系偏置（#4 批次 2，2026-11-30） =================
+// 目的：机制生效（事件级覆盖地图级）、缺省按原分布、只加资源采集类、每条带叙事理由。
+const biasedEvents = []
+for (const location of locations) {
+  for (const event of location.events || []) {
+    if (event.elementBias) biasedEvents.push({ location, event })
+  }
+}
+check('五系：资源采集事件带事件级偏置', biasedEvents.length > 0, true)
+check(
+  '五系：每张图都有事件级偏置（至少一条）',
+  locations.every(location => (location.events || []).some(event => event.elementBias)),
+  true
+)
+check(
+  '五系：事件级偏置只加在资源采集类（不误加主题 / 叙事 / Boss）',
+  biasedEvents.every(({ event }) => BIAS_ALLOWED_CATEGORIES.includes(event.category)),
+  true
+)
+check(
+  '五系：每条事件偏置都有叙事理由（写进事件描述）',
+  biasedEvents.every(({ event }) => {
+    const reason = RESOURCE_BIAS_REASONS[eventBiasKeyOf(event)]
+    return !!reason && String(event.text || '').includes(reason)
+  }),
+  true
+)
+
+// 事件级覆盖地图级：金属 100% 偏置 → 掉出来的灵材全是金系
+const biasLocation = locations.find(location => location.id === 'changling_xiangwai')
+const mineEvent = biasLocation.events.find(event => event.id === 'cl_mine')
+const metalOnlyEvent = {
+  ...mineEvent,
+  elementBias: { metal: 100, wood: 0, water: 0, fire: 0, earth: 0 },
+  reward: {
+    stones: [0, 0],
+    items: [
+      { category: '灵材', types: ['金属', '宝晶', '灵土'], count: [10, 10], tierPolicy: 'mixed' }
+    ]
+  }
+}
+const metalRng = () => 0.5
+const metalRewards = resolveEventRewards({
+  event: metalOnlyEvent,
+  location: biasLocation,
+  playerLevel: 1,
+  rng: metalRng
+})
+const metalItems = metalRewards.rewards.filter(reward => reward.type === 'item')
+check('五系：事件级偏置覆盖地图级（只掉金系）', metalItems.length > 0, true)
+check(
+  '五系：事件级偏置后每件都是 metal',
+  metalItems.every(reward => itemById(reward.baseId)?.fateElement === 'metal'),
+  true
+)
+
+// 不填偏置 = 按原分布（均匀）
+const plainCandidates = eventBaseCandidatesOf({ category: '灵材', types: ['金属', '宝晶'], tier: 1 })
+const plainWeights = eventCandidateWeightsOf(plainCandidates, null)
+check(
+  '五系：不填偏置 = 原分布（均匀）',
+  plainWeights.length > 0 && plainWeights.every(w => Math.abs(w - 1 / plainWeights.length) < 1e-9),
+  true
+)
+const biasedWeights = eventCandidateWeightsOf(plainCandidates, { metal: 100, fire: 0, water: 0, wood: 0, earth: 0 })
+check(
+  '五系：填偏置后按元素权重分配',
+  biasedWeights.some((w, i) => plainCandidates[i].fateElement === 'metal' && w > 0) &&
+    biasedWeights.every((w, i) => plainCandidates[i].fateElement !== 'metal' || w > 0),
+  true
+)
 
 // ================= 输出 =================
 if (LIST) {

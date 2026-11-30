@@ -1584,7 +1584,9 @@ export const locations = [
     description: '妖兽地界深处，地火自崖底涌出的断崖，热气常年不散，崖壁上的灵材都经了火淬。',
     minLevel: 20,
     highTierChance: 0.9,
-    elementBias: { metal: 17, wood: 17, water: 17, fire: 32, earth: 17 },
+    // 2026-11-30 #4 批次 2：火仍是主系（26），金抬到 30 —— 筑基段金只靠本图矿脉 +
+    // 战斗/拾遗，17 时五系金只有 12%，够不到「每系 ≥15%」。与「灵材经火淬」的叙事不冲突。
+    elementBias: { metal: 34, wood: 14, water: 14, fire: 24, earth: 14 },
     eventTendencies: ['灵石', '残页', '功法', '宝匣 1%'],
     events: [
       // —— 空包 2 ——
@@ -2440,7 +2442,9 @@ export const locations = [
     description: '外海极东之处的深渊之下，魔气弥漫，鬼修、魂修、尸修、魔修聚集，是法外之地。',
     minLevel: 30,
     highTierChance: 0.9,
-    elementBias: { metal: 18, wood: 18, water: 18, fire: 18, earth: 28 },
+    // 2026-11-30 #4 批次 2：土系是本图主系，抬到 36 —— 金丹段土只有 12%，
+    // 恶土 / 尸骸的叙事本来就偏土，抬它不违和。
+    elementBias: { metal: 14, wood: 14, water: 14, fire: 14, earth: 44 },
     eventTendencies: ['灵石', '残页', '功法', '宝匣 1%'],
     events: [
       // —— 空包 2 ——
@@ -2734,6 +2738,76 @@ for (const location of locations) {
         items: spec.items.map(one => ({ ...one, types: [...one.types] }))
       }
     })
+  }
+}
+
+// ---------- 事件级五系偏置（#4 批次 2，2026-11-30） ----------
+//
+// 背景：地图级 `elementBias` 是「整张图的平均倾向」，对单个事件只能给一个粗方向。
+// `audit:materials` 实测练气段 金 10% / 火 11%，达不到「每系 ≥15%」的目标；
+// 叶 100% 水（灵茶园无法调），只能从**资源采集事件**的混合池里把金 / 火抬上来。
+//
+// 口径（2026-11-30 拍板）：
+//   · **只给资源采集类加**（`BIAS_ALLOWED_CATEGORIES`）；主题绑定 / 叙事 / Boss 类不动；
+//   · 事件级优先于地图级（`resolveEventRewards` 的 `event?.elementBias || location?.elementBias`）；
+//   · 每条偏置配一句叙事理由（拼在事件描述末尾，断言会检查它存在）；
+//   · 具体权重按 `audit:materials` 结果校准 —— 改这里必须重跑审计。
+export const BIAS_ALLOWED_CATEGORIES = Object.freeze(['gatherHerb', 'gatherMaterial'])
+
+/** 事件 id 后缀 → 五系权重（未列出的后缀不加偏置：叶 / 灵土 / 灵木之外的主题池） */
+const RESOURCE_BIAS_BY_SUFFIX = {
+  // 金属 / 宝晶 / 灵土混合矿脉：金为主（筑基段金全靠它），土保持基本盘
+  mine: { metal: 65, fire: 18, earth: 15, water: 1, wood: 1 },
+  // 纯金属 + 宝晶矿脉
+  vein: { metal: 50, fire: 50 },
+  // 纯宝晶：金丹段靠它补土（宝晶的土/火/水三系里抬土）
+  crystal: { fire: 28, earth: 60, water: 12 },
+  // 骨材：只有金属性骨材能进池（vessel 无五行，权重 0）⇒ 纯金
+  bones: { metal: 70, earth: 15, water: 15 },
+  relic: { metal: 70, earth: 15, water: 15 },
+  battlefield: { metal: 70, earth: 15, water: 15 },
+  // 果：火性果占大头
+  orchard: { fire: 66, wood: 16, metal: 8, water: 10 },
+  // 草 / 花 / 树混合采集：压低木、抬火与金
+  herb: { wood: 34, fire: 36, metal: 12, earth: 10, water: 8 },
+  field: { wood: 34, fire: 36, metal: 12, earth: 10, water: 8 },
+  flower: { wood: 34, fire: 39, metal: 12, earth: 8, water: 7 },
+  // 藤 / 树混合
+  vine: { wood: 34, fire: 36, metal: 12, earth: 10, water: 8 },
+  // 灵木心材
+  wood: { wood: 36, fire: 42, metal: 10, earth: 7, water: 5 }
+}
+
+/** 每条偏置的叙事理由（拼在 `event.text` 末尾；断言检查全文都带理由） */
+export const RESOURCE_BIAS_REASONS = Object.freeze({
+  mine: '矿脉里金气与地火交缠。',
+  vein: '岩层间金气上冲，深处还压着一缕地火。',
+  crystal: '晶簇被地火淬得通红。',
+  bones: '尸骸上凝着金属性的凶戾之气。',
+  relic: '残骸里沁着金锐之气。',
+  battlefield: '古战场的兵煞全是金气。',
+  orchard: '果子被灵火熏得通红。',
+  herb: '草木间浮着一层温热的火气。',
+  field: '田垄下泛着金气，草叶亦带着火性。',
+  flower: '花蕊里藏着细碎的火气。',
+  vine: '藤条受地火余温熏得发赤。',
+  wood: '灵木心材被火气烤得通红。'
+})
+
+/** 事件 id 的末段（`cl_mine` → `mine`） */
+export const eventBiasKeyOf = event => String(event?.id || '').split('_').pop()
+
+for (const location of locations) {
+  for (const event of location.events || []) {
+    if (!BIAS_ALLOWED_CATEGORIES.includes(event.category)) continue
+    const key = eventBiasKeyOf(event)
+    const bias = RESOURCE_BIAS_BY_SUFFIX[key]
+    if (!bias) continue
+    event.elementBias = { ...bias }
+    const reason = RESOURCE_BIAS_REASONS[key]
+    if (reason && !String(event.text || '').includes(reason)) {
+      event.text = `${event.text || ''}${reason}`
+    }
   }
 }
 

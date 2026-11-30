@@ -88,7 +88,14 @@ export const FACTION_TUNING = {
      * ⚠ 这是 2026-11-06 用户拍板的定稿值，**不要再按「宝匣 6 件」重算**。
      */
     priceByTier: { 1: 117, 2: 347, 3: 1300, 4: 4680, 5: 14976 },
-    materialRatio: 0.1
+    materialRatio: 0.1,
+    /**
+     * **入门心得兜底**（#4 批次 2，2026-11-30 A2）：老档 / 漏了首通的玩家
+     * 在飞鹰阁补解锁，**每周限 1 本**、250 贡献点（设计区间 200~300 的中值）。
+     * 周限购计数器在 `faction.vault.manualWeekKey` / `manualBought`。
+     */
+    entryManualPrice: 250,
+    entryManualWeeklyLimit: 1
   },
   /** 飞鹰阁：手动刷新当月价格序列，下月重置 */
   vaultManualRefreshCosts: [50, 100, 200, 400],

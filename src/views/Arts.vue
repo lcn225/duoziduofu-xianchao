@@ -19,7 +19,7 @@
           >
             <n-empty
               v-if="!view.unlocked"
-              :description="`${view.label}尚未解锁 —— 探索 / 秘境 / 宝匣掉落的百艺残页，拿到第一张即解锁（已攒 ${view.fragments} 张）`"
+              :description="`${view.label}尚未入门 —— 首通对应的探索图会送《入门心得》，也可以在飞鹰阁每周换 1 本（已攒 ${view.fragments} 张残页）`"
             />
             <n-space v-else vertical :size="14">
               <!-- 状态行 -->
@@ -43,6 +43,10 @@
                 </n-tag>
                 <!-- 2026-11-19 零散 #7b：残页数从已删除的四艺总览卡搬进来 -->
                 <n-tag size="small" :bordered="false">残页 {{ view.fragments }}</n-tag>
+                <!-- #4 批次 2：制作心得，每 20 个完成批 = 1 张该艺残页 -->
+                <n-tag size="small" type="info" :bordered="false">
+                  制作心得 {{ view.insight }}/{{ view.insightNeed }}
+                </n-tag>
               </n-space>
 
               <!-- 排班与进度 -->
@@ -126,13 +130,38 @@
                     <div v-else-if="entry.state === 'realm'" class="recipe-line">
                       {{ entry.realmLabel }}后开放
                     </div>
+                    <!-- #4 批次 2：在研标记，每艺 1 条；残页 50% 落在它，10 次保底 -->
+                    <div v-if="entry.state === 'fragment'" class="recipe-line recipe-focus">
+                      <template v-if="entry.focus">
+                        <n-tag size="tiny" type="warning" :bordered="false">
+                          在研 · 保底 {{ entry.focusPity }}/10
+                        </n-tag>
+                        <n-button
+                          size="tiny"
+                          quaternary
+                          @click="playerStore.setArtFocus(view.art, '')"
+                        >
+                          取消在研
+                        </n-button>
+                      </template>
+                      <n-button
+                        v-else
+                        size="tiny"
+                        tertiary
+                        @click="playerStore.setArtFocus(view.art, entry.recipe.id)"
+                      >
+                        设为在研
+                      </n-button>
+                    </div>
                   </div>
                 </div>
               </div>
 
               <n-text depth="3" style="font-size: 12px">
-                一阶配方：解锁本艺即可做；二阶 5 张 / 三阶 8 张残页自动学会（三阶另需大师）。
-                残页来源：探索 / 秘境 / 宝匣。熟练度只涨「亲手做」，乡间自动不涨（B11-b）。
+                一阶配方：入门本艺即可做；二阶 5 张 / 三阶 8 张残页自动学会（三阶另需大师）。
+                残页来源：探索 / 秘境 / 宝匣（按段掉本段与下一段的艺）；在研配方吃 50% 残页，
+                连续 10 次没中第 11 次必出。亲手做每 20 批另有 1 张制作心得。
+                熟练度只涨「亲手做」，乡间自动不涨（B11-b）。
               </n-text>
             </n-space>
           </n-tab-pane>
@@ -149,6 +178,7 @@
   import {
     ART_LABELS,
     ARTS,
+    TUNING as ARTS_TUNING,
     effectTextOf,
     lockedBaseIdsOf,
     planMaterialsOf
@@ -217,6 +247,9 @@
       recipes,
       crafted,
       fragments,
+      // 制作心得进度（#4 批次 2）：每 20 个完成批 = 1 张
+      insight: Number(playerStore.arts?.craftInsight?.[art]) || 0,
+      insightNeed: Number(ARTS_TUNING.craftInsightEvery) || 20,
       current,
       progress,
       lockedNames,
@@ -288,5 +321,12 @@
     font-size: 12px;
     color: var(--ui-ink-sub);
     line-height: 1.7;
+  }
+
+  .recipe-focus {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
   }
 </style>

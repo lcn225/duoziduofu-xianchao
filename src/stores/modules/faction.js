@@ -12,6 +12,7 @@
 // 时间：刷新与结算都挂在 clock 的 **day 钩子**（与内宅、封地同一处 00:00 边界），
 // 离线重放走 `settleOfflineMidnightsBetween`，也是同一条路。
 import { PLAYER_FATES, QI_ART_MAP, QI_ARTS } from '../../plugins/cultivationData.js'
+import { ART_ENTRY_MANUALS, STARTER_ARTS } from '../../plugins/arts.js'
 import {
   ITEM_POOL,
   createItemInstance,
@@ -116,6 +117,13 @@ export const defaultFactionState = () => ({
     manualRefreshUsed: 0,
     arts: [],
     goods: [],
+    /**
+     * 入门心得**周限购**（#4 批次 2）：周键 + 本周已买本数。
+     * ⚠ 飞鹰阁货架是**月刷**，撑不起「每周 1 本」⇒ 单独一道周计数器，
+     *   月刷 / 手动刷新都**不许**清它（清了下周就能反复买）。
+     */
+    manualWeekKey: -1,
+    manualBought: 0,
     /** 老九订货：{ tags, chosenTag, orderedAt, readyAt, pool, prepay } */
     broker: null,
     /**
@@ -232,6 +240,24 @@ export const getters = {
         fit: base ? bestHarmonyOf(base, masters) : 0
       }
     })
+  },
+  /**
+   * 飞鹰阁·**入门心得**（#4 批次 2）：未解锁的艺每周可买 1 本。
+   * 周键按**飞鹰门现实秒**（`factionLiveRealSeconds`），与任务 / 月刷同一条时间轴。
+   */
+  vaultEntryManualsView() {
+    const weekKey = weekIndexOf(this.factionLiveRealSeconds)
+    const v = this.faction?.vault
+    const bought = Number(v?.manualWeekKey) === weekKey ? Number(v?.manualBought) || 0 : 0
+    const limit = Math.max(1, Number(FACTION_TUNING.eaglePavilion.entryManualWeeklyLimit) || 1)
+    const unlocked = new Set(this.arts?.unlockedArts || STARTER_ARTS)
+    return Object.values(ART_ENTRY_MANUALS).map(manual => ({
+      ...manual,
+      price: Number(FACTION_TUNING.eaglePavilion.entryManualPrice) || 250,
+      unlocked: unlocked.has(manual.art),
+      /** 本周已经买满 1 本 */
+      soldOut: bought >= limit
+    }))
   },
   /**
    * 飞鹰阁·「老九带货」待领取（2026-11-10）。
@@ -875,6 +901,45 @@ export const actions = {
     this.pushFactionLog(`从飞鹰阁换得「${base.name}」，-${entry.price} 贡献点`)
     this.saveData()
     return { ok: true, item, name: base.name }
+  },
+
+  /**
+   * **买入门心得**（#4 批次 2，2026-11-30 A2 兜底）：扣贡献点 → 直接解锁该艺。
+   *
+   * · **每周限 1 本**（周键按飞鹰门现实秒；月刷不清计数器）；
+   * · 心得**不入包**，写 `arts.manuals` + 置 `unlockedArts`（见 `learnEntryManual`）；
+   * · 只卖还没解锁的艺；炼器开局送，不在货架上。
+   */
+  buyEntryManual(art) {
+    if (!this.vaultUnlocked) return { ok: false, message: '飞鹰阁尚未开放（练气四层）' }
+    const manual = ART_ENTRY_MANUALS[art]
+    if (!manual) return { ok: false, message: '没有这本入门心得' }
+    if (this.artUnlockedOf(art)) return { ok: false, message: '这门艺已经解锁了' }
+    if (!this.faction.vault) this.faction.vault = { manualWeekKey: -1, manualBought: 0 }
+    const v = this.faction.vault
+    const weekKey = weekIndexOf(Number(this.faction.realSeconds) || 0)
+    if (Number(v.manualWeekKey) !== weekKey) {
+      v.manualWeekKey = weekKey
+      v.manualBought = 0
+    }
+    const limit = Math.max(1, Number(FACTION_TUNING.eaglePavilion.entryManualWeeklyLimit) || 1)
+    if ((Number(v.manualBought) || 0) >= limit) {
+      return { ok: false, message: '本周的入门心得已经买过了（每周 1 本）' }
+    }
+    const price = Math.max(1, Number(FACTION_TUNING.eaglePavilion.entryManualPrice) || 250)
+    if (!this.spendContribution(price)) {
+      return { ok: false, message: `贡献点不足（需要 ${price}）` }
+    }
+    const result = this.learnEntryManual(art, { source: 'eagle_pavilion', save: false })
+    if (!result?.ok) {
+      // 理论不可达（前面已查过）；真发生就退钱，别吞贡献点
+      this.faction.contribution = (Number(this.faction.contribution) || 0) + price
+      return { ok: false, message: '解锁失败，贡献点已退回' }
+    }
+    v.manualBought = (Number(v.manualBought) || 0) + 1
+    this.pushFactionLog(`从飞鹰阁换得《${manual.name}》，-${price} 贡献点`)
+    this.saveData()
+    return { ok: true, name: manual.name, price }
   },
 
   /**

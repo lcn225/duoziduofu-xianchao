@@ -239,6 +239,33 @@
               </n-tag>
             </div>
             <div v-if="vaultUnlocked" class="zone-body">
+              <!-- 入门心得（#4 批次 2）：没入门的艺在这里兜底，每周限 1 本、直接解锁 -->
+              <div class="vault-head">入门心得 · 每周限 1 本</div>
+              <div v-for="manual in vaultEntryManuals" :key="manual.art" class="task-row">
+                <div class="task-main">
+                  <div class="task-title">
+                    <strong>《{{ manual.name }}》</strong>
+                    <n-tag size="small" :bordered="false">{{ artLabelOf(manual.art) }}</n-tag>
+                    <span class="reward">{{ manual.price }} 贡献点</span>
+                  </div>
+                  <span class="hint">
+                    {{ manual.unlocked
+                      ? '这门艺已经解锁了'
+                      : '换得后直接解锁该艺；首通对应探索图也会送一本。' }}
+                  </span>
+                </div>
+                <div class="task-actions">
+                  <n-button
+                    size="small"
+                    type="primary"
+                    :disabled="manual.unlocked || manual.soldOut"
+                    @click="onBuyEntryManual(manual)"
+                  >
+                    {{ manual.unlocked ? '已解锁' : manual.soldOut ? '本周已买' : '贡献点换取' }}
+                  </n-button>
+                </div>
+              </div>
+
               <div class="vault-head">功法栏 · 3 个库位（心法整本）</div>
               <div v-if="!vaultArts.length" class="empty">这一批没有可换的功法（都学过了）。</div>
               <div v-for="entry in vaultArts" :key="entry.id" class="task-row">
@@ -386,6 +413,7 @@
   import { useMessage } from 'naive-ui'
   import { usePlayerStore } from '../stores/player'
   import { FACTION_TUNING, refreshRemainingOf, taskRemainingSecondsOf } from '../plugins/faction'
+  import { ART_LABELS } from '../plugins/arts'
   import { SPIRIT_LAND_MAP } from '../plugins/cultivationData'
   import { getRealmName } from '../plugins/realm'
   import { formatGameDate, formatRealCountdown } from '../plugins/dayDate'
@@ -484,10 +512,12 @@
 
   const vaultArts = computed(() => playerStore.vaultArtsView)
   const vaultGoods = computed(() => playerStore.vaultGoodsView)
+  const vaultEntryManuals = computed(() => playerStore.vaultEntryManualsView)
   const vaultRefreshCost = computed(() => playerStore.vaultManualRefreshCost)
 
   const gradeNameOf = grade =>
     grade === 'foundation' ? '筑基级' : grade === 'core' ? '金丹级' : '练气篇'
+  const artLabelOf = art => ART_LABELS[art] || art
 
   const onManualRefresh = () => {
     const result = playerStore.manualRefreshVault()
@@ -552,6 +582,16 @@
       return
     }
     message.success(`已换得「${result.name}」，已放进背包`)
+  }
+
+  /** 入门心得（#4 批次 2）：每周 1 本，买入即解锁该艺 */
+  const onBuyEntryManual = entry => {
+    const result = playerStore.buyEntryManual(entry.art)
+    if (!result.ok) {
+      warnFactionFailure({ message: result.message || '无法换取' })
+      return
+    }
+    message.success(`已换得《${result.name}》，百艺已解锁`)
   }
 
   /** 驻扎人选（每个任务单独记一份选择） */

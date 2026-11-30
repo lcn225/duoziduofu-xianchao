@@ -28,6 +28,7 @@ import {
 } from '../../plugins/secretRealm'
 import { getRandomHerb, herbToPlantOf } from '../../plugins/herbs'
 import { createItemInstance } from '../../plugins/items'
+import { realmTierOf } from '../../plugins/realm'
 import { consumableKindOf, sortConsumableStock } from '../../plugins/arts.js'
 import { takeUnits, unitsOf } from '../../plugins/stacks.js'
 import { MODES } from '../../plugins/idleMode'
@@ -552,8 +553,15 @@ export const actions = {
   },
 
   /** 掉落落到现有资源/物品体系；高阶功法/同参等真源表出来后再接 */
-  applySecretRealmLoot(loot = emptyLoot()) {
+  applySecretRealmLoot(loot = emptyLoot(), { difficulty = null } = {}) {
     if (!loot) return
+    /**
+     * 残页按**层段**路由（#4 批次 2）：难度就是 30 级刻度（1~10 练气 / 11~20 筑基 / 21~30 金丹），
+     * `realmTierOf(难度)` 直接给出段。段内掉哪几门艺见 `FRAGMENT_ARTS_BY_SEGMENT`。
+     */
+    const lootDifficulty =
+      Number(difficulty) || Number(this.secretRealm?.run?.difficulty) || Number(this.secretRealm?.difficulty) || 1
+    const fragmentRealmTier = realmTierOf(lootDifficulty)
     // 基础灵石走**一阶灵石（spiritual）**，金额见《数值真值表》§6.4（总 ÷9）。
     // 老档的 run.result.loot 可能还是 `secular` / `daZi`（P17 过渡口径），读的时候兜一下。
     const spiritual =
@@ -569,7 +577,7 @@ export const actions = {
       }
     }
     for (let i = 0; i < (Number(loot.craftFragments) || 0); i += 1) {
-      const recipeId = this.pickRecipeFragmentId()
+      const recipeId = this.pickRecipeFragmentId({ source: 'secret', realmTier: fragmentRealmTier })
       if (recipeId) this.gainRecipeFragment(recipeId, { save: false })
     }
     // 宝匣：同难度同阶，按数量一次入账。P44 #8：普通宝匣带该难度的开箱 pick 加成

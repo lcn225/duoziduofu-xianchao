@@ -20,8 +20,9 @@ import {
 import { resolveCoreBigEvent } from '../../plugins/explorationExpect.js'
 import { secondsPerGameHourOf } from '../../plugins/gameClock.js'
 import { createItemInstance, itemById } from '../../plugins/items.js'
-import { getRealmName } from '../../plugins/realm.js'
+import { getRealmName, realmTierOf } from '../../plugins/realm.js'
 import { MODES } from '../../plugins/idleMode.js'
+import { entryManualForLocationOf } from '../../plugins/arts.js'
 
 /**
  * 1 现实秒 = 多少游戏秒。叙事弹窗的 20 秒超时按游戏时间存，这里做换算。
@@ -81,10 +82,26 @@ export const getters = {
 }
 
 /**
- * 随机一条百艺残页（落账用；纯函数层只给数量，不给具体配方）。
- * 池子 = 还没学会的二阶及以上配方（B11-a2），全学完返回 null。
+ * 残页路由用的**境界段**（#4 批次 2）。
+ *
+ * **探索进行中**按**地图**的段（「段内所有图掉一样的艺」：筑基玩家回练气图刷，
+ * 仍按练气表掉）；**不在探索**时（子嗣历练 / 事件 / 旧图残留）按**玩家当前段**，
+ * 别拿 `exploration.locationId` 的历史图去路由。
  */
-const randomRecipeId = store => store.pickRecipeFragmentId()
+const fragmentRealmTierOf = store => {
+  if (store.exploration?.active) {
+    const location = locationById(store.exploration.locationId)
+    if (location) return realmTierOf(Number(location.minLevel) || 1)
+  }
+  return store.realmTier || 'qi'
+}
+
+/**
+ * 随机一条百艺残页（落账用；纯函数层只给数量，不给具体配方）。
+ * 池子 = 该段路由表 ∩ **已解锁艺** ∩ 还没学会的配方（#4 批次 2），池空返回 null。
+ */
+const randomRecipeId = (store, realmTier) =>
+  store.pickRecipeFragmentId({ source: 'exploration', realmTier })
 
 export const actions = {
   /** 出发。境界门槛 = 地图推荐境界，禁止越阶。 */
@@ -117,7 +134,31 @@ export const actions = {
       narrativeQueue: this.exploration.narrativeQueue || []
     }
     // 丹论的「星之无垠」要数走过的图 —— `unlockedLocations` 是死字段，只能用这份计数
+    const firstVisit = !(this.visitedLocations || [])
+      .map(String)
+      .includes(String(locationId))
     this.noteVisitedLocation(locationId)
+    /**
+     * **首通给入门心得**（#4 批次 2，2026-11-30 A2）：
+     * 长岭乡外 → 炼丹 / 一线天峡谷 → 制符 / 炼石废墟 → 炼阵。
+     * 只在首次进图那一刻发；**老档已走过的图不会再触发**（不追溯补发，走飞鹰阁兜底）。
+     */
+    if (firstVisit) {
+      const manual = entryManualForLocationOf(locationId)
+      if (manual) {
+        const result = this.learnEntryManual(manual.art, {
+          source: 'first_clear',
+          save: false
+        })
+        if (result?.ok) {
+          this.pushExplorationLog({
+            at: this.clockGameTime,
+            kind: 'find',
+            text: `首通获得《${manual.name}》，百艺已解锁`
+          })
+        }
+      }
+    }
     this.switchIdleMode(MODES.EXPLORATION)
     this.saveData()
     return { ok: true }
@@ -240,10 +281,12 @@ export const actions = {
    * `count` = 合并后的件数（`mergeRewardsOf` 产出；未合并的条目缺省 1）。
    * 宝匣 / 功法 / 心法残页都按件处理，**与逐条调用等价**。
    */
-  applyExplorationReward(reward, { save = false } = {}) {
+  applyExplorationReward(reward, { save = false, fragmentRealmTier = null } = {}) {
     if (!reward) return
     const amount = Math.max(Number(reward.amount) || 0, 0)
     const copies = Math.max(Math.floor(Number(reward.count) || 1), 1)
+    // 残页路由用的段：探索按当前地图段；子嗣历练 / 事件等没有地图时退回玩家境界段
+    const fragmentTier = fragmentRealmTier || fragmentRealmTierOf(this)
     switch (reward.type) {
       case 'spiritual_stone':
         if (amount > 0) this.gainCurrency('spiritual', amount, { save })
@@ -264,7 +307,7 @@ export const actions = {
       }
       case 'craft_fragment':
         for (let i = 0; i < amount; i += 1) {
-          const recipeId = randomRecipeId(this)
+          const recipeId = randomRecipeId(this, fragmentTier)
           if (recipeId) this.gainRecipeFragment(recipeId, { save })
         }
         break
@@ -275,7 +318,7 @@ export const actions = {
           if (!result?.success) {
             // 纯函数已经按 knownQiArts 去重；这里是并发/脏档兜底：转 2 张百艺残页
             for (let i = 0; i < 2; i += 1) {
-              const recipeId = randomRecipeId(this)
+              const recipeId = randomRecipeId(this, fragmentTier)
               if (recipeId) this.gainRecipeFragment(recipeId, { save })
             }
           }
@@ -289,7 +332,7 @@ export const actions = {
           if (!result?.success) {
             // 已习得 / 非心法（脏档）：与功法整本同口径，转 2 张百艺残页
             for (let i = 0; i < 2; i += 1) {
-              const recipeId = randomRecipeId(this)
+              const recipeId = randomRecipeId(this, fragmentTier)
               if (recipeId) this.gainRecipeFragment(recipeId, { save })
             }
           }
