@@ -11,7 +11,8 @@
 //     单位统一折成**一阶灵石/游戏天**；与《模块六》「俸禄现银 + 税收 + 探索/秘境，不含挂账」一致。
 //   · **百艺卖店线** = 桂冈亲手回收（`sellPriceOf` = 基础价 × 30%）+ 乡间自动回收 +
 //     市集经营链成品（酒）。三块分开列，别混成一个数。
-//   · 达标（G9）：百艺卖店线 ÷ 同段日收入 = **10~20%**。
+//   · G9 双指标（2026-12-01 A2 定稿）：**毛口径 = 上界 10~20%**（>20% 触发审计复核）；
+//     **净口径 = 观察列，不设硬目标** —— 高阶产品是门票，不是商品。
 //
 // 参考配置（不是存档真值）：
 //   下柱俸禄 · 乡侯府 Lv2 · 村民 5600 · 子嗣 0 · 乡间建筑 Lv2 · 市集 Lv0 · 酒坊 Lv0。
@@ -149,7 +150,7 @@ console.log(
   `百艺 ${ROUNDS_PER_DAY} 轮/天；秘境 ${RUNS_PER_DAY} 趟/天；秘境消耗按 ${RUNS_PER_WEEK} 趟/周折算`
 )
 console.log(
-  `双口径：毛卖店线 = 同段日收入 10~20%（原目标）· 净余量卖店（毛产出 − 秘境三槽）≤5%（#4 批次 2）`
+  `双口径（2026-12-01 A2 定稿）：毛卖店线 = 上界 10~20%（>20% 复核）· 净余量卖店（毛产出 − 秘境三槽）= 观察列，不设硬目标`
 )
 
 const salaryDay = stone1PerDayOfSalary()
@@ -237,15 +238,14 @@ const HEAD2 = [
   '乡间自动',
   '市集成品',
   '毛合计',
-  '毛占日收入',
+  '毛占日收入(上界)',
   '毛占锚',
   '毛判读',
   '秘境三槽',
   '净可卖',
-  '净占日收入',
-  '净判读'
+  '净占日收入(观察)'
 ]
-const W2 = [6, 14, 10, 10, 14, 12, 9, 8, 10, 14, 12, 8]
+const W2 = [6, 14, 10, 10, 14, 18, 9, 8, 10, 14, 18]
 console.log(HEAD2.map((h, i) => pad(h, W2[i])).join(''))
 for (const row of rows) {
   const share = row.income > 0 ? row.artisanLine / row.income : Infinity
@@ -256,7 +256,6 @@ for (const row of rows) {
   const note = ok ? '✓' : shareMax < 0.1 ? '偏低' : share > 0.2 ? '偏高' : '跨线'
   const netShare = row.income > 0 ? row.netLine / row.income : Infinity
   const netShareMax = row.income > 0 ? row.netLineMax / row.income : Infinity
-  const netNote = netShareMax <= 0.05 ? '✓' : '偏高'
   console.log(
     [
       pad(row.segment.label, W2[0]),
@@ -269,15 +268,15 @@ for (const row of rows) {
       pad(note, W2[7]),
       pad(fmt(row.slotCost), W2[8]),
       pad(`${fmt(row.netLine)}~${fmt(row.netLineMax)}`, W2[9]),
-      pad(`${(netShare * 100).toFixed(0)}~${(netShareMax * 100).toFixed(0)}%`, W2[10]),
-      pad(netNote, W2[11])
+      pad(`${(netShare * 100).toFixed(0)}~${(netShareMax * 100).toFixed(0)}%`, W2[10])
     ].join('')
   )
 }
 
-console.log(`\nG9 判读：`)
-console.log(`  · 毛口径（原目标）：合计区间（轮 1 低 / 轮 4 高）整体落在 10~20% 才算达标；`)
-console.log(`  · 净口径（#4 批次 2）：毛产出扣掉秘境三槽消耗后的余量 ≤5% —— 高阶产品是门票，不是商品。`)
+console.log(`\nG9 判读（2026-12-01 A2 定稿 · 双指标）：`)
+console.log(`  · 毛口径 = 上界：合计区间（轮 1 低 / 轮 4 高）落在 10~20%；>20% 触发审计复核；`)
+console.log(`  · 净口径 = 观察列：只记录、不设硬目标 —— 高阶产品是门票，不是商品；`)
+console.log(`  · --runsPerWeek= 可换档试算（默认 1 趟/周）；净口径不设硬目标。`)
 console.log(`口径提醒：`)
 console.log(`  · 俸禄只算**可提现 10%**（90% 是贡献点，只能在飞鹰阁花，不是现银）；`)
 console.log(`  · 探索灵石按「段末等级 + 段内最后一张图 + 12 槽/天」的期望，不含宝匣/秘境灵石；`)
