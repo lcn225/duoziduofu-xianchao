@@ -431,9 +431,10 @@
                   style="margin-top: 6px"
                 >
                   <n-text depth="3" style="font-size: 12px">排班配方</n-text>
+                  <!-- #19（2026-12-01）：标签里带产物效果，220px 会截断，放宽到 340px -->
                   <n-select
                     size="small"
-                    style="width: 220px"
+                    style="width: 340px"
                     :value="row.recipeId"
                     :options="row.options"
                     @update:value="playerStore.setArtRecipe(row.art, $event)"
@@ -490,9 +491,15 @@
     ARTS,
     ART_LABELS,
     TUNING as ARTS_TUNING,
+    effectTextOf,
     planMaterialsOf,
-    recipeAvailableAtOf
+    recipeAvailableAtOf,
+    upgradedBaseOf
   } from '../plugins/arts.js'
+  // #19（2026-12-01）：配方下拉里显示产物效果 —— 灵器要白板摘要，配料走这两张表
+  import { equipSlotOfType, whiteBoardOf } from '../plugins/equipment'
+  import { CONSUMABLE_CATEGORIES } from '../plugins/stacks'
+  import { getStatName } from '../plugins/stats'
   // P43 灵兽同修：首页要显示当前出战灵兽的等级与本级经验进度
   import { petLevelCapOf, petSameSeriesOf, petTierOf, petXpRequirementOf } from '../plugins/petUnit'
   import DayAnimation from '../components/DayAnimation.vue'
@@ -561,6 +568,28 @@
    * 百艺四行（B11-a2）：未解锁的只显示锁态；缺料提示只读、不改状态。
    * 配置面（配方图鉴 / 残页 / 材料锁）在 `/arts`，这里只留「勾选 + 当前排班 + 进度」。
    */
+  /**
+   * #19（2026-12-01）：配方「做出来有什么用」的预览文案。
+   * - 丹符阵 → `effectTextOf`（中成色基准；成品 roll 到上/极后自身 effectText 会按成色改写）
+   * - 灵器 → 产物的**白板摘要**（同系列高一阶，如「攻击力 15」）
+   * - 凡俗 → 固定「凡俗杂物」
+   * ⚠ 纯展示：**不要**在这里调 `buildRecipeOutput` —— 它会 roll 成色/词条并递增实例号。
+   */
+  const recipeOutputSummaryOf = recipe => {
+    const kind = recipe?.output?.kind
+    if (kind === 'crafted') return '凡俗杂物'
+    if (CONSUMABLE_CATEGORIES.includes(kind)) return effectTextOf(recipe.effect)
+    if (kind === '灵器' && recipe.output.baseId) {
+      const base = upgradedBaseOf(recipe.output.baseId, 1)
+      if (!base) return ''
+      const board = whiteBoardOf(equipSlotOfType(base.type), base.tier)
+      return Object.entries(board)
+        .map(([key, value]) => `${getStatName(key)} ${value}`)
+        .join(' / ')
+    }
+    return ''
+  }
+
   const artRows = computed(() => {
     const items = playerStore.items || []
     const realmTier = playerStore.realmTier || 'qi'
@@ -582,13 +611,14 @@
         // 未解锁的艺没有选项；境界段不到的配方不进下拉（选了也会被 store 拒掉）
         options: (playerStore.knownRecipes || [])
           .filter(r => r.art === art && recipeAvailableAtOf(r, realmTier))
-          .map(r => ({
-            label:
+          .map(r => {
+            const summary = recipeOutputSummaryOf(r)
+            const head =
               r.output?.kind === 'crafted'
                 ? `${r.name}（凡俗）`
-                : `${r.name}（产物 ${r.tier + 1} 阶）`,
-            value: r.id
-          })),
+                : `${r.name}（产物 ${r.tier + 1} 阶）`
+            return { label: summary ? `${head} · ${summary}` : head, value: r.id }
+          }),
         stamina: ARTS_TUNING.staminaPerHour[art] || 0,
         focus: ARTS_TUNING.focusPerDay[art] || 0
       }

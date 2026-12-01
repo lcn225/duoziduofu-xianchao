@@ -3,7 +3,7 @@
     <!-- 2026-11-19 零散 #7b：页标题取消，最外层无边框卡片也去掉 ——
          卡片自带的内边距会让 6 个页签比别的页多缩进一层。 -->
     <n-layout-content>
-        <n-tabs type="line" class="inv-tabs">
+        <n-tabs ref="invTabsRef" type="line" class="inv-tabs">
           <n-tab-pane name="equipment" tab="装备">
             <!-- P36 一键装备（《装备系统》§12.1）：桂冈 5 槽 + 所有出战子嗣的攻/防两槽 -->
             <section class="inv-summary">
@@ -323,6 +323,18 @@
                     @click="handleOpenChest(chest.tier, 100)"
                   >
                     批量开 ×100
+                  </n-button>
+                  <!-- 2026-12-01 #17：扫荡攒到上千个时 ×100 也嫌慢；只在够 1000 个时出现。
+                       ⚠ 打开箱循环里逐箱 buildFragmentPool() 是有意的（开箱学到残页会改池），
+                       别为性能把它提到循环外。 -->
+                  <n-button
+                    v-if="chest.count >= 1000"
+                    size="small"
+                    secondary
+                    type="warning"
+                    @click="handleOpenChest(chest.tier, 1000)"
+                  >
+                    批量开 ×1000
                   </n-button>
                 </div>
               </div>
@@ -1051,7 +1063,7 @@
 
 <script setup>
   import { usePlayerStore } from '../stores/player'
-  import { ref, computed, watch } from 'vue'
+  import { ref, computed, watch, nextTick } from 'vue'
   import { useMessage } from 'naive-ui'
   import { emitResourceShortage } from '../plugins/notice'
   import { getStatName, formatStatValue } from '../plugins/stats'
@@ -1121,6 +1133,15 @@
   const message = useMessage()
   // 气运轮盘未抽次数（2026-11-25 #12）：页签红点 + 「待抽 N 次」，父级背包红点同源
   const lotteryPending = computed(() => playerStore.lotteryPendingCount || 0)
+  // #16（2026-12-01）：「待抽 N 次」红点/计数是页签里的动态内容，宽度会变；
+  // Naive UI 的 line 指示条只在切页签 / 字体就绪时量宽，内容变化时不重算 ⇒
+  // 指示条停在旧宽度（抽完最后一次，计数整段消失时尤其明显）。
+  // 用官方暴露的 syncBarPosition() 在计数变化后重测。
+  const invTabsRef = ref(null)
+  watch(lotteryPending, async () => {
+    await nextTick()
+    invTabsRef.value?.syncBarPosition()
+  })
 
   // 灵宠总览：只统计有货的成色，顺序固定为 极 → 上 → 中 → 下
   const petStats = computed(() => {
