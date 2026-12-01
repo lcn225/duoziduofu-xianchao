@@ -488,6 +488,8 @@ export const actions = {
    * 离线块结算只完整跑块内第一天（`advanceDayLoop`），其余天数走这里。
    * **2026-11-13 阶段 D2**：不再逐日调 179 次 action，而是「块内 N 天一次批量」：
    *   · 修为：`k = min(N, 到封顶所需天数)` 一次推进（突破是唯一失效条件）；
+   *   · **功法熟练度：`spiritGameSeconds × k` 一次路由**（2026-12-01 #20 ⑤；
+   *     主修满转备选，卡门时修为为 0 也照涨 —— 与在线 `gainSpirit` 同口径）；
    *   · 灵兽同修：同批 × k；
    *   · 炼体轮：总轮数 `k × bodyRounds`，逐轮结算（药力必须一轮一轮吸）；
    *   · 百艺：`advanceArtDays(kind, 每天工时 × k)`，进度与扣料在内部逐天走；
@@ -554,6 +556,12 @@ export const actions = {
         if (perDayCultivation > 0) {
           this.cultivate(perDayCultivation * head, { countTime: false })
           out.cultivationGained += perDayCultivation * head
+        }
+        // ⑤ 功法熟练度与修为**解耦**：卡门停产时修为不进，但熟练度照涨（同在线口径
+        //   —— `gainSpirit` 先调 `accumulatePractice` 再判停产）。此前这里只在
+        //   `perDayCultivation > 0` 里累计，块内其余天的熟练度整个漏掉。
+        if (perDaySpiritSeconds > 0) {
+          this.accumulatePractice(perDaySpiritSeconds * head, { bulk: true })
           out.spiritGameSeconds += perDaySpiritSeconds * head
         }
         if (perDayPetXp > 0) this.gainPetCultivation(perDayPetXp * head)
@@ -562,6 +570,9 @@ export const actions = {
       if (perDayCultivation > 0) {
         this.cultivate(perDayCultivation, { countTime: false })
         out.cultivationGained += perDayCultivation
+      }
+      if (perDaySpiritSeconds > 0) {
+        this.accumulatePractice(perDaySpiritSeconds, { bulk: true })
         out.spiritGameSeconds += perDaySpiritSeconds
       }
       if (perDayPetXp > 0) this.gainPetCultivation(perDayPetXp)
@@ -643,7 +654,12 @@ export const actions = {
         // countTime:false —— `totalCultivationTime` 由调用方按「游戏秒 / 900」一次性折算
         this.cultivate(template.cultivationGained, { countTime: false })
         out.cultivationGained += template.cultivationGained
-        out.spiritGameSeconds += Number(template.spiritGameSeconds) || 0
+      }
+      // ⑤ 功法熟练度与修为解耦（同批量版）：卡门时修为为 0 也照涨
+      const daySpiritSeconds = Number(template.spiritGameSeconds) || 0
+      if (daySpiritSeconds > 0) {
+        this.accumulatePractice(daySpiritSeconds, { bulk: true })
+        out.spiritGameSeconds += daySpiritSeconds
       }
       if (template.petXp > 0) this.gainPetCultivation(template.petXp)
       if (template.petGardenXp > 0) this.gainGardenPetCultivation?.(template.petGardenXp)

@@ -580,6 +580,10 @@ export const landNominalOutput = land => landNominalOutputOf(land?.tier)
 export const buildInitialPractice = () => ({
   qiArts: {
     active: 'gui_blood',
+    // 2026-12-01 #20 ④：备选功法（上限 1 本）。主修满级后溢出熟练度转给它，
+    // 都满则丢弃。老档缺这个字段 = 未设（`migrateQiArtsV2` 会顺便清非法 id），
+    // 新增字段不影响存档结构，**不升 SAVE_VERSION**。
+    backup: null,
     known: Object.fromEntries(
       QI_ARTS.filter(a => a.unlockAtStart).map(a => [a.id, { practiceSeconds: 0 }])
     )

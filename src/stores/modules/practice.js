@@ -22,6 +22,7 @@ import {
   qiArtPoolOf,
   isUniversalArt
 } from '../../plugins/harmony'
+import { routePracticeSecondsOf } from '../../plugins/practicePace'
 import {
   nonArtEffectsOf,
   nonArtRawEffectsOf,
@@ -305,8 +306,36 @@ export const actions = {
     }
     if (arts.active === id) return { success: false, message: '已在修习该功法' }
     arts.active = id
+    // 2026-12-01 #20 ④：手动把主修切到备选那本 ⇒ 备选自动清空（同一本不能占两个位）
+    if (arts.backup === id) arts.backup = null
     this.saveData()
     return { success: true, message: `改修《${QI_ART_MAP[id].name}》` }
+  },
+
+  /**
+   * 设置 / 清除**备选功法**（2026-12-01 #20 ④，上限 1 本）。
+   *
+   * 主修练满后，溢出的熟练度自动转给备选并接替主修（`practicePace`）。
+   * **不限心法**：法术 / 身法 / 器诀 / 炼体的等级直接给战斗属性，满级后继续练也是白练。
+   * 允许选已满级的书（没有剩余容量 ⇒ 溢出会直接丢弃），不做硬拦 —— UI 自己提示。
+   * 传 `null` 清除；不能选当前主修。
+   */
+  setQiArtBackup(id = null) {
+    const arts = this.practice.qiArts
+    if (id === null || id === '') {
+      if (!arts.backup) return { success: false, message: '尚未设置备选功法' }
+      const name = QI_ART_MAP[arts.backup]?.name || '该功法'
+      arts.backup = null
+      this.saveData()
+      return { success: true, message: `已取消备选《${name}》` }
+    }
+    const art = QI_ART_MAP[id]
+    if (!art || !arts.known[id]) return { success: false, message: '尚未习得该功法' }
+    if (arts.active === id) return { success: false, message: '主修不能同时当备选' }
+    if (arts.backup === id) return { success: false, message: '已是备选功法' }
+    arts.backup = id
+    this.saveData()
+    return { success: true, message: `已设《${art.name}》为备选` }
   },
 
   /**
@@ -394,23 +423,28 @@ export const actions = {
   },
 
   /**
-   * 累积**主修功法**的修炼时长（同参已无「祭炼」，不再累积）。
+   * 累积**功法**熟练度（同参已无「祭炼」，不再累积）。
    * 存**原始秒数**而非层数 —— 调 TUNING 立即生效，不需要迁移存档。
-   * 时长既决定功法层数（100h/层），也决定心法等级加成（每级 +0.25%，进契合度）；
+   * 时长决定功法层数（100 × 1.5^(层−1)）与心法等级加成（每级 +0.25%，进契合度）；
    * 「已练过」还是它进入已修心法池的唯一判据（`harmony.qiArtPoolOf`）。
+   *
+   * 2026-12-01 #20 ④：不再无条件灌给主修 —— 走 `practicePace.routePracticeSecondsOf`，
+   * 主修满级后溢出自动转备选，都满 / 没备选直接丢弃。
+   *
+   * `bulk: true` 仅供离线块内批量（P62）：跳过「单 tick 最多 86,400 游戏秒」的钳制，
+   * 否则块内 k 天会被截成 1 天。在线 tick 保持钳制不变。
    *
    * 注意：本 action **不自己 saveData**，由每秒 tick 末尾统一落盘，
    * 避免每秒写两次 IndexedDB。
    */
-  accumulatePractice(seconds = 1) {
-    const delta = Math.min(Math.max(Number(seconds) || 0, 0), TUNING.maxSecondsPerTick)
+  accumulatePractice(seconds = 1, { bulk = false } = {}) {
+    const raw = Math.max(Number(seconds) || 0, 0)
+    const delta = bulk ? raw : Math.min(raw, TUNING.maxSecondsPerTick)
     if (delta <= 0) return
-    const art = this.activeQiArtEntry
-    if (!art) return
     // P60：功法类传承词条 —— 功法时长获取 ×(1 + Σ art.mind)。
     // 心法直接受益（等级加成进门槛）；非心法的效果消费点随 P56-c 接。
     const bonus = Math.max(Number(this.legacyArtBonusOf?.mind) || 0, 0)
-    art.practiceSeconds += delta * (1 + bonus)
+    routePracticeSecondsOf(this.practice.qiArts, delta * (1 + bonus))
   },
 
   /**

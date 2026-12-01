@@ -1000,6 +1000,11 @@ check('阶段 C：封地块拿到活跃索引的人口（42）', landingCalls.es
       gainGardenPetCultivation(amountPerPet) {
         this.gardenXp = (this.gardenXp || 0) + amountPerPet
       },
+      // 2026-12-01 #20 ⑤：块内批量补功法熟练度（真实 store 走 practicePace 路由）
+      accumulatePractice(seconds, { bulk = false } = {}) {
+        this.practiceSeconds = (this.practiceSeconds || 0) + (Number(seconds) || 0)
+        if (bulk) this.practiceBulkCalls = (this.practiceBulkCalls || 0) + 1
+      },
       settleBodyRound() {
         this.bodyRoundCount = (this.bodyRoundCount || 0) + 1
         return { gained: 2 }
@@ -1044,6 +1049,9 @@ check('阶段 C：封地块拿到活跃索引的人口（42）', landingCalls.es
   check('阶段 D2：晚间互动 = 3 × 10', batchStore.evening, 30)
   check('阶段 D2：灵兽同修 = 10 × 10', batchStore.petXp, 100)
   check('阶段 D2：兽苑每只经验 = 5 × 10', batchStore.gardenXp, 50)
+  // ⑤ 2026-12-01：块内批量补功法熟练度 = 每天的练功秒数 × k
+  check('阶段 D2：功法熟练度 = 600 秒 × 10 天', batchStore.practiceSeconds, 6000)
+  check('阶段 D2：功法熟练度走 bulk（跳过单 tick 钳制）', batchStore.practiceBulkCalls >= 1, true)
 
   const savedDayLoopBatch = OFFLINE_TUNING.dayLoopBatch
   OFFLINE_TUNING.dayLoopBatch = false
@@ -1056,6 +1064,7 @@ check('阶段 C：封地块拿到活跃索引的人口（42）', landingCalls.es
   check('阶段 D2：回滚开关 → 逐日版百艺一致（10 次）', perDayStore.artRoundCount, 10)
   check('阶段 D2：回滚开关 → 逐日版晚间一致', perDayStore.evening, batchStore.evening)
   check('阶段 D2：回滚开关 → 逐日版兽苑一致', perDayStore.gardenXp, batchStore.gardenXp)
+  check('阶段 D2：回滚开关 → 逐日版功法熟练度一致（600 × 10）', perDayStore.practiceSeconds, batchStore.practiceSeconds)
 
   // 卡门槛（契合度不够）：修为封顶、天数照走、不突破
   const blockedStore = makeTemplateStore({ isBreakthroughBlocked: true, maxCultivation: 100 })
@@ -1067,6 +1076,17 @@ check('阶段 C：封地块拿到活跃索引的人口（42）', landingCalls.es
   check('阶段 D2：卡门槛时天数照走', blockedOut.days, 15)
   check('阶段 D2：卡门槛时不突破', blockedStore.breaks || 0, 0)
   check('阶段 D2：卡门槛时修为封顶不溢出', blockedStore.cultivation, 100)
+
+  // ⑤ 2026-12-01：卡门时**修为不进、熟练度照涨** —— 与在线 gainSpirit 同口径
+  //   （在线先 accumulatePractice 再判 spiritGainBlockedAtGateOf）
+  const paceBlocked = makeTemplateStore({ isBreakthroughBlocked: true, maxCultivation: 100 })
+  paceBlocked.cultivation = 100
+  paceBlocked.applyOfflineDayTemplate(
+    { cultivationGained: 0, petXp: 0, spiritGameSeconds: 600, bodyRounds: 0, artHours: {}, eveningCount: 0 },
+    15
+  )
+  check('阶段 D2：卡门时修为不进账', paceBlocked.cultivation, 100)
+  check('阶段 D2：卡门时功法熟练度照涨（600 × 15）', paceBlocked.practiceSeconds, 9000)
 
   // 块首重锚（R34 遗留修复）：跨多天的块必须把 lastSeconds 拉回块起点，
   // 否则 stepDay 会按 128 次保险丝多算 ~9 天，再被当成「一天模板」乘出去。

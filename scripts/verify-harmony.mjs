@@ -40,6 +40,12 @@ import {
   qiArtLevelsFromHours,
   artCoverage
 } from '../src/plugins/harmony.js'
+// 2026-12-01 #20 ④⑤：主修满级 → 备选 → 丢弃 的熟练度路由（在线 / 离线共用）
+import {
+  maxPracticeSecondsOf,
+  practiceRoomOf,
+  routePracticeSecondsOf
+} from '../src/plugins/practicePace.js'
 // B7 标签引擎（2026-10-28）：同参契合 = 三层标签重合度
 import {
   TAG_WEIGHTS,
@@ -729,6 +735,77 @@ check(
 )
 check('★通用加成封顶 +0.05（TUNING）', TUNING.qiArt.universalCap, 0.05)
 check('通用判定只看 universal 标记', isUniversalArt(QI_ART_MAP.huangting_jing) && !isUniversalArt(QI_ART_MAP.gui_blood), true)
+
+// ---------- 2c. 备选功法路由（2026-12-01 #20 ④⑤）----------
+// 规则：主修满级后溢出转备选并自动接替；都满 / 没备选 ⇒ 直接丢弃（不给补偿）。
+// 同一份函数同时服务在线 tick（accumulatePractice）与离线块内批量（applyOfflineDayTemplate）。
+const CAP_T1 = qiArtCumulativeHoursOf(10) * 3600
+check('★熟练度上限·T1 满级 = 7,488.67h', maxPracticeSecondsOf(QI_ART_MAP.gui_blood), CAP_T1)
+check('★剩余容量 = 上限 − 已有（未满）', practiceRoomOf({ practiceSeconds: 1000 }, QI_ART_MAP.gui_blood), CAP_T1 - 1000)
+check('★剩余容量对老档超上限按 0（不回写存量）', practiceRoomOf({ practiceSeconds: CAP_T1 + 5000 }, QI_ART_MAP.gui_blood), 0)
+const paceArts = ({ activeSeconds = 0, backupSeconds = 0, backup = null } = {}) => ({
+  active: 'gui_blood',
+  backup,
+  known: {
+    gui_blood: { practiceSeconds: activeSeconds },
+    lv_sequential: { practiceSeconds: backupSeconds }
+  }
+})
+
+let pace = paceArts({ backup: 'lv_sequential' })
+let route = routePracticeSecondsOf(pace, 1000)
+check('★主修没满：全部进主修', pace.known.gui_blood.practiceSeconds, 1000)
+check('★主修没满：备选不动', pace.known.lv_sequential.practiceSeconds, 0)
+check('★主修没满：不切替', route.switchedTo, null)
+check('★主修没满：applied / discarded = 1000 / 0', `${route.applied}/${route.discarded}`, '1000/0')
+
+pace = paceArts({ activeSeconds: CAP_T1 - 100, backup: 'lv_sequential' })
+route = routePracticeSecondsOf(pace, 250)
+check('★主修差 100 秒满：补满主修', pace.known.gui_blood.practiceSeconds, CAP_T1)
+check('★溢出 150 秒转给备选', pace.known.lv_sequential.practiceSeconds, 150)
+check('★自动接替后 active = 备选', pace.active, 'lv_sequential')
+check('★自动接替后备选位清空', pace.backup, null)
+check('★自动接替 switchedTo / applied / discarded', `${route.switchedTo}/${route.applied}/${route.discarded}`, 'lv_sequential/250/0')
+
+pace = paceArts({ activeSeconds: CAP_T1, backup: 'lv_sequential' })
+route = routePracticeSecondsOf(pace, 500)
+check('★主修已满：500 秒直接进备选', pace.known.lv_sequential.practiceSeconds, 500)
+check('★主修已满：applied = 500', route.applied, 500)
+
+pace = paceArts({ activeSeconds: CAP_T1, backupSeconds: CAP_T1, backup: 'lv_sequential' })
+route = routePracticeSecondsOf(pace, 500)
+check('★主修与备选都满：500 秒全部丢弃', route.discarded, 500)
+check('★都满：applied = 0', route.applied, 0)
+check('★都满：不切主修', pace.active, 'gui_blood')
+
+pace = paceArts({ activeSeconds: CAP_T1 })
+route = routePracticeSecondsOf(pace, 500)
+check('★没设备选：溢出直接丢弃（设计原文）', `${route.applied}/${route.discarded}`, '0/500')
+check('★没设备选：备选位保持 null', pace.backup, null)
+
+pace = paceArts({ activeSeconds: CAP_T1, backup: 'gui_blood' })
+route = routePracticeSecondsOf(pace, 500)
+check('★备选 = 主修（脏档）：当作没备选、直接丢弃', route.discarded, 500)
+check('★备选 = 主修：active 不变', pace.active, 'gui_blood')
+
+pace = paceArts({ activeSeconds: CAP_T1 + 5000 })
+route = routePracticeSecondsOf(pace, 100)
+check('★老档主修已超上限：剩余容量按 0、seconds 全丢', `${route.applied}/${route.discarded}`, '0/100')
+check('★老档主修已超上限：存量原样保留（不 clamp）', pace.known.gui_blood.practiceSeconds, CAP_T1 + 5000)
+
+// 备选不限心法（2026-12-01 拍板）：法术等级直接给战斗属性，满级后继续练同样是白练
+pace = {
+  active: 'gui_blood',
+  backup: 'suichen_ji',
+  known: { gui_blood: { practiceSeconds: CAP_T1 }, suichen_ji: { practiceSeconds: 0 } }
+}
+route = routePracticeSecondsOf(pace, 300)
+check('★备选不限心法：法术也能接替并接住溢出', `${route.switchedTo}/${pace.active}/${pace.known.suichen_ji.practiceSeconds}`, 'suichen_ji/suichen_ji/300')
+
+// 传承词条（mind）倍率在 store 里乘，路由函数只认最终秒数 —— 这里等价于直接传放大后的值
+pace = paceArts({ backup: 'lv_sequential' })
+route = routePracticeSecondsOf(pace, 1000 * 1.5)
+check('★倍率在调用方乘：路由按最终秒数分账', pace.known.gui_blood.practiceSeconds, 1500)
 
 // 开局：桂氏气血经 0.21 × 盾 0.541 × 快子峰 1.00 = 0.114，被三层死死拦住
 check('★开局 0.114 < 练气三层 0.15 —— 必须换功法', open.total < getBreakthroughRequirement(3), true,

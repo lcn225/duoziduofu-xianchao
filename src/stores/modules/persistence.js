@@ -413,6 +413,12 @@ export const actions = {
         changed = true
       }
     }
+    // 2026-12-01 #20 ④：备选功法 —— 书被删 / 没学过 / 等于主修，一律当「未设」。
+    // 老档没这个字段时 `undefined` 直接跳过，不写空值、不升版本。
+    if (arts.backup && (!QI_ART_MAP[arts.backup] || !known[arts.backup] || arts.backup === arts.active)) {
+      arts.backup = null
+      changed = true
+    }
     const fragments = this.practice.artFragments
     if (fragments && typeof fragments === 'object') {
       for (const id of Object.keys(fragments)) {

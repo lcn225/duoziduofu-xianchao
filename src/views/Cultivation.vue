@@ -182,6 +182,10 @@
             {{ activeArtProgress.costText }} 游戏小时
           </template>
         </span>
+        <!-- 2026-12-01 #20 ④：备选功法 + 自动接替说明 -->
+        <span v-if="backupQiArt" class="hint art-progress-backup">
+          备选《{{ backupQiArt.name }}》· 主修圆满后自动接替
+        </span>
       </div>
       <n-tabs type="line">
         <n-tab-pane name="qiArt" tab="功法">
@@ -222,6 +226,24 @@
                   <span class="hint" title="升级曲线 100 × 1.5^(层−1) 游戏小时；每级 +0.25% 加成进契合度">
                     {{ item.level }} / {{ artGradeOf(item).maxLevel }} 层
                   </span>
+                  <n-tag
+                    v-if="item.id === playerStore.practice.qiArts.backup"
+                    size="small"
+                    type="warning"
+                    :bordered="false"
+                  >
+                    备选
+                  </n-tag>
+                  <!-- 2026-12-01 #20 ④：任意已习得功法都能设备选（主修除外）。@click.stop 防止触发切主修 -->
+                  <n-button
+                    v-if="item.id !== playerStore.practice.qiArts.active"
+                    text
+                    size="tiny"
+                    class="backup-btn"
+                    @click.stop="onToggleQiArtBackup(item)"
+                  >
+                    {{ item.id === playerStore.practice.qiArts.backup ? '取消备选' : '设为备选' }}
+                  </n-button>
                 </div>
                 <div class="meta-line">
                   <span v-if="item.category === '心法'">此本契合 {{ pct(item.preview) }}</span>
@@ -237,6 +259,7 @@
             <strong>不叠加</strong>；通用心法不参与取最高，另按 <strong>每阶 1%</strong> 折等级加全局契合（总额封顶 +5%）。
             主修只决定<strong>哪本在涨层数</strong>（每层成本 100 × 1.5^(层−1) 游戏小时，每级 +0.25% 进契合度），
             不再直接决定契合度高低。<strong>练过的不会掉</strong>，换书只是让它开始涨。
+            主修<strong>练满</strong>后，多余熟练度自动转给<strong>备选</strong>（上限 1 本）；都满了就丢弃、不补偿。
             法术 / 身法 / 炼体 / 器诀<strong>不进契合度</strong>，每本按等级各自给
             攻击 / 速度 / 气血与防御 / 装备百分比，叠加后走软上限。
           </n-alert>
@@ -413,6 +436,7 @@
   import SwitchList from '../components/SwitchList.vue'
   import {
     QI_ARTS,
+    QI_ART_MAP,
     SPIRIT_LANDS,
     ART_CATEGORIES,
     ART_QUALITY_NAMES,
@@ -482,6 +506,15 @@
   const effectiveQiArt = computed(
     () => QI_ARTS.find(art => art.id === playerStore.effectiveQiArtId) || null
   )
+
+  /**
+   * 备选功法（2026-12-01 #20 ④）：主修练满后溢出的熟练度自动转给它并接替主修。
+   * 不限制品类（法术 / 身法 / 器诀 / 炼体的等级直接给战斗属性）。
+   */
+  const backupQiArt = computed(() => {
+    const id = playerStore.practice.qiArts.backup
+    return id ? QI_ART_MAP[id] || null : null
+  })
 
   /** 升级曲线 1.5 递增：告诉玩家「下一层还需多久」，否则只看到层数长期不动（B15-a） */
   const nextQiArtLevelHint = computed(() => {
@@ -671,6 +704,12 @@
     const r = playerStore.switchQiArt(id)
     showMessage(r.success ? 'success' : 'error', r.message)
   }
+  /** 设为 / 取消备选（2026-12-01 #20 ④）：同一按钮切换 */
+  const onToggleQiArtBackup = item => {
+    const isBackup = playerStore.practice.qiArts.backup === item.id
+    const r = playerStore.setQiArtBackup(isBackup ? null : item.id)
+    showMessage(r.success ? 'success' : 'error', r.message)
+  }
   const onSwitchFateItem = id => {
     const r = playerStore.switchFateItem(id)
     showMessage(r.success ? 'success' : 'error', r.message)
@@ -731,6 +770,17 @@
     color: var(--ui-gold);
     font-weight: 600;
     opacity: 1;
+  }
+
+  /* 备选功法说明（2026-12-01 #20 ④）：独占一行，不挤压进度条 */
+  .art-progress-backup {
+    flex: 0 0 100%;
+    margin-top: 2px;
+  }
+
+  /* 「设为备选」小按钮靠右，避免和标签挤在一起 */
+  .backup-btn {
+    margin-left: auto;
   }
 
   .danlun-line {
