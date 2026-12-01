@@ -186,16 +186,40 @@
       <n-tabs type="line">
         <n-tab-pane name="qiArt" tab="功法">
           <template v-for="group in qiArtGroups" :key="group.category">
-            <div class="art-group-head">{{ group.category }}</div>
-            <SwitchList :items="group.items" :active-key="playerStore.practice.qiArts.active" @switch="onSwitchQiArt">
+            <div class="art-group-head">
+              <span>{{ group.category }}</span>
+              <!-- 2026-12-01 #20 ③：心法子筛选。[主修] = 参与「取最高」的非通用心法 -->
+              <n-radio-group
+                v-if="group.category === '心法'"
+                v-model:value="qiArtFilter"
+                size="small"
+                class="art-filter"
+              >
+                <n-radio-button v-for="opt in QI_ART_FILTERS" :key="opt.value" :value="opt.value">
+                  {{ opt.label }}
+                </n-radio-button>
+              </n-radio-group>
+            </div>
+            <n-empty v-if="!group.items.length" size="small" :description="artFilterEmptyText" />
+            <SwitchList
+              v-else
+              :items="group.items"
+              :active-key="playerStore.practice.qiArts.active"
+              :item-class="qiArtItemClassOf"
+              @switch="onSwitchQiArt"
+            >
               <template #meta="{ item }">
                 <div class="meta-line">
-                  <n-tag size="small" :bordered="false">{{ elementListText(item.elements) }}灵气</n-tag>
+                  <!-- 通用心法打亮色 [通用]（不参与取最高，只加全局契合） -->
+                  <n-tag v-if="isUniversalArt(item)" size="small" :bordered="false" class="tag-universal">
+                    通用
+                  </n-tag>
+                  <n-tag v-else size="small" :bordered="false">{{ elementListText(item.elements) }}灵气</n-tag>
                   <n-tag size="small" :bordered="false">{{ artGradeOf(item).name }}</n-tag>
                   <n-tag v-if="item.id === playerStore.effectiveQiArtId" size="small" type="success" :bordered="false">
                     生效
                   </n-tag>
-                  <span class="hint" title="100 游戏小时一层；每级 +0.25% 加成进契合度">
+                  <span class="hint" title="升级曲线 100 × 1.5^(层−1) 游戏小时；每级 +0.25% 加成进契合度">
                     {{ item.level }} / {{ artGradeOf(item).maxLevel }} 层
                   </span>
                 </div>
@@ -211,7 +235,7 @@
           <n-alert type="default" style="margin-top: 12px">
             心法<strong>取最高</strong>：已练过（或正在主修）的心法里，契合度最高的那本生效，
             <strong>不叠加</strong>；通用心法不参与取最高，另按 <strong>每阶 1%</strong> 折等级加全局契合（总额封顶 +5%）。
-            主修只决定<strong>哪本在涨层数</strong>（100 游戏小时一层，每级 +0.25% 进契合度），
+            主修只决定<strong>哪本在涨层数</strong>（每层成本 100 × 1.5^(层−1) 游戏小时，每级 +0.25% 进契合度），
             不再直接决定契合度高低。<strong>练过的不会掉</strong>，换书只是让它开始涨。
             法术 / 身法 / 炼体 / 器诀<strong>不进契合度</strong>，每本按等级各自给
             攻击 / 速度 / 气血与防御 / 装备百分比，叠加后走软上限。
@@ -403,7 +427,8 @@
     qiArtLevelOf,
     qiArtCumulativeHoursOf,
     qiArtLevelCostOf,
-    playerFates
+    playerFates,
+    isUniversalArt
   } from '../plugins/harmony'
   import { artEffectTextOf, artEffectDecayingOf } from '../plugins/artEffects'
   import { landTierName, tierName } from '../plugins/tiers'
@@ -511,7 +536,9 @@
 
   // ---------- 修行配置列表（带「切过去会是多少」的预览） ----------
   /**
-   * 功法排序（零散 #1，2026-11-16 拍板）= **在用置顶 → 品阶降序 → 等级降序**。
+   * 功法排序（零散 #1，2026-11-16 拍板；2026-12-01 #20 ③ 补通用心法）：
+   *   **在用置顶 → 未满级通用心法 → 品阶降序 → 等级降序 → 满级通用心法沉底**。
+   * 通用心法不参与「取最高」、只加全局契合，不练满等于白放着，所以单独给一层权重。
    * 同档同时只按来源顺序兜底（`Array.prototype.sort` 稳定）。
    * 品阶 = 十六档（阶 × 品质），品质序取下品→极品。
    */
@@ -520,11 +547,18 @@
     const grade = artGradeOf(art)
     return grade.tier * 10 + ART_QUALITY_ORDER.indexOf(grade.quality)
   }
+  /** 心法组内的特殊层：0 = 未满级通用（置顶）/ 1 = 普通 / 2 = 满级通用（沉底） */
+  const artUniversalRankOf = item => {
+    if (!isUniversalArt(item)) return 1
+    return item.maxed ? 2 : 0
+  }
   const compareQiArtOf = (a, b) => {
     const activeId = playerStore.practice.qiArts.active
     const aActive = a.id === activeId ? 1 : 0
     const bActive = b.id === activeId ? 1 : 0
     if (aActive !== bActive) return bActive - aActive
+    const universalDiff = artUniversalRankOf(a) - artUniversalRankOf(b)
+    if (universalDiff) return universalDiff
     const rankDiff = artGradeRankOf(b) - artGradeRankOf(a)
     if (rankDiff) return rankDiff
     return b.level - a.level
@@ -534,15 +568,35 @@
   const qiArtItems = computed(() =>
     QI_ARTS.filter(art => playerStore.practice.qiArts.known[art.id]).map(art => {
       const entry = playerStore.practice.qiArts.known[art.id]
+      const level = qiArtLevelOf(entry, art)
       return {
         ...art,
-        level: qiArtLevelOf(entry, art),
+        level,
+        maxed: level >= artGradeOf(art).maxLevel,
         preview: previewQiArtHarmony(playerStore.practice, art.id),
         // 非心法显示「当前等级给多少」（P56-c）；心法这里空着，上面那行走契合度
         effectText: artEffectTextOf(art, entry)
       }
     }).sort(compareQiArtOf)
   )
+
+  // 2026-12-01 #20 ③：心法子筛选。[主修] = 参与「取最高」的非通用心法（拍板口径）
+  const QI_ART_FILTERS = [
+    { value: 'all', label: '全部' },
+    { value: 'main', label: '主修' },
+    { value: 'universal', label: '通用' }
+  ]
+  const qiArtFilter = ref('all')
+  const matchesQiArtFilterOf = item => {
+    if (item.category !== '心法' || qiArtFilter.value === 'all') return true
+    return qiArtFilter.value === 'universal' ? isUniversalArt(item) : !isUniversalArt(item)
+  }
+  const artFilterEmptyText = computed(() =>
+    qiArtFilter.value === 'universal' ? '尚未习得通用心法（黄庭经 / 通明经）' : '没有符合条件的心法'
+  )
+  /** 满级通用心法变暗（排序已沉底，这里再给一层视觉提示） */
+  const qiArtItemClassOf = item =>
+    item.category === '心法' && isUniversalArt(item) && item.maxed ? 'is-maxed-universal' : null
 
   // ---------- 非心法加成（P56-c）----------
   /** 四属性实际加成（已套软上限） */
@@ -567,13 +621,20 @@
   /**
    * 功法按**五大类**分组（《功法系统》§2.2：心法 / 法术 / 器诀 / 身法 / 炼体）。
    * 空组不渲染 —— 已学的往往只有两三本，五个空标题只会碍眼。
+   * ⚠ 例外（2026-12-01 #20 ③）：心法组即使被筛空也要保留，
+   *   否则 `[全部][主修][通用]` 控件会跟着空组一起消失、切不回来。
    */
-  const qiArtGroups = computed(() =>
-    ART_CATEGORIES.map(category => ({
-      category,
-      items: qiArtItems.value.filter(item => item.category === category)
-    })).filter(group => group.items.length)
-  )
+  const qiArtGroups = computed(() => {
+    const groups = ART_CATEGORIES.map(category => {
+      const all = qiArtItems.value.filter(item => item.category === category)
+      return {
+        category,
+        items: all.filter(matchesQiArtFilterOf),
+        hasAny: all.length > 0
+      }
+    })
+    return groups.filter(group => group.items.length || (group.category === '心法' && group.hasAny))
+  })
 
   /**
    * 可选同参 = 已拥有的物品 + 开局五件 + 当前在用的那件（2026-10-22）。
@@ -713,14 +774,36 @@
   }
 
   .art-group-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     margin: 12px 0 4px;
     font-size: 13px;
     font-weight: 600;
+  }
+
+  .art-group-head > span {
     opacity: 0.8;
   }
 
   .art-group-head:first-child {
     margin-top: 0;
+  }
+
+  /* 心法子筛选（2026-12-01 #20 ③）：字号跟随组标题，不加粗 */
+  .art-filter {
+    font-weight: 400;
+  }
+
+  /* 通用心法亮色标签：不参与「取最高」，只加全局契合 */
+  .tag-universal {
+    color: var(--ui-gold);
+    background: color-mix(in srgb, var(--ui-gold) 16%, transparent);
+  }
+
+  /* 满级通用心法变暗（排序已沉底）：class 打在 SwitchList 的卡片上，需 deep */
+  :deep(.is-maxed-universal) {
+    opacity: 0.55;
   }
 
   .meta-line {

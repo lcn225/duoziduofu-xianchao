@@ -96,6 +96,8 @@
   const pendingJobs = computed(() => playerStore.pendingJobOffspringCount > 0)
   /** 2026-11-24 气运轮盘：有未拉杆的抽数 → 商业 / 背包 亮红点（离线只累计、不自动抽） */
   const pendingLottery = computed(() => playerStore.lotteryPendingCount > 0)
+  /** 2026-12-01 #20 ③：有未满级通用心法 → 「功法·同参」亮红点（通用不进取最高，最易被忘） */
+  const pendingUniversalArt = computed(() => playerStore.hasUnmaxedUniversalQiArt)
 
   /** 挂机页路由：修炼组点一级时「默认落当前挂机页」，🏠 快捷入口也读这张表 */
   const IDLE_PATHS = { garrison: '/', exploration: '/exploration', secretRealm: '/dungeon' }
@@ -172,7 +174,7 @@
           { label: '探索', key: 'exploration', routeKey: 'exploration', disabled: locked.value || inSecretRealm.value },
           // 挑战进行中，秘境本身要可点 —— 否则离开页面后回不来
           { label: '秘境', key: 'secretRealm', routeKey: 'dungeon', disabled: exploring.value },
-          { label: '功法·同参', key: 'cultivation', routeKey: 'cultivation', disabled: false }
+          { label: '功法·同参', key: 'cultivation', routeKey: 'cultivation', disabled: false, dot: pendingUniversalArt.value }
         ]
       case 'innercourt':
         return [
