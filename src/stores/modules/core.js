@@ -11,6 +11,8 @@ import { hoursFromSeconds } from '../../plugins/harmony.js'
 import { spiritGainBlockedAtGateOf } from '../../plugins/cultivationMath.js'
 // A1-3 突破提示（第 3 档居中弹窗，不暂停时钟）。纯函数 + 事件总线在 plugins 层。
 import { buildBreakthroughRecord, emitBreakthrough } from '../../plugins/breakthroughNotice.js'
+// R15 突破赠礼（2026-12-02）：阶位表在宝匣侧，外功不发、元婴未落地。
+import { breakthroughChestTierOf } from '../../plugins/chest.js'
 
 /**
  * 突破结算的批次号：**同一次** `cultivate` / `cultivateBody` 里连升多级要合并成一条弹窗
@@ -29,10 +31,10 @@ const panelSnapshotOf = store => {
 }
 
 /** 面板前后都在才发提示；`fromLevel === toLevel`（没升上去）也不发 */
-const notifyBreakthrough = ({ kind, batchId, fromLevel, toLevel, panelBefore, panelAfter }) => {
+const notifyBreakthrough = ({ kind, batchId, fromLevel, toLevel, panelBefore, panelAfter, chestTier = 0 }) => {
   if (!panelBefore || !panelAfter || toLevel === fromLevel) return
   emitBreakthrough(
-    buildBreakthroughRecord({ kind, fromLevel, toLevel, panelBefore, panelAfter, batchId })
+    buildBreakthroughRecord({ kind, fromLevel, toLevel, panelBefore, panelAfter, batchId, chestTier })
   )
 }
 
@@ -196,13 +198,24 @@ export const actions = {
       //   练气门槛重标到 10~23 之后，它一次就等于 1~3 整级的打坐量，会把宪法锚点冲垮；
       //   筑基以后它只值一两次打坐，删掉的体感损失可以忽略。属**产出减少**，已登《产出登记表》。
       this.spiritRate *= 1.2 // 提升灵力获取倍率
+      /**
+       * R15 突破赠礼（2026-12-02 接线）：每次突破成功发 1 个宝匣，阶位按**突破前**层号查表。
+       * 在线 / 离线同一条路（dayLoop → cultivate → tryBreakthrough），离线报告按 chests 快照差记账。
+       * ⚠ 外功 `tryBodyBreakthrough` **不发**（R15 只覆盖内功境界）；
+       *   `save: false` —— 本次结算末尾统一 `saveData()`。
+       */
+      const chestTier = breakthroughChestTierOf(fromLevel)
+      if (chestTier && typeof this.gainChest === 'function') {
+        this.gainChest(chestTier, 1, { save: false })
+      }
       notifyBreakthrough({
         kind: 'inner',
         batchId,
         fromLevel,
         toLevel: this.level,
         panelBefore,
-        panelAfter: panelSnapshotOf(this)
+        panelAfter: panelSnapshotOf(this),
+        chestTier
       })
       this.saveData()
       return true

@@ -20,6 +20,7 @@
 // 订阅方 `components/BreakthroughNotice.vue` 自己持有 reactive 队列，卸载时退订。
 
 import { getRealmName, getBodyRealmName } from './realm.js'
+import { chestTierLabelOf } from './chest.js'
 
 /** 队列上限：超过就把末尾几条折叠成一条汇总（《下一步》A1-3 §2.1 #4） */
 export const BREAKTHROUGH_NOTICE_LIMIT = 5
@@ -77,9 +78,11 @@ export function buildBreakthroughRecord({
   toLevel,
   panelBefore = {},
   panelAfter = {},
-  batchId = ''
+  batchId = '',
+  chestTier = 0
 } = {}) {
   const realmOf = kind === 'body' ? getBodyRealmName : getRealmName
+  const tier = Number(chestTier) || 0
   return {
     kind,
     batchId,
@@ -89,9 +92,29 @@ export function buildBreakthroughRecord({
     toLabel: realmOf(toLevel)?.name || '',
     panelBefore: { ...panelBefore },
     panelAfter: { ...panelAfter },
+    /** R15 突破赠礼的宝匣阶（0 = 这次没发；外功恒 0）。连升合并时累加进 `chestTiers`。 */
+    chestTiers: tier >= 1 ? [tier] : [],
     count: 1,
     collapsed: false
   }
+}
+
+/**
+ * 赠礼文案：「一阶木匣 ×1、二阶铁匣 ×1」；没有赠礼返回空串。
+ * 连升多级时同阶合并成 `×N`，按阶升序。
+ */
+export function breakthroughChestTextOf(record) {
+  const tiers = (record?.chestTiers || []).filter(t => Number(t) >= 1 && Number(t) <= 7)
+  if (!tiers.length) return ''
+  const counts = new Map()
+  for (const raw of tiers) {
+    const t = Number(raw)
+    counts.set(t, (counts.get(t) || 0) + 1)
+  }
+  return [...counts.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([tier, n]) => `${chestTierLabelOf(tier)} ×${n}`)
+    .join('、')
 }
 
 /** 一条记录的四项（或两项）明细：`[{ key, label, value, delta }]` */
@@ -148,6 +171,7 @@ export function mergeBreakthroughRecord(prev, next) {
     fromLevel: a.fromLevel,
     fromLabel: a.fromLabel,
     panelBefore: { ...(a.panelBefore || {}) },
+    chestTiers: [...(a.chestTiers || []), ...(b.chestTiers || [])],
     count: Math.max(1, Math.floor(Number(a.count) || 1)) + Math.max(1, Math.floor(Number(b.count) || 1)),
     collapsed: false
   }
@@ -165,6 +189,7 @@ export function collapseBreakthroughRecords(list = []) {
     fromLevel: head.fromLevel,
     fromLabel: head.fromLabel,
     panelBefore: { ...(head.panelBefore || {}) },
+    chestTiers: items.flatMap(r => r.chestTiers || []),
     count,
     collapsed: true
   }

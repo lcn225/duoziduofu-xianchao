@@ -32,6 +32,8 @@
         </div>
       </div>
 
+      <div v-if="chestText" class="bt-chest">破境赠礼：{{ chestText }}</div>
+
       <div class="bt-foot">
         <span v-if="restCount > 0" class="bt-rest">还有 {{ restCount }} 条待看</span>
         <n-button type="primary" size="small" @click="next">好</n-button>
@@ -44,6 +46,7 @@
   import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
   import { NButton } from 'naive-ui'
   import {
+    breakthroughChestTextOf,
     breakthroughRowsOf,
     breakthroughTitleOf,
     enqueueBreakthrough,
@@ -54,6 +57,9 @@
   const queue = ref([])
   const current = computed(() => queue.value[0] || null)
   const rows = computed(() => (current.value ? breakthroughRowsOf(current.value) : []))
+  const chestText = computed(() =>
+    current.value ? breakthroughChestTextOf(current.value) : ''
+  )
   const restCount = computed(() => Math.max(queue.value.length - 1, 0))
 
   let off = null
@@ -116,6 +122,12 @@
   }
 
   .bt-d {
+    color: var(--ui-jade);
+  }
+
+  .bt-chest {
+    margin-top: 14px;
+    font-size: 13px;
     color: var(--ui-jade);
   }
 

@@ -77,6 +77,7 @@ import {
 import {
   BREAKTHROUGH_NOTICE_LIMIT,
   buildBreakthroughRecord,
+  breakthroughChestTextOf,
   breakthroughRowsOf,
   breakthroughTitleOf,
   breakthroughLineOf,
@@ -3219,6 +3220,19 @@ check(
   check('★连升合并：三次进队只留一条', q.length, 1)
   check('★连升合并：起点取第一次、终点取最后一次', breakthroughTitleOf(q[0]), '炼体三层 → 炼体六层')
   check('连升合并：面板增量是累计差', breakthroughRowsOf(q[0])[0].delta, '+32')
+
+  // R15 突破赠礼（2026-12-02）：弹窗逐条显示；连升多级时同阶合并、跨阶并列
+  check('突破赠礼：外功不发匣（无赠礼文案）', breakthroughChestTextOf(body3), '')
+  const chestA = buildBreakthroughRecord({
+    kind: 'inner', fromLevel: 2, toLevel: 3, batchId: 'c1', chestTier: 1
+  })
+  const chestB = buildBreakthroughRecord({
+    kind: 'inner', fromLevel: 3, toLevel: 4, batchId: 'c1', chestTier: 2
+  })
+  check('突破赠礼：单次文案', breakthroughChestTextOf(chestA), '一阶木匣 ×1')
+  let chestQ = enqueueBreakthrough([], chestA)
+  chestQ = enqueueBreakthrough(chestQ, chestB)
+  check('★突破赠礼：连升合并后追赠礼清单', breakthroughChestTextOf(chestQ[0]), '一阶木匣 ×1、二阶铁匣 ×1')
 
   // 跨结算分开弹；队列上限 5，超出折叠成一条「共 M 次」放队尾
   let many = []

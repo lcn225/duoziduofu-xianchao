@@ -54,6 +54,9 @@ import {
   MAX_BONUS_PICKS,
   SPECIAL_ITEMS,
   TUNING as CHEST_TUNING,
+  QI_GATE_LEVELS,
+  REALM_BREAK_LEVELS,
+  breakthroughChestTierOf,
   chestMaxItemTier,
   chestNodesOf,
   chestOpenPlanOf,
@@ -699,6 +702,53 @@ check('七阶匣 Pick = 6', CHEST_TUNING.picks[7], 6)
 check('六阶匣最高物品基阶封顶五阶', chestMaxItemTier(6), 5)
 check('七阶匣最高物品基阶封顶五阶', chestMaxItemTier(7), 5)
 check('一阶匣最高物品基阶 = 1', chestMaxItemTier(1), 1)
+
+// ---------- R15 突破赠礼（2026-12-02 接线；外功不发、元婴未落地）----------
+check('突破赠礼：练气门槛层号 3/6/9', QI_GATE_LEVELS.join(','), '3,6,9')
+check('突破赠礼：大境界层号 10/20', REALM_BREAK_LEVELS.join(','), '10,20')
+check(
+  '★突破赠礼：练气小境界 = 一阶',
+  [1, 2, 4, 5, 7, 8].map(breakthroughChestTierOf).join(','),
+  '1,1,1,1,1,1'
+)
+check(
+  '★突破赠礼：练气门槛 = 二阶',
+  QI_GATE_LEVELS.map(breakthroughChestTierOf).join(','),
+  '2,2,2'
+)
+check(
+  '★突破赠礼：练气→筑基 = 四阶',
+  breakthroughChestTierOf(10),
+  4
+)
+check(
+  '★突破赠礼：筑基小境界 = 三阶（含 14/17/20 段内小门）',
+  Array.from({ length: 9 }, (_, i) => breakthroughChestTierOf(11 + i)).join(','),
+  '3,3,3,3,3,3,3,3,3'
+)
+check(
+  '★突破赠礼：筑基→金丹 = 四阶',
+  breakthroughChestTierOf(20),
+  4
+)
+check(
+  '★突破赠礼：金丹小境界 = 四阶（2026-12-02 拍板，含 24/27/29）',
+  Array.from({ length: 9 }, (_, i) => breakthroughChestTierOf(21 + i)).join(','),
+  '4,4,4,4,4,4,4,4,4'
+)
+check('突破赠礼：满级不发', breakthroughChestTierOf(30), 0)
+check('突破赠礼：表外层号不发', breakthroughChestTierOf(0), 0)
+// 整档 1→30 共 29 次突破：6 一阶 + 3 二阶 + 9 三阶 + 11 四阶
+const breakthroughChestHistogram = {}
+for (let lv = 1; lv < 30; lv += 1) {
+  const tier = breakthroughChestTierOf(lv)
+  breakthroughChestHistogram[tier] = (breakthroughChestHistogram[tier] || 0) + 1
+}
+check(
+  '整档突破赠礼 = 6/3/9/11（一/二/三/四阶）',
+  [1, 2, 3, 4].map(t => breakthroughChestHistogram[t]).join(','),
+  '6,3,9,11'
+)
 
 const nodes1 = chestNodesOf(1)
 check('一阶匣 TC 节点 = 5 类', nodes1.length, 5)

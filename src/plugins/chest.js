@@ -185,6 +185,50 @@ export const chestMaxItemTier = tier => Math.min(clampTier(tier), 5)
 /** 宝匣的显示信息（价格/名称来自 shop.js） */
 export const chestMetaOf = tier => CHEST_TIERS.find(chest => chest.tier === clampTier(tier)) || null
 
+// ==================== 突破赠礼（R15 / 《宝箱系统》§1.1，2026-12-02 接线） ====================
+//
+// 口径（用户 2026-12-02 拍板）：
+//   · 练气小境界 = 一阶；**练气门槛 3 / 6 / 9 = 二阶**（不是「一阶 + 二阶」叠加）；
+//   · **筑基小境界 = 三阶**（含 14 / 17 / 20 三道 S3 段内小门，不额外抬档）；
+//   · **金丹小境界 = 四阶**（含 24 / 27 / 29 三道 S3 段内小门）；
+//   · **大境界 10→11 / 20→21 = 四阶**；元婴 30→31 = 六阶（元婴 31~40 未落地，暂不接）；
+//   · **外功突破不发匣**（R15 只覆盖内功境界）。
+//
+// 一次性：每次突破成功发 1 个。`tryBreakthrough` 是唯一挂点，在线 / 离线同一条路。
+export const BREAKTHROUGH_CHEST_TIERS = {
+  qiMinor: 1,
+  qiGate: 2,
+  foundationMinor: 3,
+  coreMinor: 4,
+  realmBreak: 4
+}
+
+/** 练气门槛层号（突破这一层 = 门槛突破） */
+export const QI_GATE_LEVELS = [3, 6, 9]
+
+/** 大境界分裂层号（突破这一层 = 练气→筑基 / 筑基→金丹） */
+export const REALM_BREAK_LEVELS = [10, 20]
+
+/**
+ * 突破赠礼的宝匣阶。`fromLevel` = **突破前**的内功层号（1..29）。
+ * @returns {number} 1~7；0 = 不发（满级 / 元婴未落地）
+ */
+export const breakthroughChestTierOf = fromLevel => {
+  const lv = Math.floor(Number(fromLevel) || 0)
+  if (lv < 1 || lv >= 30) return 0
+  if (REALM_BREAK_LEVELS.includes(lv)) return BREAKTHROUGH_CHEST_TIERS.realmBreak
+  if (lv <= 9) {
+    return QI_GATE_LEVELS.includes(lv)
+      ? BREAKTHROUGH_CHEST_TIERS.qiGate
+      : BREAKTHROUGH_CHEST_TIERS.qiMinor
+  }
+  if (lv <= 19) return BREAKTHROUGH_CHEST_TIERS.foundationMinor
+  return BREAKTHROUGH_CHEST_TIERS.coreMinor
+}
+
+/** 赠礼文案用：「一阶木匣」——与坊市 / 背包的宝匣名一致 */
+export const chestTierLabelOf = tier => chestMetaOf(tier)?.name || `${clampTier(tier)} 阶宝匣`
+
 /** 通用加权抽取。权重非正数的节点会被跳过；全 0 时返回 null */
 export const pickWeighted = (nodes = [], rng = Math.random) => {
   const usable = nodes.filter(node => Number(node?.weight) > 0)
