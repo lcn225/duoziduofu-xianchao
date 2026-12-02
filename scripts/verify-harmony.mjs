@@ -2174,7 +2174,9 @@ check('陨落子嗣不做工', canDoFamilyJobOf({ ...mortalBoy, status: 'fallen'
 check('岗位表 6 个（只开经济岗）', FAMILY_JOBS.length, 6)
 check('账房日产出 0.5 一阶灵石', familyJobOutputOf(familyJobById('accountant')).spiritual, 0.5)
 check('灵田佃农日产 1 灵草', familyJobOutputOf(familyJobById('farmer')).herbs, 1)
-check('工坊匠人日产 1 法器', familyJobOutputOf(familyJobById('artisan')).forgeItems, 1)
+// 2026-12-02（批次 17 #23）：凡俗法器没有出口 ⇒ 工坊匠人改为按回收价直接折灵石
+check('工坊匠人日产 2 灵石（法器折卖）', familyJobOutputOf(familyJobById('artisan')).spiritual, 2)
+check('工坊匠人不再产实物法器', familyJobOutputOf(familyJobById('artisan')).forgeItems, 0)
 check('未知岗位产出全 0', familyJobOutputOf(familyJobById('nope')).spiritual, 0)
 // 2026-11-22 S2 · 引导触点 6：红点 / 气泡口径 = 能上工 + 没排岗（只算无灵根）
 const pendingAt = (list, now) => pendingJobOffspringOf(list, now).length
