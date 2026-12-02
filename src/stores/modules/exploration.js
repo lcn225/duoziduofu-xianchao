@@ -22,7 +22,10 @@ import { secondsPerGameHourOf } from '../../plugins/gameClock.js'
 import { createItemInstance, itemById } from '../../plugins/items.js'
 import { getRealmName, realmTierOf } from '../../plugins/realm.js'
 import { MODES } from '../../plugins/idleMode.js'
-import { entryManualForLocationOf } from '../../plugins/arts.js'
+import {
+  ENTRY_MANUAL_EVENT_THRESHOLD,
+  entryManualForLocationOf
+} from '../../plugins/arts.js'
 
 /**
  * 1 现实秒 = 多少游戏秒。叙事弹窗的 20 秒超时按游戏时间存，这里做换算。
@@ -134,31 +137,13 @@ export const actions = {
       narrativeQueue: this.exploration.narrativeQueue || []
     }
     // 丹论的「星之无垠」要数走过的图 —— `unlockedLocations` 是死字段，只能用这份计数
-    const firstVisit = !(this.visitedLocations || [])
-      .map(String)
-      .includes(String(locationId))
     this.noteVisitedLocation(locationId)
     /**
-     * **首通给入门心得**（#4 批次 2，2026-11-30 A2）：
-     * 长岭乡外 → 炼丹 / 一线天峡谷 → 制符 / 炼石废墟 → 炼阵。
-     * 只在首次进图那一刻发；**老档已走过的图不会再触发**（不追溯补发，走飞鹰阁兜底）。
+     * **入门心得不再在「第一次进图」时发**（2026-12-02）。
+     * 改为该图**累计结算 30 个事件**后由 `noteExplorationLocationEvents` 发 ——
+     * 玩家至少先看过一轮采集 / 战斗 / 叙事，知道探索在干什么。
+     * 老档 `locationEventCounts` 为空 ⇒ 重新探索累计即可，不追溯补发（飞鹰阁仍是兜底）。
      */
-    if (firstVisit) {
-      const manual = entryManualForLocationOf(locationId)
-      if (manual) {
-        const result = this.learnEntryManual(manual.art, {
-          source: 'first_clear',
-          save: false
-        })
-        if (result?.ok) {
-          this.pushExplorationLog({
-            at: this.clockGameTime,
-            kind: 'find',
-            text: `首通获得《${manual.name}》，百艺已解锁`
-          })
-        }
-      }
-    }
     this.switchIdleMode(MODES.EXPLORATION)
     this.saveData()
     return { ok: true }
@@ -273,6 +258,37 @@ export const actions = {
     //   成就 exploration_9/10 与丹论 `eventTriggered` 的节奏才不会因为大事件变慢。
     this.explorationCount += eventSlots
     this.eventTriggered += eventSlots
+    this.noteExplorationLocationEvents(eventSlots)
+  },
+
+  /**
+   * 记「当前探索图」累计结算的事件槽；达到阈值发该图的入门心得（2026-12-02）。
+   *
+   * 在线（`applyExplorationBatch`）与离线期望（`settleOfflineExplorationExpectation`）
+   * 都调这一处 —— 两条路都要累计，否则离线探索永远拿不到心得。
+   * 发奖走 `learnEntryManual`（幂等：已解锁直接返回 `already_unlocked`）。
+   */
+  noteExplorationLocationEvents(count = 0) {
+    const n = Math.max(Math.floor(num(count, 0)), 0)
+    const locationId = this.exploration?.locationId
+    if (!n || !locationId) return
+    const counts = this.locationEventCounts || {}
+    const total = (Number(counts[locationId]) || 0) + n
+    this.locationEventCounts = { ...counts, [locationId]: total }
+    if (total < ENTRY_MANUAL_EVENT_THRESHOLD) return
+    const manual = entryManualForLocationOf(locationId)
+    if (!manual) return
+    const result = this.learnEntryManual(manual.art, {
+      source: 'exploration_threshold',
+      save: false
+    })
+    if (result?.ok) {
+      this.pushExplorationLog({
+        at: this.clockGameTime,
+        kind: 'find',
+        text: `探索累计遭遇 ${ENTRY_MANUAL_EVENT_THRESHOLD} 个事件，获得《${manual.name}》，百艺已解锁`
+      })
+    }
   },
 
   /**

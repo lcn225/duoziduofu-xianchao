@@ -290,8 +290,9 @@ export const STARTER_MANUALS = [
  * 口径：
  *   · 练气 / 筑基 / 金丹 的首通图各给一张（炼器开局送，没有心得）；
  *   · **直接解锁、不入包**（写 `arts.manuals` + 置 `unlockedArts`），所以它不是物品；
- *   · **老档不追溯补发**：只在首次 `startExploration` 那一刻发，已走过的图不会再触发；
- *     老档缺的艺走飞鹰阁兜底（每周限 1 本）。
+ *   · **老档不追溯补发**：2026-12-02 起改为该图**累计结算 30 个探索事件**后发
+ *     （`ENTRY_MANUAL_EVENT_THRESHOLD`，在线 / 离线都累计）；走过但没满 30 槽的图，
+ *     再探索即可；老档缺的艺走飞鹰阁兜底（每周限 1 本）。
  *
  * 首通图（2026-11-30 已核 minLevel）：长岭乡外 1 / 一线天峡谷 11 / 炼石废墟 17。
  * `locationId` 是探索图 id，**不是** minLevel —— 改图 id 时这里要一起改。
@@ -304,7 +305,16 @@ export const ART_ENTRY_MANUALS = {
 
 export const entryManualOf = art => ART_ENTRY_MANUALS[art] || null
 
-/** 某张探索图首通时给哪本入门心得（没有就是 null） */
+/**
+ * 某张探索图**累计结算多少个事件**后才发入门心得（2026-12-02）。
+ *
+ * 旧口径「第一次进图（首通）就发」太快 —— 玩家还没看懂探索在干什么，炼丹/制符/炼阵
+ * 就已经解锁了。改为在该图累计结算 **30 个事件槽**后发（练气约 2.5 游戏天 ≈ 4 现实分钟；
+ * 金丹大事件一次算 84 槽，所以高段图仍是一次大事件即达）。
+ */
+export const ENTRY_MANUAL_EVENT_THRESHOLD = 30
+
+/** 某张探索图给哪本入门心得（没有就是 null） */
 export const entryManualForLocationOf = locationId =>
   Object.values(ART_ENTRY_MANUALS).find(manual => manual.locationId === locationId) || null
 

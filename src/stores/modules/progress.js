@@ -41,6 +41,12 @@ export const state = () => ({
    *   别再拿它数「走过几张图」。
    */
   visitedLocations: [],
+  /**
+   * 每张探索图**累计结算的事件槽数**（2026-12-02）。
+   * 入门心得改由它判定：该图累计 ≥ 30 槽才发（`ENTRY_MANUAL_EVENT_THRESHOLD`），
+   * 不再「第一次进图就发」。老档缺省 = 空对象，重新探索累计即可，不追溯补发。
+   */
+  locationEventCounts: {},
   /** 叙事选择累计：`{ help }`（`dao_kind` 用） */
   narrativeChoiceCounts: { help: 0 }
 })

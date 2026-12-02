@@ -19,7 +19,7 @@
           >
             <n-empty
               v-if="!view.unlocked"
-              :description="`${view.label}尚未入门 —— 首通对应的探索图会送《入门心得》，也可以在飞鹰阁每周换 1 本（已攒 ${view.fragments} 张残页）`"
+              :description="`${view.label}尚未入门 —— 在对应的探索图累计遭遇 30 个事件会送《入门心得》，也可以在飞鹰阁每周换 1 本（已攒 ${view.fragments} 张残页）`"
             />
             <n-space v-else vertical :size="14">
               <!-- 状态行 -->

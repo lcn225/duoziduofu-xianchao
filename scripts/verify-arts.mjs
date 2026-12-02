@@ -35,6 +35,7 @@ import {
   entryManualOf,
   entryManualForLocationOf,
   ART_ENTRY_MANUALS,
+  ENTRY_MANUAL_EVENT_THRESHOLD,
   FRAGMENT_ARTS_BY_SEGMENT,
   FRAGMENT_TIERS_BY_SEGMENT,
   recipeSecondsOf,
@@ -533,8 +534,9 @@ check(
 check('解锁：没有对应图的入门心得 = null', entryManualForLocationOf('zhulieren_shankou'), null)
 check('解锁：炼器没有入门心得（开局送）', entryManualOf('forge'), null)
 check('解锁：三本入门心得都有 id / 名字', Object.values(ART_ENTRY_MANUALS).every(m => !!m.id && !!m.name), true)
+check('★解锁：入门心得改「该图累计 30 个事件」后发（2026-12-02）', ENTRY_MANUAL_EVENT_THRESHOLD, 30)
 
-const manualResult = unlockStore.learnEntryManual('alchemy', { source: 'first_clear' })
+const manualResult = unlockStore.learnEntryManual('alchemy', { source: 'exploration_threshold' })
 check('解锁：拿到入门心得 → 解锁该艺', manualResult.ok && unlockStore.artUnlockedOf('alchemy'), true)
 check(
   '解锁：心得写进 arts.manuals（不入包）',

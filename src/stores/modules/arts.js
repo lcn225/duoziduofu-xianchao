@@ -216,7 +216,8 @@ export const actions = {
    *
    * 入门心得**直接解锁、不入包**：写 `arts.manuals`（展示字段）+ 置 `unlockedArts`。
    * 两个入口：
-   *   · 首通（`startExploration` 第一次进图，`source:'first_clear'`）；老档不追溯；
+   *   · 探索累计（该图累计结算 30 个事件槽，`source:'exploration_threshold'`）；
+   *     老档不追溯补发；
    *   · 飞鹰阁兜底（`buyEntryManual`，每周限 1 本）。
    *
    * @returns {{ ok:boolean, reason?:string, manual?:object }}

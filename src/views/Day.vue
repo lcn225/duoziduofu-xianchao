@@ -493,7 +493,6 @@
     TUNING as ARTS_TUNING,
     effectTextOf,
     planMaterialsOf,
-    recipeAvailableAtOf,
     upgradedBaseOf
   } from '../plugins/arts.js'
   // #19（2026-12-01）：配方下拉里显示产物效果 —— 灵器要白板摘要，配料走这两张表
@@ -592,7 +591,6 @@
 
   const artRows = computed(() => {
     const items = playerStore.items || []
-    const realmTier = playerStore.realmTier || 'qi'
     return ARTS.map(art => {
       const recipe = playerStore.activeRecipeOf(art)
       const plan = recipe
@@ -608,10 +606,13 @@
         recipeId: recipe?.id || null,
         progress: recipe ? playerStore.recipeProgressOf(recipe, art) : null,
         missingText: (plan.missing || []).map(m => `${m.type} ${m.have}/${m.need}`).join('、'),
-        // 未解锁的艺没有选项；境界段不到的配方不进下拉（选了也会被 store 拒掉）
-        options: (playerStore.knownRecipes || [])
-          .filter(r => r.art === art && recipeAvailableAtOf(r, realmTier))
-          .map(r => {
+        // 2026-12-02：只列**当前真能做**的配方（与百艺页同口径 `state === 'known'`）——
+        // 已学但图纸门槛没到的（如三阶未到大师）不再出现在下拉里，免得选了也做不动。
+        options: playerStore
+          .artRecipeViewOf(art)
+          .filter(entry => entry.state === 'known' && entry.realmOk)
+          .map(entry => {
+            const r = entry.recipe
             const summary = recipeOutputSummaryOf(r)
             const head =
               r.output?.kind === 'crafted'

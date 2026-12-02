@@ -370,6 +370,8 @@ export const actions = {
     // 成就 / 统计口径：事件次数、结丹丹论「逍遥逐本心」的相助计数
     this.explorationCount += plan.events
     this.eventTriggered += plan.events
+    // 离线也要累计「该图事件槽」——入门心得按 30 槽发（2026-12-02）
+    this.noteExplorationLocationEvents?.(plan.events)
     for (let i = 0; i < plan.helpChoices; i += 1) this.noteHelpChoice()
     // 期望口径下没有「当前正在养伤」了：伤已经折进事件数。
     // 只有离线结束仍在养伤期内（跨度没盖过伤期）才保留状态。
