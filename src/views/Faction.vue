@@ -266,7 +266,7 @@
                 </div>
               </div>
 
-              <div class="vault-head">功法栏 · 3 个库位（心法整本）</div>
+              <div class="vault-head">功法栏 · 2 个库位（心法整本）</div>
               <div v-if="!vaultArts.length" class="empty">这一批没有可换的功法（都学过了）。</div>
               <div v-for="entry in vaultArts" :key="entry.id" class="task-row">
                 <div class="task-main">
@@ -292,7 +292,7 @@
                 </div>
               </div>
 
-              <div class="vault-head">物资栏 · 6 个库位（灵器 / 灵兽 / 灵材 / 灵植）</div>
+              <div class="vault-head">物资栏 · 6 个库位（灵器 / 灵兽 / 灵植）</div>
               <div v-if="!vaultGoods.length" class="empty">这一批的货都被换走了，等下次刷新。</div>
               <div v-for="entry in vaultGoods" :key="entry.id" class="task-row">
                 <div class="task-main">
@@ -319,7 +319,7 @@
               </div>
             </div>
             <div v-else class="zone-body">
-              <span class="hint">突破练气四层后开放。每月 9 个库位全部重随。</span>
+              <span class="hint">突破练气四层后开放。每月 8 个库位全部重随。</span>
             </div>
             <!-- 老九带货 · 待领取（2026-11-10）：到货不进背包，先摆在这里；**本区不受月刷影响** -->
             <div v-if="vaultUnlocked && brokerDelivery" class="zone-body broker-block">

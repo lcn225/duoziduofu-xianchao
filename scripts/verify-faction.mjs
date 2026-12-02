@@ -7,7 +7,7 @@
 //   · 交物品件数（堆叠条目按件算）
 //   · store：接取 / 结算 / 放弃 / 周月刷新 / 读档归一化
 //   · 解锁门槛（内政 练气六层 + 乡侯府 Lv.1；飞鹰阁 练气八层）
-//   · 飞鹰阁（B8-b：功法 3 + 物资 6 = 9 库位、只收贡献点、不限购、
+//   · 飞鹰阁（B8-b：功法 2 + 物资 6 = 8 库位、只收贡献点、不限购、
 //     法器价 117/347/1,300/4,680/14,976、灵材 ×10%、老九预扣 500 多退少补）
 //   · 职位与俸禄（B8-b：833/1,500/2,500 二阶、累计 17,000/240,000 升职、
 //     90% 贡献点 / 10% 累积提现、练气按月 / 筑基按年）
@@ -231,8 +231,8 @@ check('手动刷新第 2 次 100', manualRefreshCostOf(1), 100)
 check('手动刷新第 3 次 200', manualRefreshCostOf(2), 200)
 check('手动刷新第 4 次 400', manualRefreshCostOf(3), 400)
 check('超出序列按最后一档', manualRefreshCostOf(9), 400)
-// 飞鹰阁 9 库位与定价表（2026-11-06 定稿）
-check('飞鹰阁：功法栏 3 库位', FACTION_TUNING.eaglePavilion.artSlots, 3)
+// 飞鹰阁 8 库位与定价表（2026-11-06 定稿；2026-12-02 功法栏 3→2、灵材下架）
+check('飞鹰阁：功法栏 2 库位（2026-12-02 从 3 减）', FACTION_TUNING.eaglePavilion.artSlots, 2)
 check('飞鹰阁：物资栏 6 库位', FACTION_TUNING.eaglePavilion.goodsSlots, 6)
 check('法器价 · 一阶 = 117', goodBasePriceOf(1), 117)
 check('法器价 · 二阶 = 347', goodBasePriceOf(2), 347)
@@ -783,37 +783,39 @@ const earlyVault = rollVaultArts({
   arts: QI_ARTS,
   knownIds: [],
   innerLevel: 4,
-  count: 3,
+  count: 2,
   rng: zero,
   startId: 1,
   focusArtId: 'beast_vessel_dual'
 })
 check('四层保底：第一位 = 双根御兽篇', earlyVault[0]?.artId, 'beast_vessel_dual')
 check('四层保底：带 focus 标记', earlyVault[0]?.focus, true)
-check('四层保底：库位仍 3 个', earlyVault.length, 3)
+check('四层保底：库位仍 2 个', earlyVault.length, 2)
 const learnedVault = rollVaultArts({
   arts: QI_ARTS,
   knownIds: ['beast_vessel_dual'],
   innerLevel: 4,
-  count: 3,
+  count: 2,
   rng: zero,
   startId: 1,
   focusArtId: 'beast_vessel_dual'
 })
 check('学会后保底位消失', learnedVault.some(entry => entry.artId === 'beast_vessel_dual'), false)
-const sixVault = rollVaultArts({ arts: QI_ARTS, knownIds: [], innerLevel: 6, count: 3, rng: zero, startId: 1 })
+const sixVault = rollVaultArts({ arts: QI_ARTS, knownIds: [], innerLevel: 6, count: 2, rng: zero, startId: 1 })
 check('不给 focusArtId 时没有保底位', sixVault.every(entry => entry.focus !== true), true)
 const goodsPool = [
-  { id: 'm1', name: '甲', category: '灵材', tier: 2 },
+  { id: 'm1', name: '甲', category: '灵植', tier: 2 },
   { id: 'm2', name: '乙', category: '灵器', tier: 2 },
   { id: 'm3', name: '丙', category: '灵兽', tier: 3 },
-  { id: 'm4', name: '丁', category: '灵植', tier: 1 }
+  { id: 'm4', name: '丁', category: '灵植', tier: 1 },
+  { id: 'm5', name: '戊', category: '灵材', tier: 2 }
 ]
 const goodsShelf = rollVaultGoods({ pool: goodsPool, innerLevel: 8, count: 6, rng: zero, startId: 1 })
 check('练气段物资栏：一阶 + 二阶都出', goodsShelf.length, 3)
 check('练气段不出三阶货', goodsShelf.some(entry => entry.baseId === 'm3'), false)
 check('物资栏：二阶灵器 = 347', goodsShelf.find(e => e.baseId === 'm2')?.price, 347)
-check('物资栏：二阶灵材 = 35', goodsShelf.find(e => e.baseId === 'm1')?.price, 35)
+check('物资栏：二阶灵植 = 35', goodsShelf.find(e => e.baseId === 'm1')?.price, 35)
+check('物资栏：灵材不进池（2026-12-02 删除灵材购买）', goodsShelf.some(e => e.baseId === 'm5'), false)
 const goodsFoundation = rollVaultGoods({ pool: goodsPool, innerLevel: 12, count: 6, rng: zero })
 check('筑基段物资栏挂二阶+三阶', goodsFoundation.length, 3)
 check('功法价格随机区间', artPriceOf({}, zero), 200)
@@ -894,7 +896,7 @@ check('月刷后功法栏非空', monthResetMock.faction.vault.arts.length > 0, 
 check('月刷后物资栏 6 位', monthResetMock.faction.vault.goods.length, 6)
 
 // —— 老九在途订单：月刷 / 手动刷新都不许丢（2026-11-10 需求）——
-// 货架 9 个库位是月刷整体重随的（`rollVaultShelf` 覆盖 arts / goods），
+// 货架 8 个库位是月刷整体重随的（`rollVaultShelf` 覆盖 arts / goods），
 // 但 `vault.broker` 不在它的覆盖范围里 —— 否则玩家一刷新就白丢 500 点。
 const surviveMock = makeMock({ level: 8 })
 surviveMock.faction.contribution = 500
@@ -970,7 +972,7 @@ check('老九：订单清空', brokerMock.faction.vault.broker, null)
 // 到货 = **上架待领取**（2026-11-10）：先摆进 `vault.delivery`，玩家点「收货」才进背包
 check('老九：到货先进待领取区', !!brokerMock.faction.vault.delivery, true)
 check('老九：到货不自动进背包', brokerMock.items.length, 0)
-// 不占 9 个库位 —— 库位每逢月刷 / 手动刷新整体重随，写进去就会被刷掉
+// 不占 8 个库位 —— 库位每逢月刷 / 手动刷新整体重随，写进去就会被刷掉
 check('老九：待领取不占物资栏库位', brokerMock.faction.vault.goods.length, 0)
 check('老九：待领取不占功法栏库位', brokerMock.faction.vault.arts.length, 0)
 check('老九：没收货不能下新单', brokerMock.orderBroker({ rng: zero }).ok, false)
