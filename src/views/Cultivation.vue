@@ -459,6 +459,8 @@
   import { ART_KINDS } from '../plugins/innerCourtData'
   import { elementName } from '../plugins/wuxing'
   import { getRealmName } from '../plugins/realm'
+  import { secondsPerGameHourOf } from '../plugins/gameClock'
+  import { formatRealCountdown } from '../plugins/dayDate'
 
   const playerStore = usePlayerStore()
   const logRef = ref(null)
@@ -516,7 +518,15 @@
     return id ? QI_ART_MAP[id] || null : null
   })
 
-  /** 升级曲线 1.5 递增：告诉玩家「下一层还需多久」，否则只看到层数长期不动（B15-a） */
+  /**
+   * 升级曲线 1.5 递增：告诉玩家「下一层还需多久」，否则只看到层数长期不动（B15-a）。
+   *
+   * 2026-12-02：单位从「游戏小时」改成**现实时长**。功法熟练度只在「练功」切片涨，
+   * 所以这里显示的是「剩余练功时长的现实换算」，不是墙钟：
+   *   练气 1 现实秒 = 0.25 游戏小时（1 游戏小时 = 4 秒）
+   *   筑基 24× → 1 游戏小时 = 1/6 秒；金丹 168× → 1/42 秒。
+   * 换算真源 = `secondsPerGameHourOf(tier)`（`realmTier` 由 store 实时给）。
+   */
   const nextQiArtLevelHint = computed(() => {
     const art = effectiveQiArt.value
     if (!art) return ''
@@ -527,7 +537,9 @@
     const cost = qiArtLevelCostOf(level)
     const done = hours - qiArtCumulativeHoursOf(level)
     const left = Math.min(Math.max(cost - done, 0), cost)
-    return `下一层还需 ${Math.ceil(left).toLocaleString()} 游戏小时`
+    const gameHoursPerRealSecond = secondsPerGameHourOf(playerStore.realmTier || 'qi')
+    const realSeconds = Math.ceil(left / Math.max(gameHoursPerRealSecond, 1e-9))
+    return `下一层还需练功 ${formatRealCountdown(realSeconds)}（现实）`
   })
 
   /**
