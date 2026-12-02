@@ -36,6 +36,7 @@ import {
   wifeAgeYearsOf,
   wifeLifespanOf,
   isAliveWife,
+  isRetiredWifeOf,
   rollPregnancyDays,
   randomOffspringName,
   // ---------- 姓名系统重构（2026-11-19）----------
@@ -776,10 +777,17 @@ export const getters = {
   householdCap() {
     return householdCapOf(this.realmTier)
   },
+  /**
+   * 已占用的内宅名额：在世且**未过育龄**的侍妾。
+   * 2026-12-02 起「颐养」不占名额（月饷照发到寿终，见 `isRetiredWifeOf`）；
+   * 已故也不占名额（数组里保留给家族树，但不能再挡着买人）。
+   */
+  householdOccupied() {
+    return this.livingWives.filter(w => !isRetiredWifeOf(w, this.clockGameTime)).length
+  },
   /** 内宅还能再容纳多少人（郑家宝阁的侍妾池按它钳制购买次数与扣费） */
   maidenDrawCapacity() {
-    // 已故妻妾不占名额（数组里保留给家族树，但不能再挡着买人）
-    return Math.max(this.householdCap - this.livingWives.length, 0)
+    return Math.max(this.householdCap - this.householdOccupied, 0)
   }
 }
 
@@ -985,7 +993,10 @@ export const actions = {
     }
   },
 
-  /** 切换 手动 / 自动 模式 */
+  /**
+   * @deprecated 2026-12-02 手动留宿已删除，UI 不再调用；保留只为老存档字段兼容。
+   * 晚间是否自动 = 固定 true（`onInnerCourtHour` 不再读 `nightMode`）。
+   */
   setNightMode(mode) {
     if (mode !== 'auto' && mode !== 'manual') return
     this.innerCourt.nightMode = mode
@@ -1021,7 +1032,7 @@ export const actions = {
     // 养伤期间不自动留宿（人还躺着）
     if (this.isInjured) return
     if (hourOfDay(gameTime) !== TUNING.night.eveningHour) return
-    if (this.innerCourt?.nightMode !== 'auto') return
+    // 2026-12-02：手动留宿功能已删除 —— 不再读 `nightMode`，老档的 'manual' 也按自动跑
     // ⚠ 白天循环接管夜晚后，20:00 的自动留宿**不该再插手**：
     //   「桂冈的一天」的互动阶段由 dayLoop 驱动，两边都调 interactEvening 会变成一晚两次。
     //   dayLoop 还没上线时这个守卫是空操作，不影响旧行为。

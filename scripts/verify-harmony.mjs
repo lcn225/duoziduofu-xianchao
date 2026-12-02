@@ -229,6 +229,7 @@ import {
   rollSpousePregnancy,
   coupleHasRoomOf,
   wifeHasRoomOf,
+  isRetiredWifeOf,
   // ---------- 内宅周报（2026-11-08）----------
   COURT_WEEK_DAYS,
   courtWeekOf,
@@ -1531,6 +1532,22 @@ const planPoorSpiritual = planWifeStipendsOf({
 check('★欠俸·一阶不够 → P9 先欠（按位阶从高到低）', planPoorSpiritual.unpaidIds.includes('p9'), true)
 check('★欠俸·「发到没钱为止」：P9 付不出后本层 P8 也记欠', planPoorSpiritual.unpaidIds.includes('p8'), true)
 check('★欠俸·各层各付：一阶层欠俸不影响大子层的 P6', planPoorSpiritual.payments.map(p => p.wifeId).join(','), 'p6')
+// 2026-12-02：颐养（过育龄）不占名额，但月饷不按育龄过滤 —— 照发到寿终
+const planRetired = planWifeStipendsOf({
+  wives: [
+    {
+      id: 'retired',
+      rank: 4,
+      status: 'idle',
+      birthTime: -365 * GAME_SECONDS_PER_DAY * 60,
+      stipendMonthsPaid: 1,
+      stipendOwedMonths: 0
+    }
+  ],
+  currency: { secular: 5000, spiritual: 100 },
+  months: 1
+})
+check('★颐养侍妾仍发月饷（不按育龄过滤）', planRetired.payments.length, 1)
 check('月饷·一阶层一分没扣（cutoff 后低阶不再扣）', planPoorSpiritual.spent.spiritual, 0)
 
 // 大子层欠俸、一阶层照发
@@ -2398,6 +2415,10 @@ check('20 岁侍妾在育龄内', wifeHasRoomOf(youngFertileWife, 0), true)
 check('★60 岁侍妾已过育龄（凡人 16–50）', wifeHasRoomOf(oldSterileWife, 0), false)
 check('★生过很多胎的老档侍妾仍可留宿（不再数胎数）', wifeHasRoomOf({ ...youngFertileWife, childrenIds: Array(12).fill('x') }, 0), true)
 check('60 岁 P9 女修仍在育龄（16–73）', wifeHasRoomOf({ status: 'idle', rank: 9, birthTime: -365 * GAME_SECONDS_PER_DAY * 60 }, 0), true)
+// 2026-12-02 颐养：过育龄不占内宅名额（可用 `householdOccupied` 推算），但月饷照发到寿终
+check('★颐养：60 岁凡女已过育龄', isRetiredWifeOf(oldSterileWife, 0), true)
+check('★颐养：20 岁在育龄内不算颐养', isRetiredWifeOf(youngFertileWife, 0), false)
+check('颐养：已故不算颐养', isRetiredWifeOf({ status: 'passed_away', rank: 4 }, 0), false)
 check(
   '★自动挑人跳过已过育龄的侍妾',
   pickAutoWives({ wives: [{ ...oldSterileWife, id: 'w_old', affinity: 99 }], rule: 'relation', energy: 145, now: 0 }).length,

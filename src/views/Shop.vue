@@ -32,16 +32,16 @@
                   {{ maidenPriceText }} / 位
                 </n-descriptions-item>
                 <n-descriptions-item label="内宅">
-                  {{ playerStore.livingWives.length }} / {{ HOUSEHOLD_CAP }} 人
+                  {{ playerStore.householdOccupied }} / {{ HOUSEHOLD_CAP }} 人
                 </n-descriptions-item>
               </n-descriptions>
               <n-text v-if="ascendedRealm" depth="3" style="font-size: 12px">
                 筑基后池子换成<strong>练气女修（P9）</strong>：受孕率低、寿元 120 岁 ——
                 凡人妻妾在这个钟速下老得太快（《时间刻度修订方案》§4.6）。
-                人数满 {{ HOUSEHOLD_CAP }} 位后无法再迎入。
+                人数满 {{ HOUSEHOLD_CAP }} 位后无法再迎入（已过育龄的「颐养」不占名额）。
               </n-text>
               <n-text v-else depth="3" style="font-size: 12px">
-                随机凡女（P1–P6），正妾与女修不入此池。人数满 {{ HOUSEHOLD_CAP }} 位后无法再迎入。
+                随机凡女（P1–P6），正妾与女修不入此池。人数满 {{ HOUSEHOLD_CAP }} 位后无法再迎入（已过育龄的「颐养」不占名额）。
               </n-text>
               <div class="row-actions">
                 <n-button

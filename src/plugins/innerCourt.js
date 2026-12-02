@@ -758,9 +758,9 @@ export const TUNING = {
   // ⚠ **单价不在这里**：20 金页子/位 是回收口定价，真源是 `plugins/shop.js` 的 TUNING.maiden。
   gacha: {
     /**
-     * 内宅人数上限（练气档）。**不要设太小**：本批没有遣散/休弃机制，设成 24 会让玩家
-     * 后期想换高质量侍妾时被软锁。36 同时远高于体力上限（36 × 15 = 540 vs 145~232），
-     * 所以体力仍然是真正的节流阀。
+     * 内宅人数上限（练气档）。**不要设太小**：2026-12-02 起过育龄的侍妾转「颐养」、
+     * **不占名额**（月饷照发到寿终），所以名额只被「能生育的」占用，换批不会软锁。
+     * 36 同时远高于体力上限（36 × 15 = 540 vs 145~232），体力仍是真正的节流阀。
      *
      * **2026-10-31 起按大境界解锁**（用户拍板）：练气 36 / 筑基 48 / 金丹 60 / 元婴 72。
      * 每档 +12；元婴档是占位值（元婴未落地）。读上限走 `householdCapOf(realmTierOf(level))`。
@@ -3334,6 +3334,19 @@ export const wifeHasRoomOf = (wife, nowGameSeconds = null) => {
   if (nowGameSeconds == null) return true
   const age = wifeAgeYearsOf(wife, nowGameSeconds)
   return age == null || fertilityCoefOf(age, wifeFertilityWindowOf(wife)) > 0
+}
+
+/**
+ * **颐养**（2026-12-02）：在世但已过育龄的侍妾。
+ *
+ * 用户拍板：颐养 **不占内宅名额**（可以继续纳新妾），也 **不接客**，
+ * 但 **月饷照发到寿终**（`planWifeStipendsOf` 读全量 `wives`，不在这里过滤）。
+ * 不落存档字段 —— 纯按年龄派生，读档 / 时间推进自动生效。
+ */
+export const isRetiredWifeOf = (wife, nowGameSeconds = null) => {
+  if (!isAliveWife(wife)) return false
+  if (nowGameSeconds == null) return false
+  return !wifeHasRoomOf(wife, nowGameSeconds)
 }
 
 /**

@@ -1,7 +1,8 @@
 <template>
   <n-layout>
     <!-- 2026-11-19 零散 #7b：页标题取消。内宅 / 子嗣 / 家族树 已上移到导航第二行，
-         自动/手动状态在「内宅概况」标题栏里（nightTag），不再重复。 -->
+         当前留宿状态在「内宅概况」标题栏里（nightTag），不再重复。
+         2026-12-02：手动留宿已删除，晚间一律自动。 -->
     <n-layout-content>
       <!-- B5.5（2026-10-31）：去掉最外层的 borderless 大卡 —— 它给整页又套了 24px 内边距，
            里面的分区框因此比状态条窄一圈。现在三个页签的 zone 直接对齐内容区（§2「不要一大张卡包整页」）。 -->
@@ -87,24 +88,18 @@
                   </n-space>
 
                   <n-space align="center">
-                    <n-radio-group :value="nightMode" size="small" @update:value="playerStore.setNightMode">
-                      <n-radio-button value="auto">自动</n-radio-button>
-                      <n-radio-button value="manual">手动</n-radio-button>
-                    </n-radio-group>
-                    <template v-if="isAuto">
-                      <n-text depth="3">挑人规则</n-text>
-                      <n-select
-                        :value="autoRule"
-                        :options="ruleOptions"
-                        size="small"
-                        style="width: 150px"
-                        @update:value="playerStore.setAutoRule"
-                      />
-                      <!-- 2026-11-12：自动模式不再有受孕率惩罚，只剩「到点自动留宿」 -->
-                      <n-text depth="3" style="font-size: 12px">
-                        每日第 {{ eveningHour }} 时自动留宿
-                      </n-text>
-                    </template>
+                    <n-text depth="3">挑人规则</n-text>
+                    <n-select
+                      :value="autoRule"
+                      :options="ruleOptions"
+                      size="small"
+                      style="width: 150px"
+                      @update:value="playerStore.setAutoRule"
+                    />
+                    <!-- 2026-12-02：手动留宿已删除，晚间一律按规则自动挑人 -->
+                    <n-text depth="3" style="font-size: 12px">
+                      每日第 {{ eveningHour }} 时自动留宿
+                    </n-text>
                   </n-space>
                 </div>
               </section>
@@ -120,7 +115,7 @@
                 </div>
                 <div class="zone-body">
                   <div class="report-grid" :class="{ 'is-narrow': isNarrow }">
-                    <!-- 左：侍妾名单。自动模式是只读的观战面板（标出今晚轮到谁），手动模式才出现挑人按钮 -->
+                    <!-- 左：侍妾名单（2026-12-02 起只读观战面板；手动挑人已删除） -->
                     <n-card size="small" title="侍妾名单" class="report-box" :bordered="false">
                       <template #header-extra>
                         <n-text depth="3" style="font-size: 12px">{{ listHint }}</n-text>
@@ -139,60 +134,49 @@
                           <span>剩余</span>
                         </div>
 
-                        <n-checkbox-group v-model:value="selected">
-                          <div class="wife-list">
-                            <!-- v-memo（零散 #3，2026-11-19）：行模型来自 wifeRows（3 秒节流），
-                                 依赖没变就不重patch这一行；「今晚轮到谁」单独作依赖。 -->
-                            <div
-                              v-for="row in wifeRows"
-                              :key="row.id"
-                              v-memo="[row, isAuto, autoPlanSet.has(row.id)]"
-                              class="wife-row"
-                              :class="{ 'is-busy': row.busy }"
-                            >
-                              <!-- 自动模式：名单是只读的观战面板，标出今晚会轮到谁 -->
-                              <span v-if="isAuto" class="plan-dot" :class="{ on: autoPlanSet.has(row.id) }">●</span>
-                              <n-checkbox v-else :value="row.id" :disabled="!row.selectable" />
+                        <div class="wife-list">
+                          <!-- v-memo（零散 #3，2026-11-19）：行模型来自 wifeRows（3 秒节流），
+                               依赖没变就不重patch这一行；「今晚轮到谁」单独作依赖。 -->
+                          <div
+                            v-for="row in wifeRows"
+                            :key="row.id"
+                            v-memo="[row, autoPlanSet.has(row.id)]"
+                            class="wife-row"
+                            :class="{ 'is-busy': row.busy }"
+                          >
+                            <!-- 只读观战面板：标出今晚会轮到谁 -->
+                            <span class="plan-dot" :class="{ on: autoPlanSet.has(row.id) }">●</span>
 
-                              <!-- 姓名格里带红点（B1 寿元 / B6 欠俸），**不再让红点单独占一格** ——
-                                   单独占格会让整行在红点出现时错位一列 -->
-                              <span class="wife-name-cell">
-                                <span class="wife-name">{{ row.name }}</span>
-                                <!-- B1 寿元 90%：第 1 档红点（不弹窗、不挡操作） -->
-                                <span v-if="row.lifespanWarn" class="lifespan-dot" title="寿元将尽">●</span>
-                                <!-- B6 欠俸：第 1 档红点（《模块解锁方针》§四「欠俸」） -->
-                                <span v-if="row.stipendOwed" class="stipend-dot" title="欠俸（本月月饷未发）">●</span>
-                              </span>
-                              <span class="num dim age-cell">
-                                <span>{{ row.ageText }}</span>
-                                <span class="age-sub">{{ row.ageSub }}</span>
-                              </span>
-                              <span><n-tag size="tiny" :bordered="false">{{ row.rankName }}</n-tag></span>
-                              <span>
-                                <n-tag size="tiny" :bordered="false" :type="row.statusType">
-                                  {{ row.statusLabel }}
-                                </n-tag>
-                              </span>
-                              <span class="num">{{ row.affinity }}</span>
-                              <span class="num" :class="{ dim: row.chanceDim }">{{ row.chanceText }}</span>
-                              <span class="num dim">{{ row.remainText }}</span>
-                            </div>
+                            <!-- 姓名格里带红点（B1 寿元 / B6 欠俸），**不再让红点单独占一格** ——
+                                 单独占格会让整行在红点出现时错位一列 -->
+                            <span class="wife-name-cell">
+                              <span class="wife-name">{{ row.name }}</span>
+                              <!-- B1 寿元 90%：第 1 档红点（不弹窗、不挡操作） -->
+                              <span v-if="row.lifespanWarn" class="lifespan-dot" title="寿元将尽">●</span>
+                              <!-- B6 欠俸：第 1 档红点（《模块解锁方针》§四「欠俸」） -->
+                              <span v-if="row.stipendOwed" class="stipend-dot" title="欠俸（本月月饷未发）">●</span>
+                            </span>
+                            <span class="num dim age-cell">
+                              <span>{{ row.ageText }}</span>
+                              <span class="age-sub">{{ row.ageSub }}</span>
+                            </span>
+                            <span><n-tag size="tiny" :bordered="false">{{ row.rankName }}</n-tag></span>
+                            <span>
+                              <n-tag size="tiny" :bordered="false" :type="row.statusType">
+                                {{ row.statusLabel }}
+                              </n-tag>
+                            </span>
+                            <span class="num">{{ row.affinity }}</span>
+                            <span class="num" :class="{ dim: row.chanceDim }">{{ row.chanceText }}</span>
+                            <span class="num dim">{{ row.remainText }}</span>
                           </div>
-                        </n-checkbox-group>
+                        </div>
                       </template>
 
                       <template #action>
-                        <n-space v-if="!isAuto" justify="space-between" align="center">
-                          <n-space size="small">
-                            <n-button size="tiny" quaternary @click="selectAll">全选待孕</n-button>
-                            <n-button size="tiny" quaternary @click="selected = []">清空</n-button>
-                          </n-space>
-                          <n-button type="primary" size="small" :disabled="!canStart" :loading="busy" @click="startNight">
-                            留宿 {{ selected.length }} 人（耗 {{ plannedCost }}）
-                          </n-button>
-                        </n-space>
-                        <n-text v-else depth="3" style="font-size: 12px">
-                          自动模式会在第 {{ eveningHour }} 时按规则挑人留宿；切成「手动」可自己挑。
+                        <n-text depth="3" style="font-size: 12px">
+                          第 {{ eveningHour }} 时按「{{ autoRuleLabel }}」自动挑人留宿；已过育龄的转入颐养，
+                          不占内宅名额，月饷照发到寿终。
                         </n-text>
                       </template>
                     </n-card>
@@ -595,7 +579,7 @@
                           </template>
                           <n-space vertical size="small">
                             <template v-if="c.hasRoot">
-                              <n-text>{{ growthText(c) }} · {{ childStatusText(c) }}</n-text>
+                              <n-text>{{ growthShortText(c) }} · {{ childStatusText(c) }}</n-text>
                               <n-text>境界：{{ realmText(c) }}</n-text>
                               <n-text>灵根：{{ c.rootCount }} 系（{{ elementNames(c.roots) }}）</n-text>
                               <n-text>本命：{{ fateLabelOf(c) }}</n-text>
@@ -603,7 +587,7 @@
                               <n-text strong type="primary">单个加成 +{{ (c.bonus * 100).toFixed(1) }}%</n-text>
                             </template>
                             <n-text v-else depth="3">
-                              {{ growthText(c) }} · {{ childStatusText(c) }} ·
+                              {{ growthShortText(c) }} · {{ childStatusText(c) }} ·
                               无灵根，不提供修炼加成
                             </n-text>
                             <n-text v-if="!c.hasRoot && (c.traits || []).length" depth="3">
@@ -962,9 +946,6 @@
     get: () => uiStore.subTab.innercourt,
     set: value => uiStore.setSubTab('innercourt', value)
   })
-  const selected = ref([])
-  const busy = ref(false)
-
   /**
    * 内宅初入（2026-11-22 S2-3，归「模块解锁」第 3 档）：
    * **首次进内宅弹一次、可关、不暂停时钟**。
@@ -1065,14 +1046,16 @@
   const genderOf = c => OFFSPRING_GENDER_META[c.gender] || OFFSPRING_GENDER_META.male
 
   const eveningHour = TUNING.night.eveningHour
-  const nightMode = computed(() => playerStore.innerCourt.nightMode || 'manual')
-  const isAuto = computed(() => nightMode.value === 'auto')
+  // 2026-12-02：手动留宿已删除，晚间只按自动规则挑人（老档 nightMode 不再参与判定）
   const autoRule = computed(() => playerStore.innerCourt.autoRule || 'relation')
   const ruleOptions = [
     { label: '优先高好感', value: 'relation' },
     { label: '优先高位阶', value: 'rank' },
     { label: '平均分配', value: 'robin' }
   ]
+  const autoRuleLabel = computed(
+    () => ruleOptions.find(option => option.value === autoRule.value)?.label || '优先高好感'
+  )
 
   /**
    * 名单固定按「待孕 → 已孕 → 休养」分组，组内再按位阶、好感降序。
@@ -1114,6 +1097,8 @@
         const window = wifeFertilityWindowOf(w)
         const idle = w.status === 'idle'
         const pastFertility = !wifeHasRoomOf(w, now)
+        // 2026-12-02 颐养：过育龄且空闲的侍妾不再接客、不占内宅名额，但月饷照发到寿终
+        const retired = idle && pastFertility
         const stage = age == null ? null : wifeLifeStageOf(age, life)
         // 受孕概率由公式算出（2026-11-12 起只看位阶 + 育龄系数）
         const chance =
@@ -1130,11 +1115,10 @@
           id: w.id,
           name: w.name,
           rankName: rankName(w.rank),
-          statusLabel: (STATUS[w.status] || STATUS.idle).label,
-          statusType: (STATUS[w.status] || STATUS.idle).type,
+          statusLabel: retired ? '颐养' : (STATUS[w.status] || STATUS.idle).label,
+          statusType: retired ? 'default' : (STATUS[w.status] || STATUS.idle).type,
           affinity: w.affinity,
           busy: !idle,
-          selectable: idle && !pastFertility,
           // B1 寿元预告（90%，第 1 档红点）—— 与 `settleOffspringLifespan` 同一比例
           lifespanWarn: age != null && age >= life * (TUNING.lifecycle.lifespanWarnRatio || 0.9),
           // B6 欠俸（第 1 档红点）：补钱后下月月结自动恢复
@@ -1149,7 +1133,7 @@
   })
 
   /** 「今晚会轮到谁」——只做 v-memo 依赖，别塞进 wifeRows（它每 tick 都会变） */
-  const autoPlanSet = computed(() => new Set(isAuto.value ? autoPlan.value : []))
+  const autoPlanSet = computed(() => new Set(autoPlan.value))
 
   // ---------- 家族树（v2：纵向缩进树，2026-10-23） ----------
   /**
@@ -1181,7 +1165,7 @@
   const bonusCapPct = computed(() => (summary.value.bonusCap * 100).toFixed(0))
   // 存储按时间正序追加；展示时倒过来，**最新的在最上面**（用户要求）
   const log = computed(() => [...(playerStore.innerCourt.interactionLog || [])].reverse())
-  const autoPlan = computed(() => (isAuto.value ? playerStore.autoNightPlan : []))
+  const autoPlan = computed(() => playerStore.autoNightPlan)
 
   // ---------- 内宅周报（2026-11-08；金丹表格 2026-11-22 待办 #2）----------
   // 筑基后 24×/168× 下逐条流水读不过来，UI 改显示按游戏周汇总的周报；
@@ -1331,7 +1315,7 @@
     }
     // 自动留宿要留 30 体力预留 + 至少 15/位，所以 < 45 就是「一位都挑不出来」
     const eveningNeed = TUNING.pregnancy.fatigueThreshold + TUNING.energy.perInteraction
-    if (isAuto.value && playerStore.energy < eveningNeed) {
+    if (playerStore.energy < eveningNeed) {
       return {
         type: 'warning',
         text: `体力不足（${Math.floor(playerStore.energy)}/${eveningNeed}），今晚不互动`
@@ -1341,14 +1325,7 @@
     if (!playerStore.autoNightPlan.length) {
       return {
         type: 'warning',
-        text: `待孕的 ${s.idle} 位都已过生育年龄（50 岁），纳新妾才能继续`
-      }
-    }
-    if (!isAuto.value) {
-      // 手动模式不会自动留宿 —— 不写清楚会被读成「自动模式坏了」
-      return {
-        type: playerStore.canInteractToday ? 'default' : 'success',
-        text: playerStore.canInteractToday ? '手动模式 · 今夜未留宿' : '手动模式 · 今夜已留宿'
+        text: `待孕的 ${s.idle} 位都已过育龄（颐养中），可纳新妾继续`
       }
     }
     if (isAscended.value) {
@@ -1365,7 +1342,6 @@
 
   /** 名单右上角的一句话提示。今夜已过时不能再显示「今晚约 0 人」——那会被读成「挑不出人」 */
   const listHint = computed(() => {
-    if (!isAuto.value) return `已选 ${selected.value.length} 人`
     if (!playerStore.canInteractToday) return '今夜已留宿'
     return `今晚约 ${autoPlan.value.length} 人`
   })
@@ -1377,27 +1353,7 @@
     playerStore.energy < TUNING.pregnancy.fatigueThreshold ? '#f0a020' : '#18a058'
   )
 
-  const plannedCost = computed(() => selected.value.length * TUNING.energy.perInteraction)
-  const canStart = computed(
-    () => playerStore.canInteractToday && selected.value.length > 0 && playerStore.energy >= plannedCost.value
-  )
-
   // 受孕概率 / 育龄判定已收进 wifeRows 行模型（零散 #3），模板不再逐行调函数。
-
-  const selectAll = () => {
-    selected.value = playerStore.availableWives.map(w => w.id)
-  }
-
-  const startNight = () => {
-    const res = playerStore.interactEvening([...selected.value])
-    if (!res.success) {
-      message.warning(res.message)
-      return
-    }
-    // 内宅页面现在不弹结果窗了 —— 流水账就是结果，弹窗会挡住那片正在滚动的记录
-    message[res.results.some(r => r.pregnant) ? 'success' : 'info'](res.message)
-    selected.value = []
-  }
 
   // ---------- 流水自动滚动 ----------
   // 用原生 div 而不是 n-scrollbar：只要一行 `scrollTop = scrollHeight`，
@@ -1475,6 +1431,15 @@
   const nowGameSeconds = computed(() => playerStore.clockGameTime)
   /** P14：阶段 · 仙龄 · 进度（例：少年 · 9 岁 · 135/180 天）。仙凡双轨，别再按 365 天/年算 */
   const growthText = c => formatOffspringGrowth(c, nowGameSeconds.value)
+  /**
+   * 名册「阶段 / 仙龄」列只显示 `启蒙 · 9 岁`（2026-12-02）：
+   * 宽表里再塞 `3476/3650 天` 会把列撑到换行；2026-12-02 起宽表与窄屏卡片
+   * 都只显示阶段 + 仙龄（阶段内天数不再展示）。
+   */
+  const growthShortText = c => {
+    const g = offspringGrowthOf(c, nowGameSeconds.value)
+    return `${g.stageName} · ${g.ageYears} 岁`
+  }
   const stageOf = c => offspringGrowthOf(c, nowGameSeconds.value)
   /** 女儿到青年外嫁（设计 §7.4；第一版不建模她的配偶与子女） */
   const isMarriedOut = c =>
@@ -1552,11 +1517,12 @@
 
   /**
    * 宽屏密集表格的列定义，在 views/offspringColumns.js（2026-10-22 P28.5 抽出）。
-   * 渲染函数直接读 growthText，时钟走动时阶段/仙龄会跟着更新 —— 传的是闭包本身。
+   * 渲染函数直接读 growthShortText，时钟走动时阶段/仙龄会跟着更新 —— 传的是闭包本身。
    */
   const offspringColumns = createOffspringColumns({
     genderOf,
     growthText,
+    growthShortText,
     realmText,
     cultivationTip,
     expeditionOptions,

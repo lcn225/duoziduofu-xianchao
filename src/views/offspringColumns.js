@@ -94,6 +94,7 @@ export function createOffspringColumns(deps) {
   const {
     genderOf,
     growthText,
+    growthShortText,
     realmText,
     cultivationTip,
     expeditionOptions,
@@ -137,9 +138,10 @@ export function createOffspringColumns(deps) {
     {
       title: '阶段 / 仙龄',
       key: 'birthTime',
-      width: 170,
+      width: 150,
       sorter: (a, b) => (a.birthTime || 0) - (b.birthTime || 0),
-      render: row => growthText(row)
+      // 名册只留 `启蒙 · 9 岁`；阶段内天数在详情卡 / 窄屏卡片里看（2026-12-02）
+      render: row => (growthShortText ? growthShortText(row) : growthText(row))
     },
     {
       title: '境界',
