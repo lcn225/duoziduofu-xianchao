@@ -16,6 +16,7 @@ import {
 import { offspringLevelCostOf, TUNING as INNER_TUNING } from '../../plugins/innerCourt'
 import { QI_ART_MAP, artGradeOf } from '../../plugins/cultivationData'
 import { STARTER_RECIPE_IDS } from '../../plugins/arts'
+import { HINT_KEYS } from '../../plugins/uiHints'
 import { qiArtCumulativeHoursOf, qiArtLevelCostOf } from '../../plugins/harmony'
 /**
  * 清档标记的 localStorage 键。
@@ -94,6 +95,16 @@ export const state = () => ({
    * 给「读档前别弹新手引导」这类判断用：读档前默认 state 与老档分不清。
    */
   sessionHydrated: false,
+  /**
+   * 界面引导标记（2026-12-03 A2 阶段 4）。
+   *
+   * `hintsSeen` 的键见 `plugins/uiHints.js` 的 `HINT_KEYS`：页面首次进入的
+   * 一次性叙事描写弹过就置 true。老档读档时统一静默补 true —— **不补弹**。
+   * ⚠ 默认必须是空表：新档没有存档可合并，读到空表才会触发第一次。
+   */
+  ui: {
+    hintsSeen: {}
+  },
   // GM模式开关
   isGMMode: false,
   // 主题设置
@@ -153,6 +164,12 @@ export const actions = {
      *   ② 发开局灵宠（#5，2026-11-26）。老档一律不发，这是预期行为。
      */
     let freshStart = false
+    /**
+     * 存档里**原本就有** `ui.hintsSeen` 吗（2026-12-03 A2 阶段 4）。
+     * 老档判定用它、不用 `isNewPlayer` —— 新玩家领完开局红包后可能很久才第一次进飞鹰阁，
+     * 那时 `isNewPlayer` 已是 false，按它判会把新档误当老档、从此看不到这批描写。
+     */
+    let savedHasHints = false
     try {
       const savedData = await GameDB.getData('playerData')
       if (savedData) {
@@ -165,6 +182,7 @@ export const actions = {
           preservedLastOnlineRealMs = Number.isFinite(Number(lastOnlineRealMs))
             ? Number(lastOnlineRealMs)
             : null
+          savedHasHints = isPlainObject(playerData.ui?.hintsSeen)
           deepMerge(this.$state, playerData)
         } else {
           // 校验失败（含旧版本存档）：清掉，以新档重开，避免旧数据污染新结构。
@@ -299,6 +317,11 @@ export const actions = {
     // 刷新不在这里做 —— 交给下一次日结，避免读档与日界各刷一次。
     const factionChanged = this.normalizeFactionOnLoad()
     if (factionChanged) await this.saveData({ force: true })
+    // 2026-12-03 A2 阶段 4：老档没有 `ui.hintsSeen` ⇒ 视为全部已看过，**不补弹**。
+    // 新档（freshStart）保持空表，等玩家第一次进对应页面时弹。
+    if (!freshStart && !savedHasHints && this.markAllHintsSeen({ save: false })) {
+      await this.saveData({ force: true })
+    }
     if (this.offspring?.pendingBirthIds?.length) this.pauseClockForEvent('birth')
 
     // ---- 离线结算（模块九，2026-10-26 B2）----
@@ -358,6 +381,39 @@ export const actions = {
     // 新手引导类弹窗必须等它，否则会在默认 state 上误判成「老档没看过」。
     this.sessionHydrated = true
   },
+  /**
+   * 记下一条界面引导已看过（2026-12-03 A2 阶段 4）。
+   * 键见 `plugins/uiHints.js`。只影响下一次是否再弹，不产生任何数值。
+   * 返回是否真的写入（重复调用是 no-op）。
+   */
+  markHintSeen(key, { save = true } = {}) {
+    if (!key) return false
+    if (!isPlainObject(this.ui)) this.ui = { hintsSeen: {} }
+    if (!isPlainObject(this.ui.hintsSeen)) this.ui.hintsSeen = {}
+    if (this.ui.hintsSeen[key]) return false
+    this.ui.hintsSeen[key] = true
+    if (save) this.saveData()
+    return true
+  },
+
+  /** 该引导是否已看过（读档前恒 false —— 页面要等 `sessionHydrated`） */
+  hasSeenHint(key) {
+    return !!key && !!this.ui?.hintsSeen?.[key]
+  },
+
+  /**
+   * 把 `HINT_KEYS` 全部标记为已看 —— **只给老档读档归一化用**。
+   * 返回是否有改动（有改动才落盘）。
+   */
+  markAllHintsSeen({ save = true } = {}) {
+    let changed = false
+    for (const key of HINT_KEYS) {
+      if (this.markHintSeen(key, { save: false })) changed = true
+    }
+    if (changed && save) this.saveData()
+    return changed
+  },
+
   // 切换暗黑模式
   toggle() {
     this.isDarkMode = !this.isDarkMode

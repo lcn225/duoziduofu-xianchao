@@ -405,13 +405,21 @@
         </template>
       </div>
     </n-layout-content>
+    <!-- 飞鹰阁开张（2026-12-03 A2 阶段 4）：首次进入已解锁的飞鹰阁弹一次，不暂停时钟 -->
+    <GuideHintModal
+      v-model:show="vaultIntroOpen"
+      title="飞鹰阁 · 开张"
+      :paragraphs="vaultIntroParagraphs"
+    />
   </n-layout>
 </template>
 
 <script setup>
-  import { computed, onUnmounted, reactive, ref } from 'vue'
+  import { computed, onUnmounted, reactive, ref, watch } from 'vue'
   import { useMessage } from 'naive-ui'
   import { usePlayerStore } from '../stores/player'
+  import GuideHintModal from '../components/GuideHintModal.vue'
+  import { HINT_FACTION_VAULT } from '../plugins/uiHints'
   import { FACTION_TUNING, refreshRemainingOf, taskRemainingSecondsOf } from '../plugins/faction'
   import { ART_LABELS } from '../plugins/arts'
   import { SPIRIT_LAND_MAP } from '../plugins/cultivationData'
@@ -438,6 +446,29 @@
   const faction = computed(() => playerStore.faction)
   const unlocked = computed(() => playerStore.factionUnlocked)
   const vaultUnlocked = computed(() => playerStore.vaultUnlocked)
+  /**
+   * 飞鹰阁开张（2026-12-03 A2 阶段 4，归「说明文案 · 首次进入」）：
+   * 首次进入已解锁的飞鹰阁弹一次，**不暂停时钟**、可关。
+   * 老档已在读档归一化里静默置 true ⇒ 必须等 `sessionHydrated` 再判，
+   * 否则读档前默认的空表会让老玩家也弹一次。
+   */
+  const vaultIntroOpen = ref(false)
+  const vaultIntroParagraphs = [
+    '老九把账本往桌上一摊：「飞鹰阁开张。门中大库的旧货都在这儿，要什么，开单子，我按实惠价给你淘。',
+    '定金先付——别回头又有人说我贪了财货。」'
+  ]
+  watch(
+    () => [playerStore.sessionHydrated, unlocked.value, vaultUnlocked.value],
+    ([hydrated, factionOpen, vaultOpen]) => {
+      // 页面本身还锁着（乡侯府没建）就不算「进入飞鹰阁页内区」，
+      // 等 `factionUnlocked` 与 `vaultUnlocked` 都为真再说。
+      if (!hydrated || !factionOpen || !vaultOpen) return
+      if (playerStore.hasSeenHint(HINT_FACTION_VAULT)) return
+      playerStore.markHintSeen(HINT_FACTION_VAULT)
+      vaultIntroOpen.value = true
+    },
+    { immediate: true }
+  )
   const checklist = computed(() => playerStore.factionChecklist)
   const openTasks = computed(() => playerStore.factionOpenTasks)
   const activeTasks = computed(() => playerStore.factionActiveTasks)

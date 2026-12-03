@@ -585,15 +585,23 @@
         </section>
       </div>
     </n-layout-content>
+    <!-- 封地建设（2026-12-03 A2 阶段 4）：首次进入建设页弹一次，不暂停时钟 -->
+    <GuideHintModal
+      v-model:show="buildIntroOpen"
+      title="封地 · 建设"
+      :paragraphs="buildIntroParagraphs"
+    />
   </n-layout>
 </template>
 
 <script setup>
-  import { computed, ref, onBeforeUnmount } from 'vue'
+  import { computed, ref, onBeforeUnmount, watch } from 'vue'
   import { useMessage } from 'naive-ui'
   import { usePlayerStore } from '../stores/player'
   import { formatSpiritual, formatAmount } from '../plugins/currency.js'
   import { recommendedManorLevelOf, buildingById, productionBarOf, TUTORIAL_IDS } from '../plugins/estate.js'
+  import GuideHintModal from '../components/GuideHintModal.vue'
+  import { HINT_ESTATE_BUILD } from '../plugins/uiHints.js'
   import { emitResourceShortage } from '../plugins/notice.js'
   import { ART_LABELS } from '../plugins/arts.js'
   import { BATH_ELEMENTS, BATH_ELEMENT_LABELS } from '../plugins/bath.js'
@@ -608,6 +616,26 @@
   const TIER_LABELS = { small: '小', medium: '中', large: '大' }
 
   const view = computed(() => playerStore.estateView)
+
+  /**
+   * 封地建设（2026-12-03 A2 阶段 4，归「说明文案 · 首次进入」）：
+   * 首次进入建设页弹一次，**不暂停时钟**、可关。
+   * 老档已在读档归一化里静默置 true ⇒ 必须等 `sessionHydrated` 再判。
+   */
+  const buildIntroOpen = ref(false)
+  const buildIntroParagraphs = [
+    '洪晃在合议上定下：「山门既立，便不能只靠劫掠。灵田、坊市、各乡生息，一样样恢复起来。',
+    '日后尔等在这飞鹰门中，求大道的求大道，享荣华的享荣华，开枝散叶，告别劫修漂泊。」'
+  ]
+  watch(
+    () => [playerStore.sessionHydrated, playerStore.hasSeenHint(HINT_ESTATE_BUILD)],
+    ([hydrated, seen]) => {
+      if (!hydrated || seen) return
+      playerStore.markHintSeen(HINT_ESTATE_BUILD)
+      buildIntroOpen.value = true
+    },
+    { immediate: true }
+  )
 
   /** 封地流水默认折叠条数（2026-11-19 排版重做）：最近 5 条，其余「展开全部」 */
   const LOG_COLLAPSED = 5
