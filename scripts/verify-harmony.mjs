@@ -1442,12 +1442,12 @@ check('产后恢复 30 游戏天', COURT.pregnancy.recoveryDays, 30)
 check('★奖励期孕期 / 产后 = 90 / 10', `${COURT.pregnancy.rewardDays}/${COURT.pregnancy.rewardRecoveryDays}`, '90/10')
 // 2026-11-12：产量的闸门 = 终身胎数 B，p 只决定「第一晚怀不怀」
 check(
-  '终身胎数 B 凡人 24 / 练气 12 / 筑基 8 / 金丹 4',
+  '终身胎数 B 凡人 24 / 练气 8 / 筑基 8 / 金丹 4',
   `${COURT.breeding.lifeBirths.mortal}/${COURT.breeding.lifeBirths.qi}/${COURT.breeding.lifeBirths.foundation}/${COURT.breeding.lifeBirths.core}`,
-  '24/12/8/4'
+  '24/8/8/4'
 )
 check('休养期 凡人 = 234 天（周期 517 − 280 − 3.3）', recoveryDaysOf('mortal'), 234)
-check('休养期 练气 = 1,439 天', recoveryDaysOf('qi'), 1439)
+check('休养期 练气 = 2,306 天', recoveryDaysOf('qi'), 2306)
 check('休养期 筑基 = 4,483 天', recoveryDaysOf('foundation'), 4483)
 check('休养期 金丹 = 25,837 天', recoveryDaysOf('core'), 25837)
 check(

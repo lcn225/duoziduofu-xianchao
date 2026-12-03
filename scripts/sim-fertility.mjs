@@ -18,7 +18,7 @@ const Q = { mortal: 0.425, qi: 0.475, foundation: 0.525, core: 0.575 }
 /** 2026-11-12：受孕率直接给值（旧的 B 反推已作废） */
 const P_TABLE = { mortal: 0.3, qi: 0.069, foundation: 0.036, core: 0.0085 }
 /** 2026-11-12：每位妻妾的终身胎数 B —— 用来反推休养期（产量闸门） */
-const LIFE_BIRTHS = { mortal: 24, qi: 12, foundation: 8, core: 4 }
+const LIFE_BIRTHS = { mortal: 24, qi: 8, foundation: 8, core: 4 }
 
 const PREG = 280
 const REC = 30
