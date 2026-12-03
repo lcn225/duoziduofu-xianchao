@@ -25,8 +25,7 @@ import {
   setPatrolHours,
   setBodyEnabled,
   setArtsSelected,
-  requestInterrupt,
-  requestStopInteracting
+  requestFinishEarly
 } from '../src/plugins/dayLoop.js'
 import { qiArtLevelProgressOf } from '../src/plugins/harmony.js'
 import { spiritGainBlockedAtGateOf } from '../src/plugins/cultivationMath.js'
@@ -344,14 +343,24 @@ check('没有侍妾 → 不发 pending', simulate({ idleWifeCount: 0 }).pending.
   check('调巡视时长夹到 1~5', setPatrolHours(s0, 9).patrolHours, 5)
   check('调巡视时长夹下界', setPatrolHours(s0, 0).patrolHours, 1)
   check('勾选炼体会即时换队列', setBodyEnabled(s0, true).bodyEnabled, true)
-  const afterInterrupt = requestInterrupt(s0)
-  check('打断循环置位', afterInterrupt.endedByPlayer, true)
-  check('提前停止互动置位', requestStopInteracting(s0).stopInteracting, true)
+  const afterFinish = requestFinishEarly(s0)
+  check('提前收工置位：做完手上这轮就下班', afterFinish.endedByPlayer, true)
+  check('提前收工置位：今晚不互动', afterFinish.stopInteracting, true)
 }
 {
-  // 打断循环 → 做完手上这轮就下班
-  const interrupted = simulate({ hours: 24 })
-  check('（对照）不打断时晚间会发 pending', interrupted.pending.length, 1)
+  // 提前收工（原「打断循环」+「今晚不互动」合并）：做完手上这轮就进夜间，且当晚不互动
+  let s = createDayState({ nowSeconds: T0, patrolHours: 2, arts: ['forge'], focus: TUNING.focusMax })
+  let stamina = 145
+  const pending = []
+  for (let t = T0; t <= T0 + DAY; t += 900) {
+    if (s.phase === 'loop' && s.loopIndex >= 1) s = requestFinishEarly(s)
+    const r = stepDay(s, t, { stamina, staminaMax: 145, idleWifeCount: 3 })
+    s = r.state
+    for (const sl of r.slices) stamina = Math.min(Math.max(stamina + sl.staminaDelta, 0), 145)
+    pending.push(...r.pending)
+  }
+  check('（对照）不打断时晚间会发 pending', simulate({ hours: 24 }).pending.length, 1)
+  check('提前收工：当晚不发互动 pending', pending.length, 0)
 }
 
 // ---------- 12. 视图 ----------

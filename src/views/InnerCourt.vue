@@ -29,10 +29,9 @@
                 </div>
                 <div class="zone-body">
                   <n-alert type="info" show-icon>
-                    内宅<strong>不暂停时间</strong>，但留宿只在<strong>镇守</strong>模式下进行
-                    （三大挂机三选一）：探索 / 秘境 / 养伤期间晚间互动暂停，回镇守自动恢复。
-                    练气期看实时流水；<strong>筑基后按游戏周（7 天）汇总成周报</strong>
-                    —— 24× 以上逐条流水读不过来。
+                    惠福提醒：内宅的钟不停。您守在山门，夜里才轮到留宿；
+                    出门探索、下秘境，今晚便不算。
+                    <strong>筑基以后日子过得快，只按周记账。</strong>
                   </n-alert>
 
                   <!-- 窄屏 3 列两行（与子嗣概况同做法），宽屏 5 项一行 -->
@@ -54,21 +53,20 @@
                     depth="3"
                     style="font-size: 12px; display: block"
                   >
-                    内宅已无在世侍妾 —— 去郑家宝阁纳妾后，晚间互动会恢复。
+                    惠福叹道：「内宅里一个人也没有了。十三爷若还想添丁，得去郑家宝阁再纳一位。」
                   </n-text>
                   <n-text
                     v-else-if="summary.fullWives"
                     depth="3"
                     style="font-size: 12px; display: block"
                   >
-                    已过育龄：{{ summary.pastFertility }} 位
-                    （不可再留宿；要更多孩子请纳新妾）
+                    惠福翻着名册：「过了育龄的有 {{ summary.pastFertility }} 位，
+                    月钱照旧养着，只是不再留宿了。」
                   </n-text>
                   <!-- 体力是晚间互动的唯一节流阀：18:00 剩多少排多少，每位 20 点、最多 12 位 -->
                   <n-text depth="3" style="font-size: 12px; display: block">
-                    自动留宿在 18:00 结算，体力剩多少排多少（每位
-                    {{ TUNING.energy.perInteraction }} 点、最多 {{ TUNING.night.slots }} 位）；
-                    白天炼体 / 百艺会先吃掉体力。
+                    惠福问：「18:00 一到，我便按规矩挑人。体力剩多少，就留几位；一位
+                    {{ TUNING.energy.perInteraction }} 点，至多 {{ TUNING.night.slots }} 位。」
                   </n-text>
 
                   <n-space align="center" :wrap="false">
@@ -174,8 +172,8 @@
 
                       <template #action>
                         <n-text depth="3" style="font-size: 12px">
-                          18:00 下班后按「{{ autoRuleLabel }}」自动挑人留宿；已过育龄的转入颐养，
-                          不占内宅名额，月饷照发到寿终。
+                          惠福应道：「18:00 下班后按『{{ autoRuleLabel }}』挑人。
+                          过育龄的转入颐养，不占名额，月饷照发，直到寿终。」
                         </n-text>
                       </template>
                     </n-card>
@@ -253,7 +251,7 @@
                        有人能上工没排岗时，顺手给「一键安排」（复用既有 autoAssignFamilyJobs） -->
                   <div class="offspring-hint">
                     <n-text depth="3" style="font-size: 12px">
-                      凡人子嗣可作为家族劳力；生母位阶越高，诞下仙师概率越大。
+                      凡人子嗣能当家族劳力。生母位阶越高，越容易生下仙师。
                     </n-text>
                     <n-space v-if="pendingJobs > 0" :size="8" align="center">
                       <n-tag size="small" type="warning" :bordered="false">
@@ -322,7 +320,7 @@
                           <span>子嗣规则说明</span>
                           <!-- 2026-11-08：人口上限只拦子孙的婚配/受孕，桂冈本人照生，文案必须说清楚 -->
                           <n-tag v-if="summary.atCap" size="tiny" type="warning" :bordered="false">
-                            子孙已满，不再婚配/受孕（桂冈仍可生育）
+                            子孙到顶了 · 你自己还能生
                           </n-tag>
                         </n-space>
                       </template>
@@ -852,12 +850,15 @@
       @update:show="introOpen = $event"
     >
       <div class="intro-body">
-        <p>桂冈镇外，你带着 {{ wifeCount }} 位侍妾落脚。家族的目标是开枝散叶、绵延仙朝。</p>
         <p>
-          育龄内的侍妾可以留宿孕育；<strong>生母位阶越高，诞下仙师的机会越大</strong>。
-          有灵根的子嗣出生即启蒙、自动修炼。
+          惠福领你在内宅走了一圈：正房、厢房、后罩房，{{ wifeCount }} 位侍妾各自安顿。
+          他把钥匙串往腰上一挂，低声道：「十三爷，往后这院里生养、月钱、看病，都得您拿主意。」
         </p>
-        <p class="intro-tip">内宅不暂停时间：留在页面里它会自己跑，切走也照常推进。</p>
+        <p>
+          育龄内的侍妾，夜里能留宿。<strong>生母位阶越高，越容易生下仙师</strong>。
+          有灵根的子嗣一出生就开蒙，自己修炼。
+        </p>
+        <p class="intro-tip">内宅的时间一直在走，切到别的页面也一样。</p>
       </div>
       <template #footer>
         <n-space justify="end">
@@ -1292,24 +1293,24 @@
         text:
           playerStore.idleMode === MODES.GARRISON
             ? '养伤中，晚间互动暂停'
-            : `桂冈在外（${playerStore.idleModeLabel}），晚间互动暂停`
+            : `你在外（${playerStore.idleModeLabel}），今夜不留宿。`
       }
     }
     // 2026-11-08：先查「到底有没有人能留宿」，否则「自动留宿中 · 0 人」像坏了
     const s = summary.value
     if (!s.total) {
-      return { type: 'warning', text: '内宅已无在世侍妾（去郑家宝阁纳妾）' }
+      return { type: 'warning', text: '内宅已无侍妾。去郑家宝阁纳一位。' }
     }
     if (!s.idle) {
       if (!s.idleAll) {
         return {
           type: 'warning',
-          text: `侍妾都在孕/休养中（${s.pregnant + s.recovering} 位）`
+          text: '侍妾都在孕中或休养，今夜无人可互动。'
         }
       }
       return {
         type: 'warning',
-        text: `待孕的 ${s.idleAll} 位都已过育龄，纳新妾才能继续`
+        text: '可留宿的都过了育龄。纳新妾才能继续。'
       }
     }
     // 2026-12-02 起无保底：体力 < 20/位 就是「一位都挑不出来」
@@ -1324,7 +1325,7 @@
     if (!playerStore.autoNightPlan.length) {
       return {
         type: 'warning',
-        text: `待孕的 ${s.idle} 位都已过育龄（颐养中），可纳新妾继续`
+        text: '可留宿的都过了育龄。纳新妾才能继续。'
       }
     }
     if (isAscended.value) {

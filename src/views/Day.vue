@@ -11,7 +11,7 @@
                贡献点与可提现都要练气六层开飞鹰门才看得见，开局等于空头支票） -->
           <n-alert v-if="playerStore.isNewPlayer" type="success" title="开局红包" show-icon>
             <n-space align="center" :size="12">
-              <n-text>开局红包：{{ salaryText }}，直接入账。此后每个游戏月按月俸自动到账。</n-text>
+              <n-text>开局红包：{{ salaryText }}。点「领取」即入账；此后每个游戏月，月俸自动到账。</n-text>
               <n-button type="success" size="small" @click="receiveNewPlayerGift">领取</n-button>
             </n-space>
           </n-alert>
@@ -46,7 +46,9 @@
                 精力
                 <n-tooltip trigger="hover">
                   <template #trigger><n-text depth="3" style="cursor: help">ⓘ</n-text></template>
-                  百艺的脑力。练功打坐 +10/时、睡觉 +5/时；炼器每天消耗 35，耗尽会自动打坐一轮后提前下班。
+                  用途：做百艺用的。<br />
+                  消耗：每种百艺每天扣一次——炼丹 30、制符 30、炼阵 35、炼器 35。<br />
+                  补充：打坐每小时 +10，睡觉每小时 +5，上限 100。
                 </n-tooltip>
               </n-text>
               <n-progress
@@ -129,29 +131,29 @@
             </div>
 
             <n-text depth="3" style="font-size: 13px">
-              「练功」就是打坐：灵力当场换成修为，两者在同一小时里完成。
-              炼体走药浴：吞灵材攒五系药力，五系都够了下限才吸一次，不再烧灵力。
-              白天拿去做巡视、炼体、炼器，练功的时段就少，修为涨得慢。
+              「练功」：一小时的灵力，当场换成修为。
+              炼体走药浴：吃灵材攒五系药力，五系都过线才吸一次，不耗灵力。
+              巡视、炼体、炼器占去白天，练功就少，修为也慢。
             </n-text>
 
             <!-- 2026-10-20 引导：修为顶到上限、但被契合度/灵地门槛拦住时，
                  玩家在镇守页只会看到进度条停住，不知道要去哪处理。 -->
             <n-alert v-if="breakthroughBlocked" type="warning" show-icon>
-              修为已到门槛，但突破条件还没满足。
+              修为已到门槛，突破还差一步。
               <n-button text type="warning" style="font-weight: 600" @click="goCultivation">
-                前往【修炼】页面确认 →
+                去修炼 →
               </n-button>
               <br />
               <n-text depth="3" style="font-size: 12px">
                 {{
                   !playerStore.isLandTierSufficient
-                    ? `需要更高品阶的灵地，当前在「${playerStore.currentSpiritLand?.name}」。`
-                    : `契合度还差 ${(playerStore.nextGateGap * 100).toFixed(1)}%。`
+                    ? `要更高品阶的灵地，眼下在「${playerStore.currentSpiritLand?.name}」。`
+                    : `契合还差 ${(playerStore.nextGateGap * 100).toFixed(1)}%。`
                 }}
               </n-text>
               <br />
               <n-text depth="3" style="font-size: 12px">
-                修为已满，此时练功只涨功法熟练度、不再产灵力。
+                修为已满，再练只涨功法熟练度，不出灵力。
               </n-text>
             </n-alert>
             </div>
@@ -204,7 +206,7 @@
                   :show-indicator="false"
                 />
                 <n-text depth="3" style="font-size: 13px">
-                  {{ fastClockNote }}。日程照常跑，看不完的过程都记在「昨日战报」里。
+                  {{ fastClockNote }}。日程照常推进；来不及查看的进度，会记入「昨日战报」。
                 </n-text>
               </div>
             </section>
@@ -247,7 +249,7 @@
                   </n-descriptions-item>
                 </n-descriptions>
                 <n-text v-else depth="3" style="font-size: 13px">
-                  还没有跑完一整天的记录 —— 下一个 06:00 起会在这里出报。
+                  要跑完一整天，这里才有战报。明天 06:00 见。
                 </n-text>
               </div>
             </section>
@@ -293,7 +295,7 @@
                 >
                   <span class="mark">{{ MARK[row.status] }}</span>
                   <n-text :depth="row.status === 'todo' ? 3 : 1">{{ row.label }}</n-text>
-                  <n-tag v-if="row.deferred" size="tiny" :bordered="false">待模块七</n-tag>
+                  <n-tag v-if="row.deferred" size="tiny" :bordered="false">后续开放</n-tag>
                   <n-text v-else-if="row.note" depth="3" style="font-size: 12px">{{ row.note }}</n-text>
                 </div>
               </div>
@@ -372,7 +374,7 @@
                 <!-- B3：巡视不再是「无产出」—— 它给封地三条进度条加速；P53 #2 起只有巡视那几小时 ×2 -->
                 <div class="patrol-hint">
                   <n-text depth="3" style="font-size: 12px">
-                    巡视期间：封地建设 / 征收 / 产出按 2 倍推进（其余时段 1 倍）
+                    巡视期间，封地建设、征收、产出的进度按 2 倍计算；其余时段按 1 倍。
                   </n-text>
                   <n-button text size="tiny" type="primary" @click="router.push('/estate')">
                     去封地 →
@@ -385,7 +387,7 @@
                   :checked="bodyEnabled"
                   @update:checked="playerStore.setDayBodyEnabled"
                 >
-                  小循环里加入炼体（1 小时/轮，体力 −15，练功轮次 −1，不烧灵力）
+                  炼体排进小循环（1 小时一轮，体力 −15）
                 </n-checkbox>
               </n-space>
 
@@ -398,11 +400,11 @@
                     @update:checked="playerStore.setArtEnabled(row.art, $event)"
                   >
                     <template v-if="row.unlocked">
-                      小循环里加入{{ row.label }}（45 分钟/轮，体力 −{{ row.stamina }}/h，精力 −{{
+                      {{ row.label }}排进小循环（45 分钟一轮，体力 −{{ row.stamina }}/时，精力 −{{
                         row.focus
                       }}/天）
                     </template>
-                    <template v-else>🔒{{ row.label }}（去百艺页看残页进度）</template>
+                    <template v-else>🔒{{ row.label }}（去<strong>百艺</strong>看残页进度）</template>
                   </n-checkbox>
                   <n-tag v-if="row.unlocked" size="small" :bordered="false">
                     熟练度 {{ row.skill.rank.name }} · 经验 {{ row.skill.exp }} /
@@ -452,15 +454,16 @@
                 </n-space>
               </div>
 
+              <n-text depth="3" style="font-size: 12px">
+                小循环＝巡视回来后到 18:00，按队列轮着做：练功一小时，再做一轮炼体或百艺，再回来练功。勾得越多，练功越少。
+              </n-text>
+
               <n-space align="center">
-                <n-button size="small" :disabled="dayPhase === 'sleep'" @click="playerStore.interruptDayLoop">
-                  打断循环
-                </n-button>
-                <n-button size="small" :disabled="dayPhase !== 'evening'" @click="playerStore.stopDayInteracting">
-                  今晚不互动
+                <n-button size="small" :disabled="dayPhase === 'sleep'" @click="playerStore.finishDayEarly">
+                  提前收工
                 </n-button>
                 <n-text depth="3" style="font-size: 12px">
-                  「打断循环」做完手上这轮就下班；「今晚不互动」直接去睡，换更多睡眠。
+                  「提前收工」：做完手上这轮就收工，今晚也不互动，直接睡。明天体力更足，代价是今夜不生。
                 </n-text>
               </n-space>
             </n-space>

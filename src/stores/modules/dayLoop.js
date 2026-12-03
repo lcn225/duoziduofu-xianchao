@@ -21,8 +21,7 @@ import {
   setPatrolHours as setPatrolHoursPure,
   setBodyEnabled as setBodyEnabledPure,
   setArtsSelected as setArtsSelectedPure,
-  requestInterrupt as requestInterruptPure,
-  requestStopInteracting as requestStopInteractingPure,
+  requestFinishEarly as requestFinishEarlyPure,
   GAME_SECONDS_PER_HOUR,
   // 离线块化补发要用：每天推进一整天、落在当天 18:00（R34，2026-11-11）
   GAME_SECONDS_PER_DAY,
@@ -871,19 +870,11 @@ export const actions = {
     this.saveData()
   },
 
-  /** 打断循环 —— 做完当前任务就下班 */
-  interruptDayLoop() {
+  /** 提前收工 —— 做完当前任务就下班，今晚也不互动（原两个按钮合并） */
+  finishDayEarly() {
     if (!this.dayLoop) return
-    this.dayLoop = requestInterruptPure(this.dayLoop)
-    this.pushDayLog('打断循环：做完手上这轮就下班')
-    this.saveData()
-  },
-
-  /** 提前停止互动 —— 今晚不互动，直接睡（换更多睡眠） */
-  stopDayInteracting() {
-    if (!this.dayLoop) return
-    this.dayLoop = requestStopInteractingPure(this.dayLoop)
-    this.pushDayLog('今晚不互动了')
+    this.dayLoop = requestFinishEarlyPure(this.dayLoop)
+    this.pushDayLog('提前收工：做完手上这轮就收工，今晚不互动')
     this.saveData()
   },
 

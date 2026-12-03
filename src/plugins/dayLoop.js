@@ -927,8 +927,16 @@ export const setArtsSelected = (state, arts = []) => {
   return s
 }
 
-/** 打断循环 —— 做完当前任务就下班（设计 §八「正在执行的任务必须完成才下班」） */
-export const requestInterrupt = state => ({ ...cloneState(state), endedByPlayer: true })
-
-/** 提前停止互动 —— 今晚不互动，直接睡（换更多睡眠） */
-export const requestStopInteracting = state => ({ ...cloneState(state), stopInteracting: true })
+/**
+ * 提前收工 —— 做完当前任务就下班，今晚也不互动，直接睡（换更多睡眠）。
+ * 2026-12-03 起的唯一入口：原「打断循环」+「今晚不互动」两个按钮合并成一个。
+ * 两个标记各自的下游不变：`endedByPlayer` 让本轮做完就进夜间
+ * （设计 §八「正在执行的任务必须完成才下班」）；`stopInteracting` 让
+ * `enterEvening` 把互动次数算成 0。**只有在本轮收工之前点才生效** ——
+ * 晚间互动在进 `evening` 那一刻就结算了，之后再点只影响不了今夜。
+ */
+export const requestFinishEarly = state => ({
+  ...cloneState(state),
+  endedByPlayer: true,
+  stopInteracting: true
+})
