@@ -1434,7 +1434,7 @@ check(
   [0, 1, 5, 10, 11, 14, 15, 18, 22].every((lv, i, arr) => i === 0 || energyMaxOf(lv) >= energyMaxOf(arr[i - 1])),
   true
 )
-check('互动消耗 15/人', COURT.energy.perInteraction, 15)
+check('互动消耗 20/人（2026-12-02 定稿）', COURT.energy.perInteraction, 20)
 // 2026-11-09 B17-a：回到自然模型 —— 孕期 280（250~310 随机）/ 产后 30；
 // 前 5 个灵根子嗣走奖励期 90 / 10（2026-10-16 那套 90/10 现在只属于奖励期）。
 check('孕育 280 游戏天（自然模型）', COURT.pregnancy.days, 280)
@@ -1787,18 +1787,25 @@ check('规则·优先高好感', idsOf(sortWivesByRule(POOL, 'relation')).slice(
 check('规则·优先高位阶（同位阶比好感）', idsOf(sortWivesByRule(POOL, 'rank')).slice(0, 5).join(''), 'bcead')
 check('规则·平均分配（最久没轮到的优先，没互动过的最先）', idsOf(sortWivesByRule(POOL, 'robin')).slice(0, 4).join(''), 'cebd')
 
-// ⚠ 关键约定：自动模式留 30 点体力作**节奏预留**（145 体力 → 预算 115 → 7 人）。
-// 2026-10-18 起受孕率的疲劳惩罚已废除，这 30 点不再有「避免掉率」的含义。
-check('★自动挑人留 30 点体力预留：145 体力只挑 7 人', pickAutoWives({ wives: POOL, rule: 'relation', energy: 145 }).length, 7)
+// ⚠ 2026-12-02 定稿：**无保底**（fatigueThreshold = 0）—— 145 体力 → 7 人，
+// 剩的 5 点不够再排一位；晚间槽位上限 12（18:00 → 06:00，1h/次）。
+check('★无保底：145 体力挑 7 人（floor(145/20)）', pickAutoWives({ wives: POOL, rule: 'relation', energy: 145 }).length, 7)
 check(
-  '★预留真的留住了（结束时体力 ≥ 30）',
-  145 - pickAutoWives({ wives: POOL, rule: 'relation', energy: 145 }).length * COURT.energy.perInteraction >=
-    COURT.pregnancy.fatigueThreshold,
+  '★无保底：剩余体力 < 一次互动成本（5 < 20）',
+  145 - pickAutoWives({ wives: POOL, rule: 'relation', energy: 145 }).length * COURT.energy.perInteraction <
+    COURT.energy.perInteraction,
   true
 )
-check('体力 45 → 只够 1 人', pickAutoWives({ wives: POOL, rule: 'relation', energy: 45 }).length, 1)
-check('★体力只剩 30（正好等于保底线）→ 一个都不挑', pickAutoWives({ wives: POOL, rule: 'relation', energy: 30 }).length, 0)
+check('体力 45 → 2 人（floor(45/20)）', pickAutoWives({ wives: POOL, rule: 'relation', energy: 45 }).length, 2)
+check('体力 30 → 1 人', pickAutoWives({ wives: POOL, rule: 'relation', energy: 30 }).length, 1)
+check('★体力不够一位（19）→ 不挑', pickAutoWives({ wives: POOL, rule: 'relation', energy: 19 }).length, 0)
 check('体力 0 → 不挑', pickAutoWives({ wives: POOL, rule: 'relation', energy: 0 }).length, 0)
+{
+  // 晚间槽位上限：18:00 → 06:00 共 12h，1h/次 ⇒ 体力再多也只排 12 位
+  const MANY = Array.from({ length: 30 }, (_, i) => mkWife('z' + i, 50, 3, null))
+  check('★晚间 12 槽封顶：382 体力 + 30 位待孕 → 12 人', pickAutoWives({ wives: MANY, rule: 'relation', energy: 382 }).length, 12)
+  check('★上限不是体力：382 体力若按 20/位本可排 19 人', Math.floor(382 / COURT.energy.perInteraction), 19)
+}
 check(
   '★候选人不够时按实际人数封顶',
   pickAutoWives({ wives: POOL.slice(0, 3), rule: 'relation', energy: 145 }).length,

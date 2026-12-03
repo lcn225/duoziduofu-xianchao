@@ -4,7 +4,8 @@
 //   p = 30%（凡女，未乘育龄系数）—— 好感 / 手动自动 / 奖励期都不参与
 //   孕期 280 + 休养 234（由终身胎数 B=24 反推，见 `recoveryDaysOf`）；
 //   奖励期只压孕期（前 5 个灵根子嗣 90/10，本脚本不计，误差集中在最早 5 胎）
-//   每晚从 idle 里取 min(floor(体力/15), idle) 人；体力上限 145（`energyMaxOf` 白板值）
+//   每晚从 idle 里取 min(floor(体力/20), idle, 12) 人；体力上限 145（`energyMaxOf` 白板值）
+//   2026-12-02 定稿：互动 20/人、1h/次、无保底、晚间 12 槽
 //
 // 目的：回答「一个游戏月填满 36 人」「一波之后静默多久」「稳态一年几胎」。
 // 用法：node scripts/sim-wives.mjs
@@ -13,7 +14,8 @@ const P = 0.3
 const PREG = 280
 // 休养期 = 育龄窗口(34 年) ÷ B(24) − 280 − 1/0.3 ≈ 234 天
 const REC = 234
-const PER = 15
+const PER = 20
+const NIGHT_SLOTS = 12
 const STAMINA = 145
 const DAYS = 730
 
@@ -25,7 +27,7 @@ const makeRng = seed => () => {
 const simulate = ({ count, seed = 1 }) => {
   const rng = makeRng(seed)
   const wives = Array.from({ length: count }, () => ({ status: 'idle', end: 0, births: 0 }))
-  const perNight = Math.min(Math.floor(STAMINA / PER), count)
+  const perNight = Math.min(Math.floor(STAMINA / PER), count, NIGHT_SLOTS)
 
   let firstWaveDay = null
   let conceptions = 0

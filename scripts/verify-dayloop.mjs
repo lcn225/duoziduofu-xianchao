@@ -236,14 +236,13 @@ check('睡觉 体力 +上限/4 每小时', base.byKind.sleep.stamina, (base.byKi
 check('一整天后体力回满', base.stamina, 145)
 
 // ---------- 5. 晚间与睡觉 ----------
-// 一次互动 = 30 分钟；晚间 n 次 → 睡觉 = 至次日 06:00 的剩余
+// 一次互动 = 1 小时；晚间 n 次 → 睡觉 = 至次日 06:00 的剩余
 check('晚间发了 pending', base.pending.length, 1)
-check('互动人数 = min(floor((80−30)/15), 侍妾数 3) = 3', base.pending[0].count, 3)
+check('互动人数 = min(floor(80/20), 侍妾数 3) = 3', base.pending[0].count, 3)
 
-// 8 位待孕时仍只排 3 人 —— 这条钉住「自动模式留 30 体力」的预留；
-// 如果以后删掉 reserve，会变成 min(floor(80/15), 8) = 5，这条会红。
+// 2026-12-02 起无保底：8 位待孕 → min(floor(80/20), 8) = 4 人（不再留 30 点）
 const manyWives = simulate({ idleWifeCount: 8 })
-check('★8 位待孕仍只排 3 人（30 点自动预留生效）', manyWives.pending[0].count, 3)
+check('★8 位待孕排 4 人（无保底，floor(80/20)）', manyWives.pending[0].count, 4)
 
 // ---------- 5b. 灵力只在练功段产出（门控），打坐次数受限速 ----------
 {

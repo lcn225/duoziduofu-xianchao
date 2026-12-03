@@ -64,12 +64,11 @@
                     已过育龄：{{ summary.pastFertility }} 位
                     （不可再留宿；要更多孩子请纳新妾）
                   </n-text>
-                  <!-- 体力是晚间互动的真正节流阀：18:00 时体力 < 45 就一位都挑不出来 -->
+                  <!-- 体力是晚间互动的唯一节流阀：18:00 剩多少排多少，每位 20 点、最多 12 位 -->
                   <n-text depth="3" style="font-size: 12px; display: block">
-                    自动留宿在 18:00 结算，需要至少
-                    {{ TUNING.pregnancy.fatigueThreshold + TUNING.energy.perInteraction }} 点体力
-                    （预留 {{ TUNING.pregnancy.fatigueThreshold }} + 每位
-                    {{ TUNING.energy.perInteraction }}）；白天炼体 / 百艺会先吃掉体力。
+                    自动留宿在 18:00 结算，体力剩多少排多少（每位
+                    {{ TUNING.energy.perInteraction }} 点、最多 {{ TUNING.night.slots }} 位）；
+                    白天炼体 / 百艺会先吃掉体力。
                   </n-text>
 
                   <n-space align="center" :wrap="false">
@@ -98,7 +97,7 @@
                     />
                     <!-- 2026-12-02：手动留宿已删除，晚间一律按规则自动挑人 -->
                     <n-text depth="3" style="font-size: 12px">
-                      每日第 {{ eveningHour }} 时自动留宿
+                      18:00 下班后自动留宿
                     </n-text>
                   </n-space>
                 </div>
@@ -175,7 +174,7 @@
 
                       <template #action>
                         <n-text depth="3" style="font-size: 12px">
-                          第 {{ eveningHour }} 时按「{{ autoRuleLabel }}」自动挑人留宿；已过育龄的转入颐养，
+                          18:00 下班后按「{{ autoRuleLabel }}」自动挑人留宿；已过育龄的转入颐养，
                           不占内宅名额，月饷照发到寿终。
                         </n-text>
                       </template>
@@ -1045,7 +1044,7 @@
   const STATUS = STATUS_META
   const genderOf = c => OFFSPRING_GENDER_META[c.gender] || OFFSPRING_GENDER_META.male
 
-  const eveningHour = TUNING.night.eveningHour
+  // 晚间由 dayLoop 在 18:00 下班后接管；`TUNING.night.eveningHour` 只给旧自动模式的守卫用
   // 2026-12-02：手动留宿已删除，晚间只按自动规则挑人（老档 nightMode 不再参与判定）
   const autoRule = computed(() => playerStore.innerCourt.autoRule || 'relation')
   const ruleOptions = [
@@ -1313,8 +1312,8 @@
         text: `待孕的 ${s.idleAll} 位都已过育龄，纳新妾才能继续`
       }
     }
-    // 自动留宿要留 30 体力预留 + 至少 15/位，所以 < 45 就是「一位都挑不出来」
-    const eveningNeed = TUNING.pregnancy.fatigueThreshold + TUNING.energy.perInteraction
+    // 2026-12-02 起无保底：体力 < 20/位 就是「一位都挑不出来」
+    const eveningNeed = TUNING.energy.perInteraction
     if (playerStore.energy < eveningNeed) {
       return {
         type: 'warning',
@@ -1349,8 +1348,9 @@
   const energyPct = computed(() =>
     playerStore.energyMax ? Math.round((playerStore.energy / playerStore.energyMax) * 100) : 0
   )
+  // 低于「一位互动」的体力才提示（无保底后没有 30 点预留线）
   const energyColor = computed(() =>
-    playerStore.energy < TUNING.pregnancy.fatigueThreshold ? '#f0a020' : '#18a058'
+    playerStore.energy < TUNING.energy.perInteraction ? '#f0a020' : '#18a058'
   )
 
   // 受孕概率 / 育龄判定已收进 wifeRows 行模型（零散 #3），模板不再逐行调函数。

@@ -134,11 +134,12 @@ export const TUNING = {
     /**
      * 自动模式的体力预留 / UI 低体力提示线。
      *
-     * ⚠ 2026-10-18 起**不再影响受孕率**（疲劳 −10% 已废除）。
-     *   保留 30 是为了不顺手改掉 `pickAutoWives` / `enterEvening` 的互动次数 ——
-     *   互动成本 15→20、0.5h→1h 那批一起返工时再决定是否删。
+     * ⚠ 2026-12-02 定稿为 **0（无保底）**：《数值约束总表 v0.2》§1.6 的
+     *   20 体力 / 1 小时 / 无保底。互动成本 15→20、0.5h→1h 那批已返工，
+     *   这里不再是「留 30 不用」的节奏阀；体力剩多少就排多少（上限 12 槽）。
+     *   **别再改回 30** —— 那会让「共享体力池」名不副实。
      */
-    fatigueThreshold: 30,
+    fatigueThreshold: 0,
     // 怀孕保底（pityLimit）已于 2026-10-17 拍板废除，2026-10-18 落地删除。
     // 自动模式 −5%（autoPenalty）已于 2026-11-12 随「受孕率脱钩」一起删除。
     /**
@@ -257,8 +258,10 @@ export const TUNING = {
 
   /** 晚间互动（设计 §5.1「进入晚间（游戏时间 20:00）」） */
   night: {
-    /** 一天里的第几小时算「晚间」。自动模式在这个点发起互动 */
+    /** 一天里的第几小时算「晚间」。**只给旧自动模式用**（dayLoop 接管后是空操作） */
     eveningHour: 20,
+    /** 晚间槽位上限：18:00 → 06:00 共 12 小时，互动 1h/次 ⇒ 最多 12 位 */
+    slots: 12,
     /** 流水账保留条数。1 游戏天 = 24 现实秒，50 条约等于 20 分钟历史 */
     logLimit: 50
   },
@@ -277,7 +280,8 @@ export const TUNING = {
    */
   energy: {
     base: 145,
-    perInteraction: 15,
+    /** 2026-12-02 定稿：15 → 20（1h/次、无保底，见《数值约束总表 v0.2》§1.6） */
+    perInteraction: 20,
     /** 睡觉每小时恢复 上限/4 —— 4 小时回满（《睡觉恢复》§一） */
     sleepRestoreDivisor: 4,
     /** 设计 §4.1 的「每 5 名子嗣 +1」「P4+ 每位 +1」本批不做（没有消费口） */
@@ -1356,15 +1360,16 @@ export const sortWivesByRule = (wives = [], rule = 'relation') => {
 /**
  * 自动模式挑人 —— 返回可以留宿的侍妾 id 数组。
  *
- * ⚠ **会留出 `fatigueThreshold` 点体力不用**。2026-10-18 起它只是节奏阀
- *   （受孕率的疲劳 −10% 已废除，不再有「留 30 避免掉率」的含义）。
- *   保留它是因为互动成本 15→20、0.5h→1h 那批还没返工 ——
- *   现在删掉会让每晚互动从 4 涨到 6，和设计的中期状态不一致。
- *   145 体力的开局 → 挑 7 人（花 105，正好留 40）。
+ * ⚠ 2026-12-02 定稿：**无保底**（`fatigueThreshold = 0`）—— 体力剩多少排多少，
+ *   只受晚间 12 槽（18:00 → 06:00，1h/次）封顶。
+ *   145 体力 → 7 人；洗髓满 232 → 11 人；382（超级炼体）→ 12 人封顶。
  */
 export const pickAutoWives = ({ wives = [], rule = 'relation', energy = 0, now = null } = {}) => {
-  const budget = Math.max((Number(energy) || 0) - TUNING.pregnancy.fatigueThreshold, 0)
-  const max = Math.floor(budget / TUNING.energy.perInteraction)
+  const budget = Math.max(Number(energy) || 0, 0)
+  const max = Math.min(
+    Math.floor(budget / TUNING.energy.perInteraction),
+    Number(TUNING.night?.slots) || 12
+  )
   if (max <= 0) return []
   // ⚠ 2026-10-29 P55-a：经期取消，不再按 `isWifeInPeriod` 过滤。
   //   2026-11-10 B17-a：6 胎上限删除，唯一闸门是**育龄窗口**（`wifeHasRoomOf`）。

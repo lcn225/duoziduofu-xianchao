@@ -84,8 +84,8 @@ export const TUNING = {
   },
   /** 炼体：独立勾选项，1h/轮，体力消耗高 */
   body: { durationSeconds: HOUR, staminaPerHour: 15 },
-  /** 妻妾互动：30m/次（**离散**，不按小时折算）。每次的体力消耗读 innerCourt 的 TUNING，别抄第二份 */
-  evening: { perInteractSeconds: HOUR / 2 },
+  /** 妻妾互动：1h/次（**离散**，不按小时折算）。每次的体力消耗读 innerCourt 的 TUNING，别抄第二份 */
+  evening: { perInteractSeconds: HOUR },
   /**
    * 睡觉：精力 +5/h；体力恢复率用 innerCourt 的「上限/4 每小时」。
    * `fastForwardSeconds` = 整段睡眠压缩成多少**现实秒**。默认 3 秒 ≈ 一轮炼器
@@ -574,20 +574,20 @@ const advancePhase = (s, t, stam, ctx, pending) => {
 }
 
 /**
- * 进入晚间互动：**一次算清今晚互动几位**，然后整段占掉 n × 30 分钟。
+ * 进入晚间互动：**一次算清今晚互动几位**，然后整段占掉 n × 1 小时。
  *
- * 为什么不是「每 30 分钟调一次内宅」：内宅的 `interactEvening(wifeIds)` 收的是
+ * 为什么不是「每小时调一次内宅」：内宅的 `interactEvening(wifeIds)` 收的是
  * **一组**侍妾、一次扣完，且被 `canInteractToday` 限成每游戏天一次。
- * 「30m/次」在那边本来就是「一位 30 分钟」的意思 —— 所以一次调用 + n 位，
+ * 「1h/次」在那边本来就是「一位 1 小时」的意思 —— 所以一次调用 + n 位，
  * 与设计 §2.2 完全一致，也复用了已经测过的判定逻辑。
  *
  * 具体挑哪几位由 store 做（它才有规则与好感），纯函数只算 n 与时长。
  */
 const enterEvening = (s, t, stam, ctx, pending) => {
   s.phase = 'evening'
-  const reserve = num(COURT.pregnancy.fatigueThreshold, 30)
-  const per = num(COURT.energy.perInteraction, 15)
-  const room = Math.max(Math.floor((stam - reserve) / per), 0)
+  const per = num(COURT.energy.perInteraction, 20)
+  const slots = num(COURT.night?.slots, 12)
+  const room = Math.max(Math.min(Math.floor(stam / per), slots), 0)
   const n = s.stopInteracting ? 0 : Math.min(room, Math.max(Math.floor(num(ctx.idleWifeCount)), 0))
   setTask(s, 'evening', t, n > 0 ? n * TUNING.evening.perInteractSeconds : 1)
   if (n > 0) pending.push({ kind: 'evening', count: n, atSeconds: t })
