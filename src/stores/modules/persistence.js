@@ -56,7 +56,7 @@ export const isSaveBatching = () => saveBatchDepth > 0
  *
  * 为什么需要它：tick 里每秒至少一次 `saveData`（练功切片 `gainSpirit` + `cultivate` 各一次），
  * 每次整档加密写库 ⇒ 主线程 100%（P58 实测主界面 1.7 帧）。
- * 现在最多 5 秒一次，关键点用 `saveData({ force: true })` / `flushSave()` 顶穿。
+ * 现在最多 15 秒一次，关键点用 `saveData({ force: true })` / `flushSave()` 顶穿。
  */
 let saveScheduler = null
 const schedulerOf = store => {
@@ -673,7 +673,7 @@ export const actions = {
   /**
    * 标脏 + 按节流窗口决定要不要现在写（2026-10-29 P58）。
    *
-   * ⚠ **已经不是「调了就写」了**：默认最多 5 秒才真落一次盘（见 `plugins/saveThrottle.js`）。
+   * ⚠ **已经不是「调了就写」了**：默认最多 15 秒才真落一次盘（见 `plugins/saveThrottle.js`）。
    *   需要「立刻进库」的地方传 `{ force: true }`，或者直接 `await flushSave()` ——
    *   哪些地方需要，见 App.vue 的 pagehide / 读档收尾 / 导出。
    */

@@ -7,7 +7,7 @@
 // 两件事，都是「坏了玩家直接丢档」的那种：
 //   1. `src/plugins/crypto.js` —— 新格式（`vux2:` AES-GCM）**与老档（CryptoJS）都要解得开**。
 //      换加密是 P58 唯一的**不可逆**改动：解错了不是卡顿，是整档消失。
-//   2. `src/plugins/saveThrottle.js` —— 节流策略：5 秒窗口、force 顶穿、并发合并、写失败重试。
+//   2. `src/plugins/saveThrottle.js` —— 节流策略：15 秒窗口、force 顶穿、并发合并、写失败重试。
 //
 // ⚠ 这里**不测** persistence.js 的 store 编排（它 import 了 IndexedDB / gameClock，
 //   Node 里起不来）；节流器的时序全在纯函数层，够用了。
@@ -144,7 +144,7 @@ check(
 )
 
 // ================= 三、落盘节流 =================
-check('节流窗口 = 5 秒', SAVE_INTERVAL_MS, 5000)
+check('节流窗口 = 15 秒', SAVE_INTERVAL_MS, 15000)
 
 {
   // 首次调用：立刻写（lastWriteAt = -Infinity）
@@ -175,11 +175,11 @@ check('节流窗口 = 5 秒', SAVE_INTERVAL_MS, 5000)
   check('1 秒内连调 3 次：一次都没写', writes, 1)
   check('窗口内被标脏', s.isDirty(), true)
   check('排了且只排了一个定时器', clock.pending(), 1)
-  // 定时器锚在「上一次写盘 + 5 秒」= t=6000，现在是 t=2000
-  await clock.advance(3999)
+  // 定时器锚在「上一次写盘 + SAVE_INTERVAL_MS」= t=15000，现在是 t=1000
+  await clock.advance(SAVE_INTERVAL_MS - 1001)
   check('还差 1ms 到窗口：仍未写', writes, 1)
   await clock.advance(1)
-  check('满 5 秒：自动写一次', writes, 2)
+  check('满窗口：自动写一次', writes, 2)
   check('自动写完之后不脏', s.isDirty(), false)
   check('定时器已消费', clock.pending(), 0)
 }
@@ -262,7 +262,7 @@ if (LIST) {
 const pad = (s, n) => String(s).padEnd(n)
 const width = Math.max(...results.map(r => [...r.label].length)) + 2
 
-console.log('\n存档加密 / 落盘节流断言（P58：AES-GCM 换格式 + 5 秒节流）\n')
+console.log('\n存档加密 / 落盘节流断言（P58：AES-GCM 换格式 + 15 秒节流）\n')
 for (const r of results) {
   const mark = r.ok ? '  ok  ' : ' FAIL '
   console.log(`[${mark}] ${pad(r.label, width)} ${r.actual}`)

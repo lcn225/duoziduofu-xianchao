@@ -80,7 +80,7 @@ export const actions = {
    *
    * ⚠ 必须暂停：金丹 168×，不暂停读 30 秒 = 走过 52 游戏天。
    * ⚠ 离线报告优先：两个居中弹窗会叠（同仙凡永别的排队方式）。
-   * ⚠ `force` 落盘：「已弹过」与候选快照不能等 5 秒节流。
+   * ⚠ `force` 落盘：「已弹过」与候选快照不能等 15 秒节流。
    */
   syncDanLunNotice() {
     if ((Number(this.level) || 1) < DAN_LUN_LEVEL) return

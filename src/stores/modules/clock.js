@@ -255,7 +255,7 @@ export const actions = {
      * ⚠ 离线报告没确认之前**不弹**：两个居中弹窗会叠在一起（App.vue 里离线报告优先）。
      *   报告一确认，下一 tick 自然补弹。
      * ⚠ 弹窗**不暂停时钟**（《时间刻度修订方案》§6.3），所以这里不碰 pauseForEvent。
-     * ⚠ `saveData({ force: true })`：「已弹过」这一位不能等 5 秒节流 ——
+     * ⚠ `saveData({ force: true })`：「已弹过」这一位不能等 15 秒节流 ——
      *   中途刷新会让玩家再被弹一次。
      */
     if (ascended && !this.ascendedNoticeShown && !this.offlineReport) {
@@ -274,7 +274,7 @@ export const actions = {
 
   /**
    * 关掉「仙凡永别」弹窗（唯一出口；不恢复任何暂停 —— 它从来没暂停过）。
-   * ⚠ `force`：`ascendedNoticeVisible` 也进存档，靠 5 秒节流的话，
+   * ⚠ `force`：`ascendedNoticeVisible` 也进存档，靠 15 秒节流的话，
    *   关掉后立刻刷新会从存档读回 `true`、弹窗又冒出来（2026-10-29 实测踩到）。
    */
   dismissAscendedNotice() {

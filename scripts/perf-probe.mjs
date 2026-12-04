@@ -421,7 +421,7 @@ const main = async () => {
     row('stringify(toRaw)', bench.stringifyToRaw)
     row('encrypt(代理)', bench.encryptProxy)
     row('encrypt(toRaw)', bench.encryptToRaw)
-    console.log('  → 一次落盘 = stringify + encrypt；P58 之前每秒一次 ⇒ 主线程 100%，现在节流到最多 5 秒一次\n')
+    console.log('  → 一次落盘 = stringify + encrypt；P58 之前每秒一次 ⇒ 主线程 100%，现在节流到最多 15 秒一次\n')
   }
   const info = await evalIn(`(() => {
     const t = document.title
