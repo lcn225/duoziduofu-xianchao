@@ -9,7 +9,7 @@
          窄屏只显前 4 类（百艺 / 商业 收进「更多」）。
          旧的 horizontal menu 必须开 `responsive` 才不会裁掉最后几项（2026-10-21 手机端
          「多子多福」整个消失），现在用 flex-wrap 换行，窄屏一行放不下就折到下一行。 -->
-    <div class="nav-tabs" :class="{ 'has-sub': activeChildren.length }">
+    <div class="nav-tabs">
       <button
         v-for="item in primaryModules"
         :key="item.key"
@@ -45,8 +45,11 @@
          不再有「路由级在导航、页内级用 n-tabs」两套画法。
          视觉上接在选中父标签下面：父标签底边消失（`.nav-item.on.has-sub`），
          这一行是它的延续面板 —— 父子关系靠共用边框表达，不再单独套金框、也不再重复父名。
-         建设 / 飞鹰门 / 更多 没有二级，`activeChildren` 为空，这一行不渲染。 -->
-    <div v-if="activeChildren.length" class="nav-sub">
+         建设 / 飞鹰门 / 更多 没有二级，`activeChildren` 为空。
+         2026-12-05 布局调整：**无二级时这一行不再整条消失**，改为同高热占位
+         （`.nav-sub.is-empty` 只留高度、`visibility: hidden`）—— 否则从修炼 / 多子多福
+         切到建设 / 飞鹰门时内容区会向上跳约 40px，很突兀。 -->
+    <div class="nav-sub" :class="{ 'is-empty': !activeChildren.length }">
       <button
         v-for="child in activeChildren"
         :key="child.key"
@@ -161,7 +164,7 @@
    *
    * 两类条目：
    *   - `routeKey`：真正换路由的页（修炼 / 商业），点击仍走 `goChild` 的互斥 / 锁态逻辑；
-   *   - `tab`：同一个路由内的页内页签（多子多福 / 百艺），点击只改 `uiStore.subTab`。
+   *   - `tab`：同一个路由内的页内页签（多子多福 / 百艺 / 建设 / 飞鹰门），点击只改 `uiStore.subTab`。
    * 两类在视觉上完全同构 —— 玩家不需要知道它换不换 URL。
    */
   const activeChildren = computed(() => {
@@ -181,6 +184,22 @@
           { label: '内宅', key: 'night', tab: 'innercourt' },
           { label: '子嗣', key: 'offspring', tab: 'innercourt', dot: pendingJobs.value },
           { label: '家族树', key: 'family', tab: 'innercourt' }
+        ]
+      case 'estate':
+        // 2026-12-05：建设页拆四段（原为一整页十块分区）
+        return [
+          { label: '概况', key: 'overview', tab: 'estate' },
+          { label: '建设', key: 'build', tab: 'estate' },
+          { label: '经营', key: 'manage', tab: 'estate' },
+          { label: '记录', key: 'log', tab: 'estate' }
+        ]
+      case 'faction':
+        // 2026-12-05：飞鹰门拆三段。未解锁时不显示二级（页面只有解锁清单）
+        if (!playerStore.factionUnlocked) return []
+        return [
+          { label: '任务', key: 'task', tab: 'faction' },
+          { label: '飞鹰阁', key: 'vault', tab: 'faction' },
+          { label: '内政', key: 'affairs', tab: 'faction' }
         ]
       case 'arts':
         return ARTS.map(art => {
@@ -349,14 +368,11 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 4px;
-    padding: 2px 0 12px;
+    /* 2026-12-05：底距交给 `.nav-sub`（它已改为恒渲染，见模板注释）——
+       这里再留底距会和无二级时的占位重复算一次，各页间距对不齐。 */
+    padding: 2px 0 0;
     min-width: 0;
     width: 100%;
-  }
-
-  /* 有二级时不留底距：选中父标签要直接压在二级面板的上边框上（见 .nav-sub） */
-  .nav-tabs.has-sub {
-    padding-bottom: 0;
   }
 
   /* UI 视觉规范 §1.3 */
@@ -428,6 +444,14 @@
     border-radius: 0 6px 6px 6px;
     margin-bottom: 12px;
     min-width: 0;
+    /* 与有子项时的自然高度（边框 2 + 内边距 12 + 子项 26）对齐：
+       无二级的模块靠它占住同样高度，切换页面时内容不会上跳。 */
+    min-height: 40px;
+  }
+
+  /* 无二级的模块（建设 / 飞鹰门 / 更多内页）：只占位、不显示空面板 */
+  .nav-sub.is-empty {
+    visibility: hidden;
   }
 
   .sub-item {

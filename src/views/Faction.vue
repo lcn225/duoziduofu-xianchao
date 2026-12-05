@@ -17,62 +17,11 @@
           </div>
         </section>
 
-        <template v-else>
-          <!-- ============ 1. 概况 ============ -->
-          <section class="zone">
-            <div class="zone-head">
-              <span class="zone-title">飞鹰门 · 内政</span>
-              <n-tag size="small" :bordered="false">贡献点任务</n-tag>
-              <n-tag v-if="!vaultUnlocked" size="small" type="warning" :bordered="false">
-                飞鹰阁：练气四层开放
-              </n-tag>
-            </div>
-            <div class="zone-body">
-              <div class="stat-row">
-                <div class="stat">
-                  <span class="k">贡献点</span>
-                  <span class="v">{{ faction.contribution.toLocaleString() }}</span>
-                </div>
-                <div class="stat">
-                  <span class="k">累计获得</span>
-                  <span class="v">{{ faction.contributionTotal.toLocaleString() }}</span>
-                </div>
-                <div class="stat">
-                  <span class="k">职位</span>
-                  <span class="v">{{ salaryRank.name }} · {{ salaryMonthlyStone2 }} 二阶/月</span>
-                  <span class="sub">
-                    {{ salaryNextRankGap > 0 ? `距下一级还差 ${salaryNextRankGap} 累计` : '已到顶' }}
-                  </span>
-                </div>
-                <div class="stat">
-                  <span class="k">可提现</span>
-                  <span class="v">{{ salaryWithdrawable }} 二阶</span>
-                  <span class="sub">
-                    俸禄的 10%，累积后可随时提现
-                    <n-button
-                      v-if="salaryWithdrawable > 0"
-                      size="tiny"
-                      type="primary"
-                      text
-                      @click="onWithdraw"
-                    >
-                      提现
-                    </n-button>
-                  </span>
-                </div>
-                <div class="stat">
-                  <span class="k">进行中</span>
-                  <span class="v">{{ activeTasks.length }} / {{ maxAccepted }}</span>
-                </div>
-                <div class="stat">
-                  <span class="k">本月产出</span>
-                  <span class="v">≈ 690</span>
-                  <span class="sub">3 普通/周 × 30 + 3 困难/月 × 100</span>
-                </div>
-              </div>
-            </div>
-          </section>
-
+        <!-- 2026-12-05：飞鹰门拆三段二级页签（任务 / 飞鹰阁 / 内政）。
+             页签已上移到导航第二行（MainNav），页内这条只负责切面板，nav 藏掉。
+             未解锁时只显示上面的解锁清单（MainNav 第二行不渲染）。 -->
+        <n-tabs v-else v-model:value="tab" type="line" class="faction-tabs">
+          <n-tab-pane name="task" tab="任务">
           <!-- ============ 2. 任务货架 ============ -->
           <section class="zone">
             <div class="zone-head">
@@ -184,46 +133,9 @@
               </div>
             </div>
           </section>
+          </n-tab-pane>
 
-          <!-- ============ 4. 剧情任务线（灵地解锁，P56-b）============ -->
-          <section class="zone">
-            <div class="zone-head">
-              <span class="zone-title">门派剧情 · 灵地</span>
-              <span class="hint">四步走完，九处灵地全部收回 · 贡献点一次性扣除</span>
-            </div>
-            <div class="zone-body">
-              <div v-for="q in storyQuests" :key="q.id" class="task-row">
-                <div class="task-main">
-                  <div class="task-title">
-                    <strong>{{ q.step }}. {{ q.name }}</strong>
-                    <n-tag size="small" :bordered="false" :type="q.done ? 'success' : 'default'">
-                      {{ q.done ? '已完成' : `需 ${realmNameOf(q.minInnerLevel)}` }}
-                    </n-tag>
-                    <span class="reward">-{{ q.cost }} 贡献点</span>
-                  </div>
-                  <span class="hint">{{ q.desc }}</span>
-                  <span class="hint">解锁：{{ landNamesOf(q.lands) }}</span>
-                </div>
-                <div class="task-actions">
-                  <span v-if="!q.done && !q.hasLevel" class="hint">
-                    还差 {{ q.levelGap }} 层
-                  </span>
-                  <span v-else-if="!q.done && !q.hasContribution" class="hint">
-                    还差 {{ q.pointGap }} 点
-                  </span>
-                  <n-button
-                    size="small"
-                    type="primary"
-                    :disabled="!q.canComplete"
-                    @click="onStory(q)"
-                  >
-                    {{ q.done ? '已了结' : '了结' }}
-                  </n-button>
-                </div>
-              </div>
-            </div>
-          </section>
-
+          <n-tab-pane name="vault" tab="飞鹰阁">
           <!-- ============ 5. 飞鹰阁（2026-11-06 B8-b：秘库 + 大库合并）============ -->
           <section class="zone">
             <div class="zone-head">
@@ -389,6 +301,102 @@
               </template>
             </div>
           </section>
+          </n-tab-pane>
+
+          <n-tab-pane name="affairs" tab="内政">
+          <!-- ============ 1. 概况 ============ -->
+          <section class="zone">
+            <div class="zone-head">
+              <span class="zone-title">飞鹰门 · 内政</span>
+              <n-tag size="small" :bordered="false">贡献点任务</n-tag>
+              <n-tag v-if="!vaultUnlocked" size="small" type="warning" :bordered="false">
+                飞鹰阁：练气四层开放
+              </n-tag>
+            </div>
+            <div class="zone-body">
+              <div class="stat-row">
+                <div class="stat">
+                  <span class="k">贡献点</span>
+                  <span class="v">{{ faction.contribution.toLocaleString() }}</span>
+                </div>
+                <div class="stat">
+                  <span class="k">累计获得</span>
+                  <span class="v">{{ faction.contributionTotal.toLocaleString() }}</span>
+                </div>
+                <div class="stat">
+                  <span class="k">职位</span>
+                  <span class="v">{{ salaryRank.name }} · {{ salaryMonthlyStone2 }} 二阶/月</span>
+                  <span class="sub">
+                    {{ salaryNextRankGap > 0 ? `距下一级还差 ${salaryNextRankGap} 累计` : '已到顶' }}
+                  </span>
+                </div>
+                <div class="stat">
+                  <span class="k">可提现</span>
+                  <span class="v">{{ salaryWithdrawable }} 二阶</span>
+                  <span class="sub">
+                    俸禄的 10%，累积后可随时提现
+                    <n-button
+                      v-if="salaryWithdrawable > 0"
+                      size="tiny"
+                      type="primary"
+                      text
+                      @click="onWithdraw"
+                    >
+                      提现
+                    </n-button>
+                  </span>
+                </div>
+                <div class="stat">
+                  <span class="k">进行中</span>
+                  <span class="v">{{ activeTasks.length }} / {{ maxAccepted }}</span>
+                </div>
+                <div class="stat">
+                  <span class="k">本月产出</span>
+                  <span class="v">≈ 690</span>
+                  <span class="sub">3 普通/周 × 30 + 3 困难/月 × 100</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ============ 4. 剧情任务线（灵地解锁，P56-b）============ -->
+          <section class="zone">
+            <div class="zone-head">
+              <span class="zone-title">门派剧情 · 灵地</span>
+              <span class="hint">四步走完，九处灵地全部收回 · 贡献点一次性扣除</span>
+            </div>
+            <div class="zone-body">
+              <div v-for="q in storyQuests" :key="q.id" class="task-row">
+                <div class="task-main">
+                  <div class="task-title">
+                    <strong>{{ q.step }}. {{ q.name }}</strong>
+                    <n-tag size="small" :bordered="false" :type="q.done ? 'success' : 'default'">
+                      {{ q.done ? '已完成' : `需 ${realmNameOf(q.minInnerLevel)}` }}
+                    </n-tag>
+                    <span class="reward">-{{ q.cost }} 贡献点</span>
+                  </div>
+                  <span class="hint">{{ q.desc }}</span>
+                  <span class="hint">解锁：{{ landNamesOf(q.lands) }}</span>
+                </div>
+                <div class="task-actions">
+                  <span v-if="!q.done && !q.hasLevel" class="hint">
+                    还差 {{ q.levelGap }} 层
+                  </span>
+                  <span v-else-if="!q.done && !q.hasContribution" class="hint">
+                    还差 {{ q.pointGap }} 点
+                  </span>
+                  <n-button
+                    size="small"
+                    type="primary"
+                    :disabled="!q.canComplete"
+                    @click="onStory(q)"
+                  >
+                    {{ q.done ? '已了结' : '了结' }}
+                  </n-button>
+                </div>
+              </div>
+            </div>
+          </section>
 
           <!-- ============ 5. 流水 ============ -->
           <section v-if="faction.log.length" class="zone">
@@ -402,7 +410,8 @@
               </div>
             </div>
           </section>
-        </template>
+          </n-tab-pane>
+        </n-tabs>
       </div>
     </n-layout-content>
     <!-- 飞鹰阁开张（2026-12-03 A2 阶段 4）：首次进入已解锁的飞鹰阁弹一次，不暂停时钟 -->
@@ -418,6 +427,7 @@
   import { computed, onUnmounted, reactive, ref, watch } from 'vue'
   import { useMessage } from 'naive-ui'
   import { usePlayerStore } from '../stores/player'
+  import { useUiStore } from '../stores/ui'
   import GuideHintModal from '../components/GuideHintModal.vue'
   import { HINT_FACTION_VAULT } from '../plugins/uiHints'
   import { FACTION_TUNING, refreshRemainingOf, taskRemainingSecondsOf } from '../plugins/faction'
@@ -429,7 +439,14 @@
   import { emitResourceShortage } from '../plugins/notice'
 
   const playerStore = usePlayerStore()
+  const uiStore = useUiStore()
   const message = useMessage()
+
+  /** 二级页签（2026-12-05）：导航第二行与页面共用同一份 uiStore，不换路由 */
+  const tab = computed({
+    get: () => uiStore.subTab.faction,
+    set: value => uiStore.setSubTab('faction', value)
+  })
 
   /**
    * 失败提示 + 资源不足引导（2026-11-22 S2）。
@@ -683,6 +700,17 @@
 </script>
 
 <style scoped>
+  /* 2026-12-05：三个二级页签的 pane 内保持页面原来的 24px 纵向间距；
+     页签条已上移到导航第二行，页内 nav 藏掉（同 InnerCourt / Arts）。 */
+  .faction-tabs :deep(.n-tabs-nav) {
+    display: none;
+  }
+  .faction-tabs :deep(.n-tab-pane) {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
   /* 页面骨架原子（与 Estate / InnerCourt 同款；这三页重复，将来一并收进 ui.css） */
   /* 2026-11-19 零散 #7b：`.page-stack` / `.zone*` 的整份副本已删 ——
      真源在 `src/styles/ui.css`（《UI 视觉规范》§四.13：scoped 副本会盖掉全局版）。

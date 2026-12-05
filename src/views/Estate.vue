@@ -4,6 +4,10 @@
       <div class="page-stack">
         <!-- P50 ②（2026-11-10）：老九倒计时常驻挂件（有在途订单才占位） -->
         <BrokerCountdown />
+        <!-- 2026-12-05：建设页拆四段二级页签（概况 / 建设 / 经营 / 记录）。
+             页签已上移到导航第二行（MainNav），页内这条只负责切面板，nav 藏掉。 -->
+        <n-tabs v-model:value="tab" type="line" class="estate-tabs">
+        <n-tab-pane name="overview" tab="概况">
         <!-- ============ 1. 封地概况 ============ -->
         <section class="zone">
           <div class="zone-head">
@@ -278,7 +282,9 @@
             </template>
           </div>
         </section>
+        </n-tab-pane>
 
+        <n-tab-pane name="build" tab="建设">
         <!-- ============ 6. 封地全景（B14-d，2026-11-05，《模块四》§十五） ============
              三态：灰（未解锁 / 未建造）→ 彩（已建成）→ 彩 + 进度条（建造中）。
              灰色地块只显示轮廓 + 解锁条件，**不显示效果详情**（设计口径）。
@@ -458,7 +464,9 @@
             </span>
           </div>
         </section>
+        </n-tab-pane>
 
+        <n-tab-pane name="manage" tab="经营">
         <!-- ============ 8. 经营链 L1（B14-b，2026-11-03） ============ -->
         <section class="zone">
           <div class="zone-head">
@@ -552,7 +560,9 @@
             </span>
           </div>
         </section>
+        </n-tab-pane>
 
+        <n-tab-pane name="log" tab="记录">
         <!-- ============ 10. 封地流水 ============ -->
         <section class="zone">
           <div class="zone-head">
@@ -583,6 +593,8 @@
             </div>
           </div>
         </section>
+        </n-tab-pane>
+        </n-tabs>
       </div>
     </n-layout-content>
     <!-- 封地建设（2026-12-03 A2 阶段 4）：首次进入建设页弹一次，不暂停时钟 -->
@@ -598,6 +610,7 @@
   import { computed, ref, onBeforeUnmount, watch } from 'vue'
   import { useMessage } from 'naive-ui'
   import { usePlayerStore } from '../stores/player'
+  import { useUiStore } from '../stores/ui'
   import { formatSpiritual, formatAmount } from '../plugins/currency.js'
   import { recommendedManorLevelOf, buildingById, productionBarOf, TUTORIAL_IDS } from '../plugins/estate.js'
   import GuideHintModal from '../components/GuideHintModal.vue'
@@ -608,7 +621,14 @@
   import BrokerCountdown from '../components/BrokerCountdown.vue'
 
   const playerStore = usePlayerStore()
+  const uiStore = useUiStore()
   const message = useMessage()
+
+  /** 二级页签（2026-12-05）：导航第二行与页面共用同一份 uiStore，不换路由 */
+  const tab = computed({
+    get: () => uiStore.subTab.estate,
+    set: value => uiStore.setSubTab('estate', value)
+  })
 
   /** 中间产物显示名（封地独立仓，不占背包） */
   const STORAGE_LABELS = { grain: '粮', herb: '灵植', ore: '矿石' }
@@ -914,6 +934,17 @@
 </script>
 
 <style scoped>
+  /* 2026-12-05：四个二级页签的 pane 内保持原来的 24px 纵向间距；
+     页签条已上移到导航第二行，页内 nav 藏掉（同 InnerCourt / Arts）。 */
+  .estate-tabs :deep(.n-tabs-nav) {
+    display: none;
+  }
+  .estate-tabs :deep(.n-tab-pane) {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
   /* 分区框：照《UI 视觉规范》§2.2（唯一实现，直接复制）。InnerCourt.vue 那份是 scoped，不能跨页复用。
      2026-10-27 B3.5：从 --n-text-color 的 color-mix 换成 --ui-* token —— 本页是第一块吃 V1.2 的页面。 */
   .page-stack {
