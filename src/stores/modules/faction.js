@@ -870,6 +870,10 @@ export const actions = {
     if (!this.vaultUnlocked) return { ok: false, message: '飞鹰阁尚未开放（练气四层）' }
     const entry = (this.faction.vault.arts || []).find(e => e.id === entryId && !e.sold)
     if (!entry) return { ok: false, message: '这本已经换走了' }
+    // 2026-12-06 上线锁定：旧货架上可能还留着被锁的功法，购买口也要拦一道
+    if (QI_ART_MAP[entry.artId]?.vaultLocked) {
+      return { ok: false, message: '这本暂时不在飞鹰阁出售' }
+    }
     if (!this.spendContribution(entry.price)) {
       return { ok: false, message: `贡献点不足（需要 ${entry.price}）` }
     }

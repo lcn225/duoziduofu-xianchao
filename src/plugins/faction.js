@@ -642,6 +642,9 @@ export const goodPriceOf = base => {
  *
  * **3~5 层保底（2026-11-22 S1）**：`focusArtId` 在池里时**固定占第一个库位**，
  * 其余库位照常全随机；学会后（`knownIds` 已含）自动回落到全随机。
+ *
+ * **上线锁定（2026-12-06）**：带 `vaultLocked` 的功法不进池。目前只有《同源归一真经》——
+ * 金丹 168× 实测 25fps / 68% 长任务，B17-b 周引擎 + 性能优化后再解锁。
  */
 export const rollVaultArts = ({
   arts = [],
@@ -657,6 +660,7 @@ export const rollVaultArts = ({
     art =>
       art &&
       (!art.category || art.category === '心法') &&
+      !art.vaultLocked &&
       !knownIds.includes(art.id) &&
       tiers.includes(artTierOf(art))
   )
