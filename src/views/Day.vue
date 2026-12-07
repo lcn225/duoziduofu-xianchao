@@ -393,7 +393,9 @@
 
               <!-- 百艺（B11-a2）：四艺逐行。未解锁的只显示锁态，配置面在 /arts -->
               <div v-for="row in artRows" :key="row.art" class="art-row">
-                <n-space align="center">
+                <!-- L12：不用 n-space —— naive-ui 给每个子节点包了硬编码 key:1 的 div，
+                     子节点数量随 v-if 变化时会报 Vue duplicate keys；普通 flex 容器等价 -->
+                <div class="art-row-line">
                   <n-checkbox
                     :checked="row.enabled"
                     :disabled="!row.unlocked"
@@ -426,12 +428,8 @@
                   >
                     筑基后开放
                   </n-tag>
-                </n-space>
-                <n-space
-                  v-if="row.unlocked && row.recipe"
-                  align="center"
-                  style="margin-top: 6px"
-                >
+                </div>
+                <div v-if="row.unlocked && row.recipe" class="art-recipe-line">
                   <n-text depth="3" style="font-size: 12px">排班配方</n-text>
                   <!-- #19（2026-12-01）：标签里带产物效果，220px 会截断，放宽到 340px -->
                   <n-select
@@ -451,7 +449,7 @@
                   <n-text v-if="row.progress" depth="3" style="font-size: 12px">
                     {{ Math.round(row.progress.ratio * 100) }}%
                   </n-text>
-                </n-space>
+                </div>
               </div>
 
               <n-text depth="3" style="font-size: 12px">
@@ -966,6 +964,22 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+  }
+
+  /* L12：替代原来的 n-space（naive-ui 内部子节点 key 冲突） */
+  .art-row-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .art-recipe-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
   }
 
   .patrol-hint {
