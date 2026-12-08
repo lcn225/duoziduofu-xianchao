@@ -114,8 +114,10 @@ export const state = () => ({
      * **在研配方**（#4 批次 2，2026-11-30）：`art → recipeId`，每艺最多 1 条。
      * 残页掉落 50% 落在它；没标时按该艺当前段未完成配方随机。
      * ⚠ 别复用 `activeRecipe` —— 那个同时驱动排产 / 乡间，且只收「已学 + 本段可做」。
+     * ⚠ 也别叫 `focus`：上面那个 `focus: 100` 是**精力**的跨 resetDayLoop 存档，
+     *   2026-11-30 ~ 12-08 撞过一次键名，把精力覆盖成对象 ⇒ 新档显示 `NaN / 100`。
      */
-    focus: {},
+    focusRecipe: {},
     /** 在研硬保底：`art → 连续没落中在研的次数`（10 ⇒ 第 11 次必出） */
     focusPity: {},
     /** 制作心得进度：`art → 距上一张残页的完成批数`（20 批 = 1 张） */
@@ -295,7 +297,7 @@ export const actions = {
       chestTier,
       art,
       unlockedArts: this.arts?.unlockedArts || STARTER_ARTS,
-      focusByArt: this.arts?.focus || {},
+      focusByArt: this.arts?.focusRecipe || {},
       pityByArt: this.arts?.focusPity || {}
     })
     if (!result) return null
@@ -334,7 +336,7 @@ export const actions = {
 
   /** 在研配方（没标 / 已学会 / 艺没解锁 → null） */
   focusRecipeOf(art) {
-    const id = this.arts?.focus?.[art]
+    const id = this.arts?.focusRecipe?.[art]
     if (!id) return null
     const recipe = recipeById(id)
     if (!recipe || recipe.art !== art) return null
@@ -349,12 +351,14 @@ export const actions = {
   setArtFocus(art, recipeId = '') {
     if (!ARTS.includes(art)) return false
     if (!this.artUnlockedOf(art)) return false
-    if (!this.arts.focus || typeof this.arts.focus !== 'object') this.arts.focus = {}
+    if (!this.arts.focusRecipe || typeof this.arts.focusRecipe !== 'object') {
+      this.arts.focusRecipe = {}
+    }
     if (!this.arts.focusPity || typeof this.arts.focusPity !== 'object') {
       this.arts.focusPity = {}
     }
     if (!recipeId) {
-      delete this.arts.focus[art]
+      delete this.arts.focusRecipe[art]
       this.arts.focusPity[art] = 0
       this.saveData()
       return true
@@ -362,7 +366,7 @@ export const actions = {
     const recipe = recipeById(recipeId)
     if (!recipe || recipe.art !== art) return false
     if ((this.arts.knownRecipes || []).includes(recipeId)) return false
-    this.arts.focus[art] = recipeId
+    this.arts.focusRecipe[art] = recipeId
     this.arts.focusPity[art] = 0
     this.saveData()
     return true
@@ -407,9 +411,9 @@ export const actions = {
         // 已排班（选中）也标出来，图鉴里能看出当前在做什么
         active: this.arts?.activeRecipe?.[art] === recipe.id,
         /** 在研标记（#4 批次 2）：残页 50% 落在它 */
-        focus: this.arts?.focus?.[art] === recipe.id,
+        focus: this.arts?.focusRecipe?.[art] === recipe.id,
         /** 在研保底计数（10 ⇒ 下一张必中） */
-        focusPity: this.arts?.focus?.[art] === recipe.id ? Number(this.arts?.focusPity?.[art]) || 0 : 0
+        focusPity: this.arts?.focusRecipe?.[art] === recipe.id ? Number(this.arts?.focusPity?.[art]) || 0 : 0
       }
     })
   },
@@ -575,6 +579,32 @@ export const actions = {
       // 旧熟练（0~29 次）也映射到新「熟练」的门槛 —— 档位不降，符合 §四
       arts.skill[art] = rank.threshold * coef
     }
+    return true
+  },
+
+  /**
+   * 在研字段改名迁移（2026-12-08）。幂等靠 `artsVersion`；>= 5 直接 no-op。
+   *
+   * 2026-11-30 ~ 12-08 的档里，`arts.focus` 被「在研配方」占成了**对象**，
+   * 把精力的跨天存档字段覆盖掉了（新档 Day 页显示 `NaN / 100`）。
+   * 本迁移把对象搬去 `focusRecipe`，精力按当天实时值恢复成数字。
+   */
+  migrateArtsV5() {
+    if (Number(this.arts?.artsVersion) >= 5) return false
+    if (!this.arts) this.arts = {}
+    const arts = this.arts
+    arts.artsVersion = 5
+
+    const legacyFocus = arts.focus
+    if (legacyFocus && typeof legacyFocus === 'object' && !Array.isArray(legacyFocus)) {
+      // 旧档里真值在 legacyFocus，新字段优先（防重跑覆盖）
+      arts.focusRecipe = { ...legacyFocus, ...(arts.focusRecipe || {}) }
+    }
+    // 精力恢复：优先当天实时值，没有就回满；夹在 [0, 上限]
+    const live = Number(this.dayLoop?.focus)
+    arts.focus = Number.isFinite(live)
+      ? Math.min(Math.max(live, 0), DAY_TUNING.focusMax)
+      : DAY_TUNING.focusMax
     return true
   },
 

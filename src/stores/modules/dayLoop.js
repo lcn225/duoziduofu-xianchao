@@ -157,7 +157,10 @@ export const getters = {
    * 这样刷新后的第一帧不会短暂显示 100（P12.4）。
    */
   focus() {
-    return this.dayLoop?.focus ?? this.arts?.focus ?? DAY_TUNING.focusMax
+    const value = this.dayLoop?.focus ?? this.arts?.focus ?? DAY_TUNING.focusMax
+    const n = Number(value)
+    // 脏档兜底：NaN / null / 对象一律回满，别把 NaN 显示给玩家
+    return Number.isFinite(n) ? n : DAY_TUNING.focusMax
   },
   focusMax() {
     return DAY_TUNING.focusMax
@@ -212,7 +215,9 @@ export const actions = {
       // 已勾选的百艺快照（默认 ['forge']）；纯函数层自己默认 0 百艺
       arts: this.arts?.selected || [],
       // 精力从 arts.focus 回灌 —— 否则每次刷新都回到 100（P12.4）
-      focus: this.arts?.focus ?? DAY_TUNING.focusMax
+      focus: Number.isFinite(Number(this.arts?.focus))
+        ? Math.min(Math.max(Number(this.arts.focus), 0), DAY_TUNING.focusMax)
+        : DAY_TUNING.focusMax
     })
   },
 
@@ -887,7 +892,8 @@ export const actions = {
     // 不先搬进 arts.focus，刷新 / 秘境扫荡后精力就会回满 100（P12.4）。
     // ⚠ 必须放在 resetDayLoop 内部：secretRealm.startSecretRealmSweep() 也直接调它。
     if (this.dayLoop && this.arts) {
-      this.arts.focus = this.dayLoop.focus
+      const live = Number(this.dayLoop.focus)
+      this.arts.focus = Number.isFinite(live) ? live : DAY_TUNING.focusMax
       // 炼体勾选同理：老档没有 arts.bodyEnabled 这个字段时，从当天状态补一次
       this.arts.bodyEnabled = !!this.dayLoop.bodyEnabled
       // 巡视时长滑杆同理（P51 #9）：不搬的话刷新一次就弹回 2 小时

@@ -683,7 +683,7 @@ check(
 const pityStore = makeStore()
 pityStore.arts.unlockedArts = ['alchemy']
 pityStore.arts.knownRecipes = [...tier1Alchemy]
-pityStore.arts.focus = { alchemy: 'alchemy_xuanyuan' }
+pityStore.arts.focusRecipe = { alchemy: 'alchemy_xuanyuan' }
 pityStore.arts.focusPity = { alchemy: 0 }
 const oldRandom = Math.random
 try {
@@ -701,14 +701,34 @@ check('在研：命中后保底归零', pityStore.arts.focusPity.alchemy, 0)
 check('在研：设未知配方失败', pityStore.setArtFocus('alchemy', 'nope'), false)
 check('在研：设已学会的失败', pityStore.setArtFocus('alchemy', 'alchemy_huixue'), false)
 check('在研：清除在研', pityStore.setArtFocus('alchemy', ''), true)
-check('在研：清除后为空', pityStore.arts.focus.alchemy, undefined)
+check('在研：清除后为空', pityStore.arts.focusRecipe.alchemy, undefined)
 check('在研：重新设上', pityStore.setArtFocus('alchemy', 'alchemy_yangyuan'), true)
-check('在研：持久化到 arts.focus', pityStore.arts.focus.alchemy, 'alchemy_yangyuan')
+check('在研：持久化到 arts.focusRecipe', pityStore.arts.focusRecipe.alchemy, 'alchemy_yangyuan')
 check(
   '在研：配方卡带在研标记',
   pityStore.artRecipeViewOf('alchemy').find(e => e.recipe.id === 'alchemy_yangyuan')?.focus,
   true
 )
+
+// 字段撞键回归（2026-12-08）：精力 `arts.focus` 必须是数字，在研走 `arts.focusRecipe`。
+// 11-30 ~ 12-08 的档把在研写成对象覆盖了精力，新档 Day 页显示 `NaN / 100`。
+const focusState = artsState().arts
+check('精力：默认值是数字 100', [typeof focusState.focus, focusState.focus], ['number', 100])
+check('在研：独立字段 focusRecipe 是对象', typeof focusState.focusRecipe, 'object')
+const migrateStore = makeStore()
+migrateStore.arts.artsVersion = 4
+migrateStore.arts.focus = { alchemy: 'alchemy_yangyuan' } // 脏档：在研占了精力字段
+migrateStore.dayLoop = { focus: 88 }
+check('迁移 v5：旧对象搬进 focusRecipe', migrateStore.migrateArtsV5(), true)
+check('迁移 v5：在研配方保留', migrateStore.arts.focusRecipe.alchemy, 'alchemy_yangyuan')
+check('迁移 v5：精力恢复成数字', [typeof migrateStore.arts.focus, migrateStore.arts.focus], ['number', 88])
+check('迁移 v5：版本号 5', migrateStore.arts.artsVersion, 5)
+check('迁移 v5：重跑 no-op', migrateStore.migrateArtsV5(), false)
+const migrateNoLive = makeStore()
+migrateNoLive.arts.artsVersion = 4
+migrateNoLive.arts.focus = {}
+migrateNoLive.migrateArtsV5()
+check('迁移 v5：没有实时精力 → 回满 100', migrateNoLive.arts.focus, 100)
 
 // 制作心得：20 个完成批 = 1 张，只落在本艺
 const insightStore = makeStore()

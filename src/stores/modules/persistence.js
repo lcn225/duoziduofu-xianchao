@@ -276,6 +276,9 @@ export const actions = {
     // 2026-11-20（P15.8）：熟练度四档 → 五档，`skill` 从「完成次数」改存「加权经验」。
     // 必须紧跟 v3（v3 会补 knownRecipes，v4 要按**最高已解锁配方的阶**定系数）。
     const artsV4Migrated = this.migrateArtsV4()
+    // 2026-12-08：在研配方字段 `focus` 与精力字段撞键，改名 `focusRecipe`。
+    // 11-30 ~ 12-08 的档要在这里把对象搬回去，并把精力恢复成数字。
+    const artsV5Migrated = this.migrateArtsV5()
     if (
       qiArtsMigrated ||
       qiArtPaceMigrated ||
@@ -296,7 +299,8 @@ export const actions = {
       chestBonusNormalized ||
       artsMigrated ||
       artsV3Migrated ||
-      artsV4Migrated
+      artsV4Migrated ||
+      artsV5Migrated
     ) {
       // 读档路径上的落盘一律 force：迁移结果必须当场进库，
       // 不能等节流窗口（这期间玩家可能直接关页，虽然 pagehide 会兜底，但没必要赌）
