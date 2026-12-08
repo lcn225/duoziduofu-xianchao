@@ -2,7 +2,7 @@
   <n-config-provider :theme="playerStore.isDarkMode ? darkTheme : null">
     <n-message-provider>
       <n-dialog-provider>
-        <n-spin :show="isLoading" description="正在加载游戏数据...">
+        <n-spin v-if="!tabBlocked && !tabFrozen" :show="isLoading" description="正在加载游戏数据...">
           <n-layout>
             <n-layout-header class="top-bar">
               <div class="header-content">
@@ -211,6 +211,31 @@
             </n-layout-content>
           </n-layout>
         </n-spin>
+        <!-- 多标签页锁（L04）：另一页在跑 or 本页已被接管时，整页替换成选择屏。
+             blocked = 本页还没读档（不跑时钟、不写盘）；frozen = 本页被接管（时钟已停、写盘锁死）。 -->
+        <div v-else class="tab-lock-screen">
+          <n-card class="tab-lock-card" :bordered="false">
+            <div class="tab-lock-title">
+              {{ tabFrozen ? '另一标签页已接管游戏' : '游戏已在另一个标签页运行' }}
+            </div>
+            <p class="tab-lock-text" v-if="tabFrozen">
+              本页已停止计时并禁止保存，避免两个页面互相覆盖存档。
+              要继续玩，请点下面的按钮（另一个页面会被冻结），或关闭本页。
+            </p>
+            <p class="tab-lock-text" v-else>
+              两个页面同时玩会互相覆盖存档。要让本页继续，另一个页面会被冻结；否则请关闭本页。
+            </p>
+            <div class="tab-lock-actions">
+              <n-button type="primary" :loading="tabTakeoverBusy" @click="handleTakeover">
+                在本页继续（接管）
+              </n-button>
+              <n-button :disabled="tabTakeoverBusy" @click="handleCloseTab">关闭本页</n-button>
+            </div>
+            <p class="tab-lock-hint" v-if="tabCloseHint">
+              浏览器不允许网页关闭手动打开的标签页，请按 Ctrl/Cmd + W 关闭。
+            </p>
+          </n-card>
+        </div>
         <!-- 离线报告优先：报告未确认前不让诞生窗压在它上面（两个居中弹窗会叠） -->
         <offline-report />
         <!-- 诞生弹窗必须挂在全局：子嗣在任何页面都可能临产（日钩子驱动） -->
@@ -246,6 +271,7 @@
   import { formatSecular, formatSpiritual } from './plugins/currency'
   import { unitsOf } from './plugins/stacks'
   import { SAVE_WIPED_KEY } from './stores/modules/persistence'
+  import { tabLock } from './plugins/tabLock'
   import TimeStatusIndicator from './components/TimeStatusIndicator.vue'
   import BirthModal from './components/BirthModal.vue'
   import OfflineReport from './components/OfflineReport.vue'
@@ -285,20 +311,70 @@
   const showDetail = ref(false)
   /** 存档因版本更新被重置时置位 —— 用一条 alert 解释，避免玩家以为丢档 */
   const saveWiped = ref(false)
+  /** 多标签页锁（L04）：blocked = 另一页在跑、本页未读档；frozen = 本页被接管、时钟已停 */
+  const tabBlocked = ref(false)
+  const tabFrozen = ref(false)
+  const tabTakeoverBusy = ref(false)
+  const tabCloseHint = ref(false)
 
-  // 初始化数据加载
-  playerStore.initializePlayer().then(() => {
-    isLoading.value = false
-    // ⚠ P12.3：时钟必须在**读档完成之后**启动。之前放在 onMounted 里，
-    //   旧档还没回灌就开始按默认 state tick，会先跑掉一段进度甚至覆盖存档。
-    playerStore.startClock()
-    playerStore.syncClockPause(route.path)
-    // 读档时人还在外面（探索/秘境），别把玩家扔回一个冻住的镇守主界面
-    if (route.path === '/') {
-      if (playerStore.idleMode === 'secretRealm') router.push('/dungeon')
-      else if (playerStore.idleMode === 'exploration') router.push('/exploration')
+  let gameStarted = false
+  const startGame = () => {
+    if (gameStarted) return
+    gameStarted = true
+    playerStore.initializePlayer().then(() => {
+      isLoading.value = false
+      // ⚠ P12.3：时钟必须在**读档完成之后**启动。之前放在 onMounted 里，
+      //   旧档还没回灌就开始按默认 state tick，会先跑掉一段进度甚至覆盖存档。
+      playerStore.startClock()
+      playerStore.syncClockPause(route.path)
+      // 读档时人还在外面（探索/秘境），别把玩家扔回一个冻住的镇守主界面
+      if (route.path === '/') {
+        if (playerStore.idleMode === 'secretRealm') router.push('/dungeon')
+        else if (playerStore.idleMode === 'exploration') router.push('/exploration')
+      }
+    })
+  }
+
+  /**
+   * 被别的标签页接管时：先停时钟，再兜底落一份盘。
+   * ⚠ 顺序不能反 —— `persistSnapshot` 的禁写门在 `tabLock` 置 frozen **之后**才生效，
+   *   这里必须在 ack 之前写完（见 plugins/tabLock.js 的 freezeForTakeover）。
+   */
+  tabLock.setFrozenHandler(async () => {
+    tabFrozen.value = true
+    playerStore.stopClock()
+    try {
+      await playerStore.flushSave()
+    } catch {
+      // 落盘失败也要继续冻结：宁可丢最后一小段，也不能让两页继续对写
     }
   })
+
+  // 开机抢锁：抢到才读档；被另一页占着就停在选择屏，**绝不初始化**（否则会跑时钟 / 写盘）
+  tabLock
+    .acquire()
+    .then(result => {
+      if (result === 'primary') startGame()
+      else {
+        isLoading.value = false
+        tabBlocked.value = true
+      }
+    })
+    .catch(() => startGame()) // 锁本身出错不能把玩家拦在门外
+
+  /** 接管：让对方先冻结并落盘，再刷新本页重新抢锁、重新读档 */
+  const handleTakeover = async () => {
+    if (tabTakeoverBusy.value) return
+    tabTakeoverBusy.value = true
+    await tabLock.requestTakeover()
+    window.location.reload()
+  }
+
+  const handleCloseTab = () => {
+    window.close()
+    // 浏览器只允许脚本关闭自己打开的标签页；手动打开的页 window.close() 是空操作
+    tabCloseHint.value = true
+  }
 
   // ⚠ 这里**过去**有一个 watch：非新玩家且停在 `/` 时自动跳 `/cultivation`。
   //   自「桂冈的一天」起 `/` 就是主界面，再跳走等于把玩家从主界面赶出去 —— 已删除。
@@ -317,6 +393,8 @@
   const onVisibilityHide = () => {
     if (document.visibilityState === 'hidden') saveOnHide()
   }
+  /** 页面卸载时放掉标签页锁：没有存活页面 = 下次 probe 没人应答 */
+  const disposeTabLock = () => tabLock.dispose()
 
   onMounted(() => {
     // 游戏时钟在读档完成后的 initializePlayer().then 里启动（见上，P12.3）。
@@ -326,13 +404,17 @@
       localStorage.removeItem(SAVE_WIPED_KEY)
     }
     window.addEventListener('pagehide', saveOnHide)
+    // 放在 saveOnHide 之后：先兜底落盘，再放锁（就算顺序反了，冻结页的写盘门也会拦住）
+    window.addEventListener('pagehide', disposeTabLock)
     document.addEventListener('visibilitychange', onVisibilityHide)
   })
 
   onUnmounted(() => {
     window.removeEventListener('pagehide', saveOnHide)
+    window.removeEventListener('pagehide', disposeTabLock)
     document.removeEventListener('visibilitychange', onVisibilityHide)
     playerStore.stopClock()
+    tabLock.dispose()
   })
 
 </script>
@@ -576,5 +658,47 @@
 
   html.dark ::-webkit-scrollbar-thumb:hover {
     background-color: rgba(255, 255, 255, 0.3);
+  }
+
+  /* ===== 多标签页锁（L04）选择屏 ===== */
+  .tab-lock-screen {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: var(--ui-paper);
+  }
+
+  .tab-lock-card {
+    width: 100%;
+    max-width: 460px;
+  }
+
+  .tab-lock-title {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: var(--ui-ink);
+    margin-bottom: 10px;
+  }
+
+  .tab-lock-text {
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--ui-ink-sub);
+  }
+
+  .tab-lock-actions {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 16px;
+  }
+
+  .tab-lock-hint {
+    margin-top: 10px;
+    font-size: 12px;
+    color: var(--ui-ink-sub);
   }
 </style>

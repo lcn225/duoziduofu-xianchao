@@ -20,6 +20,8 @@ const SCRIPTS = [
   'verify-estate.mjs',
   'verify-bath.mjs',
   'verify-persist.mjs',
+  // 2026-12-08：多标签页存档锁（L04）
+  'verify-tablock.mjs',
   'verify-faction.mjs',
   'verify-danlun.mjs',
   'verify-arts.mjs',

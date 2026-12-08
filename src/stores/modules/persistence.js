@@ -5,6 +5,7 @@ import { setCurrentTime, clearEventPauses } from '../../plugins/gameClock'
 import { shouldSettleOffline } from '../../plugins/offlineSimulation'
 import { MODES } from '../../plugins/idleMode'
 import { createSaveScheduler } from '../../plugins/saveThrottle'
+import { tabLock } from '../../plugins/tabLock'
 import {
   mapLegacyRealmLevel,
   legacyMaxCultivationOf,
@@ -705,6 +706,9 @@ export const actions = {
    * 它也**跟着写盘走** —— 所以离线时长最多偏差一个节流窗口，这是 P58 明码登记的代价。
    */
   async persistSnapshot() {
+    // 多标签页锁（L04）：本页已被另一标签页接管 ⇒ 停时钟后这里也彻底禁写。
+    // 放在序列化之前，冻结页连 toRaw / 加密都不跑；关页兜底的 `force` 同样写不出去。
+    if (tabLock.isFrozen()) return
     // `sessionHydrated` 是会话态：写进档会让下次读档前就以为「已读完」，新手引导再也不弹
     const { sessionHydrated, ...persisted } = toRaw(this.$state)
     const envelope = {
