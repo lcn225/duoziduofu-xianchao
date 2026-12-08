@@ -115,7 +115,8 @@ Vue 3.5 · Vite 6 · Pinia 3 · Naive UI 2.41。
 ## 存档与反馈
 
 - 存档**按域名隔离**：换域名后老档不会跟过来，搬家请用游戏内的导出 / 导入。
-- 同一存档请**只开一个标签页**（多标签页同时玩会互相覆盖）。
+- **同一存档只允许一个标签页在跑**：后开的页面会被拦在选择屏（不读档、不跑时钟、不写盘），
+  点「在本页继续（接管）」才会冻结旧页面并重新读档，避免两页互相覆盖存档。
 - 页面**没有 Service Worker**，断网后无法重新打开。「关掉页面也照样修行」指的是重新打开网页后结算离线收益。
 - 反馈：请到 [GitHub Issues](https://github.com/lcn225/duoziduofu-xianchao/issues) 提，附上版本号与复现步骤。
 
@@ -124,7 +125,7 @@ Vue 3.5 · Vite 6 · Pinia 3 · Naive UI 2.41。
 ```bash
 npm install
 npm run dev            # http://localhost:2025
-npm run verify:quiet   # 4,471 条纯函数断言，只打失败项（数值改完必跑）
+npm run verify:quiet   # 4,498 条纯函数断言，只打失败项（数值改完必跑）
 npm run check:docs     # 设计文档旧口径 + 坏链接
 ```
 
