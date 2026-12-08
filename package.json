@@ -23,6 +23,7 @@
     "sim:pace": "node scripts/sim-pace.mjs",
     "sim:body": "node scripts/sim-body.mjs",
     "sim:fertility": "node scripts/sim-fertility.mjs",
+    "sim:population": "node scripts/sim-population.mjs",
     "tags:build": "node scripts/build-item-tags.mjs",
     "quality:build": "node scripts/build-item-quality.mjs",
     "build": "vite build",
