@@ -273,7 +273,7 @@ export const actions = {
     // 睡觉：不再瞬间跳到天亮，而是给时钟加一个倍率，让整段睡眠在约一轮炼器的
     // 现实时长里走完（左侧动画 + 读条可见）。离开睡觉就立刻恢复 1 倍速。
     // ⚠ 离线重放（offline）**不许**开倍率：那是全局时钟闭包状态，
-    //   重放 180 天会反复改它，结束后必须保持 1 倍速。
+    //   重放 75 天会反复改它，结束后必须保持 1 倍速。
     // ⚠ **筑基后 24× 也不许**（P55-b）：那边一整段睡眠只有 2 现实秒，
     //   再乘 1000 倍会把时钟直接冲到多年以后。
     if (this.dayLoop.phase === 'sleep' && !offline && !this.isAscendedRealm) this.startSleepFastForward()
@@ -300,13 +300,13 @@ export const actions = {
     let gainedGarden = 0
 
     // 药浴池全天候转换（B4b）：在线时 tick 刚刚已经调过，同一个 action 幂等。
-    // ⚠ 离线重放**不在这里转**（2026-11-11 粗颗粒度）：1,500 天逐日转一次，
+    // ⚠ 离线重放**不在这里转**（2026-11-11 粗颗粒度）：长档逐日转一次，
     //   每次都要对 4,500+ 件池内存量重排一遍，真档实测光这一项 26 秒。
     //   改由离线块结算（`offline.settleOfflineBlock`）块末转一次。
     if (!offline) this.settleBathPool(toSeconds)
 
     for (const sl of r.slices) {
-      // 离线重放：把时钟推到**这一片的结束时刻**，否则 180 天的流水、
+      // 离线重放：把时钟推到**这一片的结束时刻**，否则整段的流水、
       // 内宅 `gameDay`、晚间互动判定会全部挤到最后一天（B2 §风险 6/7）。
       if (syncClock) this.clockGameTime = sl.to
       // 灵力 + 熟练度：**只有练功段**（gainSpirit 内部会 saveData 并累积熟练度）

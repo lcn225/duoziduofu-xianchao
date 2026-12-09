@@ -2280,7 +2280,7 @@ export const randomOffspringName = (
   const pool = SINGLE_NAME_CHARS[g] || SINGLE_NAME_CHARS.male
   const N = TUNING.offspring
   // ⚠ P62（2026-11-14）：离线重放把索引里常驻的 `Set` 直接传进来 —— 4,000 人规模下
-  //   每生一个就 `map` + `new Set` 一遍是 O(n²)，30,240 天实测占诞生耗时的大头。
+  //   每生一个就 `map` + `new Set` 一遍是 O(n²)，金丹长档实测占诞生耗时的大头。
   //   `existingCount` = 全族条目数（`off.list.length`），只给兜底分支的起始序号用。
   const taken =
     existing instanceof Set ? existing : new Set((existing || []).map(name => String(name || '')))

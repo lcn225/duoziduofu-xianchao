@@ -27,7 +27,11 @@
  */
 export const FACTION_SECONDS_PER_DAY = 96
 
-/** 现实秒累计的上限：与离线上限 180 游戏天 × 96 秒同量级（≈4.8 现实小时） */
+/**
+ * 现实秒累计的上限：安全阀（180 游戏天 × 96 秒 ≈ 4.8 现实小时）。
+ * 2026-12-09 L05 起离线单次上限 2 小时，正常永远碰不到这个值；保留它只为
+ * 兜住「标签页挂起很久后一次补账」的极端情况。
+ */
 export const FACTION_MAX_REAL_STEP_SECONDS = 180 * FACTION_SECONDS_PER_DAY
 
 export const FACTION_TUNING = {

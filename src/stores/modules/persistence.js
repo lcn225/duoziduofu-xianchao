@@ -36,7 +36,7 @@ export const SAVE_WIPED_KEY = 'saveWiped'
  */
 let preservedLastOnlineRealMs = null
 /**
- * 保存批次深度。离线重放 180 天会产生上万次 `saveData()`（core/innerCourt/dayLoop 到处都有），
+ * 保存批次深度。离线重放 75 天会产生上万次 `saveData()`（core/innerCourt/dayLoop 到处都有），
  * 每次都是 IndexedDB 加密写入，不吞掉会卡死。批次内直接 return，结束时统一存一次。
  */
 let saveBatchDepth = 0
@@ -352,7 +352,7 @@ export const actions = {
     } else if (this.idleMode !== MODES.GARRISON) {
       // 重放已经推进了当前挂机模式；dayLoop 是上一段镇守的旧状态，先清掉，
       // 回镇守时由 `resumeGarrisonMode` 按「归来时刻」重新接上。
-      // ⚠ 反过来：**镇守模式重放过就不能 reset**，否则 180 天的当日状态白推。
+      // ⚠ 反过来：**镇守模式重放过就不能 reset**，否则整段的当日状态白推。
       this.resetDayLoop()
     }
 

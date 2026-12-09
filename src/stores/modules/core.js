@@ -107,7 +107,7 @@ export const actions = {
     const gained = stopped ? 0 : this.spiritPerGameHour * hoursFromSeconds(gameSeconds)
     this.spirit += gained
     // 离线重放按批调用：`totalCultivationTime` 的语义是「在线 tick 次数 ≈ 现实秒」，
-    // 逐切片加会把 180 天算成几十万秒；离线结束时按练功总时长一次性折算。
+    // 逐切片加会把 75 天算成几十万秒；离线结束时按练功总时长一次性折算。
     if (countTime) this.totalCultivationTime += 1
     // 调试日志（P15.6）：记**产出量**而不是余额变化 —— 灵力紧接着就被打坐花掉了。
     // 关闭时 debugEnsureAccumulator 直接返回 null，这里没有额外开销。

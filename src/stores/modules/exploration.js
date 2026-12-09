@@ -212,7 +212,7 @@ export const actions = {
    *
    * 在线：叙事事件进弹窗队列，奖励等玩家选完才入账。
    * 离线 / 在线加速（`narrative:'auto'`）：直接按 `autoChoice`（默认「相助」）入账，
-   * **不入队、不弹窗** —— 180 天能积压上千个叙事，24× / 168× 下又是 3 / 21 个/现实秒，
+   * **不入队、不弹窗** —— 75 天能积压上千个叙事，24× / 168× 下又是 3 / 21 个/现实秒，
    * 队列上限 3 只会把最旧的挤掉。在线加速用 `logNarratives` 留一行流水，
    * 离线不记（靠离线报告汇总）。
    *
@@ -237,7 +237,7 @@ export const actions = {
           }
           // 丹论「逍遥逐本心」：加速/离线自动走的也是「相助」，一样计数
           if ((ev.narrative.autoChoice || 'help') === 'help') this.noteHelpChoice()
-          // 在线加速时留一行流水（离线 180 天会有上千条，默认不记，靠离线报告汇总）
+          // 在线加速时留一行流水（离线 75 天会有上千条，默认不记，靠离线报告汇总）
           if (logNarratives) {
             const option =
               (ev.narrative.options || []).find(o => o.id === ev.narrative.autoChoice) || null

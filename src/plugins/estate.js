@@ -590,7 +590,7 @@ export const ESTATE_TUNING = {
   autoArt: {
     perLevelPerDay: 1
   },
-  /** 封地流水上限（离线 180 天也不会刷爆） */
+  /** 封地流水上限（离线 75 天也不会刷爆） */
   logLimit: 40
 }
 

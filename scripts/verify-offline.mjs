@@ -1,4 +1,4 @@
-// 离线结算纯函数断言（《模块九》v2.1 · B2；2026-11-05 B1 上限按相位：180 / 1,500 / 1,500）
+// 离线结算纯函数断言（《模块九》v2.1 · B2；2026-12-09 L05 上限 = 现实 2h：75 / 1,800 / 12,600）
 //
 //   node scripts/verify-offline.mjs          完整输出
 //   node scripts/verify-offline.mjs --list   只列标题
@@ -101,11 +101,11 @@ const seeded = seed => () => {
 check('1 现实秒 = 1/96 游戏天', REAL_SECONDS_PER_GAME_DAY, 96)
 check('96 现实秒 = 1 游戏天', offlineGameDaysOf(96), 1)
 check('1 现实小时 = 37.5 游戏天', offlineGameDaysOf(3600), 37.5)
-check('4.8 现实小时 = 180 游戏天（练气配额）', offlineGameDaysOf(4.8 * 3600), 180)
-check('练气上限 180 天（不是旧的 450）', OFFLINE_TUNING.maxGameDays.qi, 180)
-check('超过上限仍返回 180', offlineGameDaysOf(12 * 3600), 180)
+check('2 现实小时 = 75 游戏天（练气配额）', offlineGameDaysOf(2 * 3600), 75)
+check('练气上限 75 天（2026-12-09 L05，旧 180 作废）', OFFLINE_TUNING.maxGameDays.qi, 75)
+check('超过上限仍返回 75', offlineGameDaysOf(12 * 3600), 75)
 check('超过上限 → capped = true', offlineCappedOf(12 * 3600), true)
-check('刚好 180 天 → capped = false', offlineCappedOf(4.8 * 3600), false)
+check('刚好 75 天 → capped = false', offlineCappedOf(2 * 3600), false)
 check('0 现实秒 → 0 天', offlineGameDaysOf(0), 0)
 check('负数现实秒 → 0 天', offlineGameDaysOf(-500), 0)
 check('NaN 现实秒 → 0 天', offlineGameDaysOf('abc'), 0)
@@ -120,10 +120,10 @@ check('脏数据 level=0 按练气处理', offlinePhaseOfLevel(0), OFFLINE_PHASE
 check('练气：1 游戏天 = 96 现实秒', offlineRealSecondsPerGameDayOf(OFFLINE_PHASES.QI), 96)
 check('筑基后：1 游戏天 = 4 现实秒（24×）', offlineRealSecondsPerGameDayOf(OFFLINE_PHASES.FOUNDATION), 4)
 check('金丹：1 游戏天 ≈ 0.571 现实秒（168×）', offlineRealSecondsPerGameDayOf(OFFLINE_PHASES.CORE), 24 / 42)
-// 720 现实秒 ÷ 4 = 180 天，低于 4,320 配额（不被封顶）
+// 720 现实秒 ÷ 4 = 180 天，低于 1,800 配额（不被封顶）
 check('筑基后 720 现实秒 = 180 游戏天（4 秒/天）', offlineGameDaysOf(720, { phase: OFFLINE_PHASES.FOUNDATION }), 180)
 check(
-  '筑基后 1 现实小时 = 900 天（低于 4,320 配额，不截断）',
+  '筑基后 1 现实小时 = 900 天（低于 1,800 配额，不截断）',
   offlineGameDaysOf(3600, { phase: OFFLINE_PHASES.FOUNDATION }),
   900
 )
@@ -134,20 +134,20 @@ check(
   offlineGameSecondsOf(1, { phase: OFFLINE_PHASES.CORE }) / DAY,
   1.75
 )
-// 2026-11-11 R34：上限从过渡值 1,500 抬到原则 A 的目标态（现实 4.8 小时）
+// 2026-12-09 L05：上限从 4.8h 缩到 2h（原则 A 的等比缩放不变：75 / 1,800 / 12,600）
 check(
-  '筑基段上限 = 目标态 4,320 天（4.8 现实小时 / 4 秒一天）',
+  '筑基段上限 = 1,800 天（2 现实小时 / 4 秒一天）',
   OFFLINE_TUNING.maxGameDays.foundation,
-  4320
+  1800
 )
 check(
-  '金丹段上限 = 目标态 30,240 天（4.8 现实小时 / 168×）',
+  '金丹段上限 = 12,600 天（2 现实小时 / 168×）',
   OFFLINE_TUNING.maxGameDays.core,
-  30240
+  12600
 )
-check('练气相位上限 180', offlineMaxGameDaysOf(OFFLINE_PHASES.QI), 180)
-check('筑基相位上限 4,320', offlineMaxGameDaysOf(OFFLINE_PHASES.FOUNDATION), 4320)
-check('金丹相位上限 30,240', offlineMaxGameDaysOf(OFFLINE_PHASES.CORE), 30240)
+check('练气相位上限 75', offlineMaxGameDaysOf(OFFLINE_PHASES.QI), 75)
+check('筑基相位上限 1,800', offlineMaxGameDaysOf(OFFLINE_PHASES.FOUNDATION), 1800)
+check('金丹相位上限 12,600', offlineMaxGameDaysOf(OFFLINE_PHASES.CORE), 12600)
 // 2026-11-11 粗颗粒度块结算：练气逐日，筑基按周，金丹按半年
 // （金丹 180 天是 R34 实测倒推的：30 天 136 秒 → 90 天 77 秒 → 180 天 54 秒）
 check('练气块步长 = 1 天（逐日）', offlineBlockDaysOf(OFFLINE_PHASES.QI), 1)
@@ -160,38 +160,38 @@ check(
   OFFLINE_TUNING.maxWindows >= Math.max(...Object.values(OFFLINE_TUNING.maxGameDays)),
   true
 )
-// 目标态口径：上限必须正好等于「现实 4.8 小时 ÷ 该段速率」
+// 目标态口径：上限必须正好等于「现实 2 小时 ÷ 该段速率」
 check(
-  '筑基上限 = 4.8 现实小时换算出的 4,320 天',
+  '筑基上限 = 2 现实小时换算出的 1,800 天',
   OFFLINE_TUNING.maxGameDays.foundation,
-  Math.round((4.8 * 3600) / offlineRealSecondsPerGameDayOf(OFFLINE_PHASES.FOUNDATION))
+  Math.round((2 * 3600) / offlineRealSecondsPerGameDayOf(OFFLINE_PHASES.FOUNDATION))
 )
 check(
-  '金丹上限 = 4.8 现实小时换算出的 30,240 天',
+  '金丹上限 = 2 现实小时换算出的 12,600 天',
   OFFLINE_TUNING.maxGameDays.core,
-  Math.round((4.8 * 3600) / offlineRealSecondsPerGameDayOf(OFFLINE_PHASES.CORE))
+  Math.round((2 * 3600) / offlineRealSecondsPerGameDayOf(OFFLINE_PHASES.CORE))
 )
 
 // 分段配额（offlinePhasePlanOf）：预算与配额谁先见底就停
-const qiPlan = offlinePhasePlanOf({ realSecondsLeft: 4.8 * 3600, phase: OFFLINE_PHASES.QI })
-check('练气段 4.8h 正好排满 180 天', qiPlan.days, 180)
-check('练气段 4.8h 用掉全部现实秒', qiPlan.realSeconds, 4.8 * 3600)
+const qiPlan = offlinePhasePlanOf({ realSecondsLeft: 2 * 3600, phase: OFFLINE_PHASES.QI })
+check('练气段 2h 正好排满 75 天', qiPlan.days, 75)
+check('练气段 2h 用掉全部现实秒', qiPlan.realSeconds, 2 * 3600)
 check('练气段被配额卡住（cappedByQuota）', qiPlan.cappedByQuota, true)
 const qiShort = offlinePhasePlanOf({ realSecondsLeft: 960, phase: OFFLINE_PHASES.QI })
 check('练气段 960 现实秒 = 10 天（预算先见底）', qiShort.days, 10)
 check('练气段预算未用尽 → cappedByQuota = false', qiShort.cappedByQuota, false)
-const ascPlan = offlinePhasePlanOf({ realSecondsLeft: 4.8 * 3600, phase: OFFLINE_PHASES.FOUNDATION })
-check('筑基段 4.8h 预算正好排满 4,320 天', ascPlan.days, 4320)
-check('筑基段 4,320 天用掉全部现实秒（4.8 小时）', ascPlan.realSeconds, 4.8 * 3600)
+const ascPlan = offlinePhasePlanOf({ realSecondsLeft: 2 * 3600, phase: OFFLINE_PHASES.FOUNDATION })
+check('筑基段 2h 预算正好排满 1,800 天', ascPlan.days, 1800)
+check('筑基段 1,800 天用掉全部现实秒（2 小时）', ascPlan.realSeconds, 2 * 3600)
 const ascQuotaUsed = offlinePhasePlanOf({
-  realSecondsLeft: 4.8 * 3600,
+  realSecondsLeft: 2 * 3600,
   phase: OFFLINE_PHASES.FOUNDATION,
-  daysUsedInPhase: 4320
+  daysUsedInPhase: 1800
 })
 check('筑基段配额用尽 → 不再排天数', ascQuotaUsed.days, 0)
-const corePlan = offlinePhasePlanOf({ realSecondsLeft: 4.8 * 3600, phase: OFFLINE_PHASES.CORE })
-check('金丹段 4.8h 预算正好排满 30,240 天', corePlan.days, 30240)
-check('金丹段 30,240 天用掉全部现实秒（4.8 小时）', Math.round(corePlan.realSeconds), 4.8 * 3600)
+const corePlan = offlinePhasePlanOf({ realSecondsLeft: 2 * 3600, phase: OFFLINE_PHASES.CORE })
+check('金丹段 2h 预算正好排满 12,600 天', corePlan.days, 12600)
+check('金丹段 12,600 天用掉全部现实秒（2 小时）', Math.round(corePlan.realSeconds), 2 * 3600)
 check('空预算 → 0 天', offlinePhasePlanOf({ realSecondsLeft: 0 }).days, 0)
 check('离线游戏秒 = 现实秒 × 900', offlineGameSecondsOf(2), 1800)
 check('不足 60 现实秒不结算', shouldSettleOffline(59), false)
@@ -219,13 +219,13 @@ check('空时长 → 0 个窗口', planOfflineWindows({ fromGameSeconds: 5, game
 
 // ================= 三、报告聚合 =================
 const report = createOfflineReport({
-  realSeconds: 4.8 * 3600,
+  realSeconds: 2 * 3600,
   fromGameSeconds: 10 * DAY,
-  toGameSeconds: 190 * DAY,
+  toGameSeconds: 85 * DAY,
   mode: 'exploration',
   capped: true
 })
-check('报告游戏天数 = 180', report.gameDays, 180)
+check('报告游戏天数 = 75', report.gameDays, 75)
 check('报告 capped 透传', report.capped, true)
 absorbRewards(report, [
   { type: 'spiritual_stone', amount: 120 },
@@ -470,11 +470,11 @@ Object.assign(phaseMock, offlineActions)
 phaseMock.stopSleepFastForward = () => {}
 phaseMock.saveData = () => {}
 phaseMock.settleBathPool = () => {}
-/** 第 100 个游戏天破境筑基（把 level 推到 11） */
+/** 第 50 个游戏天破境筑基（把 level 推到 11；2h 练气预算只有 75 天） */
 phaseMock.advanceDayLoop = function (to) {
   phaseCalls.push(to)
   this.clockGameTime = to
-  if (to >= 100 * DAY && this.level < 11) {
+  if (to >= 50 * DAY && this.level < 11) {
     this.level = 11
     this.realm = '筑基初期'
   }
@@ -486,15 +486,15 @@ phaseMock.advanceFactionReal = () => ({ settled: true })
 phaseMock.paySalaryUpTo = () => 0
 phaseMock.payWifeStipendsUpTo = () => ({})
 
-// 4.8 现实小时 = 练气段最多 180 天；第 100 天破境 → 余下 (17280 − 100×96) 秒按 4 秒/天
-const phaseReport = phaseMock.runOfflineSimulation({ realSeconds: 4.8 * 3600, fromGameSeconds: 0 })
+// 2 现实小时 = 练气段最多 75 天；第 50 天破境 → 余下 (7,200 − 50×96) 秒按 4 秒/天
+const phaseReport = phaseMock.runOfflineSimulation({ realSeconds: 2 * 3600, fromGameSeconds: 0 })
 check('跨境界：分成两段', phaseReport.phases.length, 2)
 check('跨境界：首段是练气', phaseReport.phases[0].phase, OFFLINE_PHASES.QI)
-check('跨境界：练气段走到破境那天就收尾（100 天）', phaseReport.phases[0].days, 100)
+check('跨境界：练气段走到破境那天就收尾（50 天）', phaseReport.phases[0].days, 50)
 check('跨境界：次段是筑基', phaseReport.phases[1].phase, OFFLINE_PHASES.FOUNDATION)
-// R34 抬到目标态后：剩 (17,280 − 9,600) 秒 ÷ 4 = 1,920 天，低于 4,320 配额、预算用完
-check('跨境界：筑基段按 4 秒/天换算，剩 1,920 天', phaseReport.phases[1].days, 1920)
-check('跨境界：总天数 = 100 + 1,920', phaseReport.daysSettled, 2020)
+// 剩 (7,200 − 4,800) 秒 ÷ 4 = 600 天，低于 1,800 配额、预算用完
+check('跨境界：筑基段按 4 秒/天换算，剩 600 天', phaseReport.phases[1].days, 600)
+check('跨境界：总天数 = 50 + 600', phaseReport.daysSettled, 650)
 check('跨境界：预算用完 → 不算触顶', phaseReport.capped, false)
 check(
   '跨境界：日记一句「破境筑基」',
@@ -502,7 +502,7 @@ check(
   true
 )
 
-// 筑基档离线：预算 4.8 小时正好 4,320 天（R34 目标态，预算与配额同时见底）
+// 筑基档离线：预算 2 小时正好 1,800 天（预算与配额同时见底）
 const ascMock = { ...phaseMock }
 Object.assign(ascMock, offlineActions)
 ascMock.level = 11
@@ -520,14 +520,14 @@ ascMock.payWifeStipendsUpTo = () => ({})
 ascMock.stopSleepFastForward = () => {}
 ascMock.saveData = () => {}
 ascMock.settleBathPool = () => {}
-const ascReport = ascMock.runOfflineSimulation({ realSeconds: 4.8 * 3600, fromGameSeconds: 0 })
+const ascReport = ascMock.runOfflineSimulation({ realSeconds: 2 * 3600, fromGameSeconds: 0 })
 check('筑基档：只结算一段', ascReport.phases.length, 1)
 check('筑基档：段相位 = 筑基', ascReport.phases[0].phase, OFFLINE_PHASES.FOUNDATION)
-check('筑基档：4.8h 预算正好排满 4,320 天', ascReport.daysSettled, 4320)
+check('筑基档：2h 预算正好排满 1,800 天', ascReport.daysSettled, 1800)
 check('筑基档：预算用完 → 不算触顶', ascReport.capped, false)
 
 // 跨段（筑基 → 金丹）：2026-11-03 A1 第三档。
-// 第 100 个游戏天结丹，此后按 ≈0.571 现实秒/游戏天换算（R34 后上限 30,240 天，预算先见底）。
+// 第 100 个游戏天结丹，此后按 ≈0.571 现实秒/游戏天换算（2h 上限 12,600 天，预算先见底）。
 const coreMock = { ...phaseMock }
 Object.assign(coreMock, offlineActions)
 coreMock.level = 11
@@ -550,21 +550,21 @@ coreMock.payWifeStipendsUpTo = () => ({})
 coreMock.stopSleepFastForward = () => {}
 coreMock.saveData = () => {}
 coreMock.settleBathPool = () => {}
-const coreReport = coreMock.runOfflineSimulation({ realSeconds: 4.8 * 3600, fromGameSeconds: 0 })
+const coreReport = coreMock.runOfflineSimulation({ realSeconds: 2 * 3600, fromGameSeconds: 0 })
 check('跨段（筑基→金丹）：分成两段', coreReport.phases.length, 2)
 check('跨段（筑基→金丹）：首段是筑基', coreReport.phases[0].phase, OFFLINE_PHASES.FOUNDATION)
 check('跨段（筑基→金丹）：筑基段走到结丹那天就收尾（100 天）', coreReport.phases[0].days, 100)
 check('跨段（筑基→金丹）：次段是金丹', coreReport.phases[1].phase, OFFLINE_PHASES.CORE)
-// 剩 (17,280 − 400) 秒 ÷ (24/42) = 29,540 天，低于 30,240 配额、预算用完
-check('跨段（筑基→金丹）：金丹段按 168× 换算，剩 29,540 天', coreReport.phases[1].days, 29540)
-check('跨段（筑基→金丹）：总天数 = 100 + 29,540', coreReport.daysSettled, 29640)
+// 剩 (7,200 − 400) 秒 ÷ (24/42) = 11,900 天，低于 12,600 配额、预算用完
+check('跨段（筑基→金丹）：金丹段按 168× 换算，剩 11,900 天', coreReport.phases[1].days, 11900)
+check('跨段（筑基→金丹）：总天数 = 100 + 11,900', coreReport.daysSettled, 12000)
 check(
   '跨段（筑基→金丹）：日记一句「结成金丹」',
   coreReport.events.some(e => e.kind === 'good' && e.text.includes('金丹')),
   true
 )
 
-// 练气档离线：4.8 小时正好 180 天，不算触顶
+// 练气档离线：2 小时正好 75 天，不算触顶
 const qiOnlyMock = { ...phaseMock }
 Object.assign(qiOnlyMock, offlineActions)
 qiOnlyMock.level = 10
@@ -581,8 +581,8 @@ qiOnlyMock.payWifeStipendsUpTo = () => ({})
 qiOnlyMock.stopSleepFastForward = () => {}
 qiOnlyMock.saveData = () => {}
 qiOnlyMock.settleBathPool = () => {}
-const qiOnlyReport = qiOnlyMock.runOfflineSimulation({ realSeconds: 4.8 * 3600, fromGameSeconds: 0 })
-check('练气档：180 天整', qiOnlyReport.daysSettled, 180)
+const qiOnlyReport = qiOnlyMock.runOfflineSimulation({ realSeconds: 2 * 3600, fromGameSeconds: 0 })
+check('练气档：75 天整', qiOnlyReport.daysSettled, 75)
 check('练气档：刚好用满预算 → 不算触顶', qiOnlyReport.capped, false)
 
 // ---------- 讣告去重（2026-10-28） ----------

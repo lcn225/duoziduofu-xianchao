@@ -152,7 +152,7 @@ export const addUnits = (list = [], item, units = 1) => {
  * 堆叠索引：`list → { map: 堆叠键 → 下标, len: 建索引时的数组长度 }`。
  *
  * 为什么需要（2026-11-11 真档实测）：`gainInto` 原来每次掉落都对整个背包做
- * `findIndex` + 逐条 `isStackable/stackKeyOf`。1,500 游戏天的离线重放里家族工作
+ * `findIndex` + 逐条 `isStackable/stackKeyOf`。长档离线重放里家族工作
  * 天天掉灵植/法器，真实金丹档（1,338 条背包 / 1,436 子嗣）光入栈就 **119 秒**，
  * 占离线结算的 58%。
  *
@@ -191,7 +191,7 @@ const rebuildStackIndex = (list, entry) => {
  * 原地入栈（**会改入参**）：给「每掉一次就该加一件」的热路径用。
  *
  * 为什么不直接用 `addUnits`：那个每次返回新数组，一次掉落在 5,000 条的背包上是 O(n) 拷贝；
- * 离线重放（180 天、每段都有掉落）会把这点开销放大成秒级。
+ * 离线重放（75 天、每段都有掉落）会把这点开销放大成秒级。
  * 这里的 `list` 是 Pinia 的响应式数组，原地 push / 改 count 一样能触发更新。
  *
  * @returns 是否并入了已有的堆（false = 新开了一条）

@@ -7,9 +7,9 @@
 //   1. **绝不调 `advance()` / `skipTo()`** —— 它们会补触发 day / month 边界钩子，
 //      而离线游标自己已经显式调过内宅日结与月俸，两套一起就是双重结算。
 //   2. **按 00:00 切窗、单段 ≤24 游戏小时** —— `stepDay` 有 128 次阶段转换的保险丝，
-//      一次丢 1,500 天进去会静默丢进度。
+//      一次丢上万天进去会静默丢进度。
 //   3. **报告只信快照差与 action 返回值** —— `dayLoop.log` 上限 40、内宅流水上限 50，
-//      1,500 天必然覆盖，从日志反推一定是错的。
+//      长档必然覆盖，从日志反推一定是错的。
 
 import { MODES } from '../../plugins/idleMode.js'
 import { locationById, TUNING as EXP_TUNING, addRewardStats } from '../../plugins/exploration.js'
@@ -96,9 +96,8 @@ export const getters = {
  *   · 没变 → 这一段已经用掉预算或配额，结算结束。
  * 所以「下线时练气、离线期间筑基」不是按最终境界一刀切，而是每段各记各的账。
  *
- * ⚠ **筑基 / 金丹段的配额是过渡值 1,500 天**（2026-11-05 B1-a）：
- *   原则 A 的目标态是「现实时长对齐」= 1,500 只是「结算 ≤60 秒」的性能天花板，
- *   R34 聚合引擎落地后抬到 4,320 / 30,240（见 `OFFLINE_TUNING.maxGameDays`）。
+ * ⚠ **上限单位仍按原则 A（现实时长对齐）**，2026-12-09 L05 起 T = 2 小时：
+ *   练气 75 / 筑基 1,800 / 金丹 12,600 游戏天（见 `OFFLINE_TUNING.maxGameDays`）。
  */
 function replayOfflineSimulation({ realSeconds = 0, fromGameSeconds = 0 } = {}) {
   const from = Math.max(num(fromGameSeconds), 0)
@@ -228,7 +227,7 @@ export const actions = {
    *
    * `stopAtPhaseChange`（P55-c）：逐窗检查境界，跨过筑基就**当场收尾**，
    * 把剩下的现实秒预算交给上面按新段位速率重新换算 —— 否则一次离线会把整段
-   * 练气段配额（180 天 × 96 秒）吃光，玩家破境反而少拿。
+   * 练气段配额（75 天 × 96 秒）吃光，玩家破境反而少拿。
    *
    * @returns 实际推进到的游戏秒（可能小于 `to`，见 `stopAtPhaseChange`）
    */
@@ -398,7 +397,7 @@ export const actions = {
     const exp = this.exploration
     const location = exp?.locationId ? locationById(exp.locationId) : null
     if (!location) {
-      // 地点被删 / 数据坏了：退回镇守口径，别让玩家 1,500 天白等
+      // 地点被删 / 数据坏了：退回镇守口径，别让玩家白等
       return this.settleOfflineGarrison({ from, to, report })
     }
     const ctx = {
@@ -528,7 +527,7 @@ export const actions = {
     let cursor = from
     let guard = 0
 
-    // 安全阀按「一个窗口一次」的量级走：1,500 天的配额下最多也就千余趟，
+    // 安全阀按「一个窗口一次」的量级走：长档配额下也就数千趟，
     // 沿用写死的 400 会静默截断（与 `planOfflineWindows` 的 maxWindows 同一个坑）。
     while (cursor < to - 1e-9 && guard < OFFLINE_TUNING.maxWindows && !report.pausedByFall) {
       guard += 1
@@ -727,7 +726,7 @@ export const actions = {
       this.advanceEstateDay(midnight, { silent: true })
       // 模块五飞鹰门：任务到点结算 + 周/月任务池刷新。
       // ⚠ 它按**墙钟**算现实秒（96 现实秒 = 一游戏天），不用 `midnight` ——
-      //   第一次调用就把离线经过的现实时间补上（上限 ≈4.8 小时），后续近似 0。
+      //   第一次调用就把离线经过的现实时间补上（飞鹰门步长上限 ≈4.8 小时），后续近似 0。
       this.advanceFactionReal(Date.now(), { silent: true })
       this.paySalaryUpTo(midnight, { announce: false })
       // B6（2026-11-14）：逐日补的路径也带月饷（`lastMonth` 没变时是 no-op）
