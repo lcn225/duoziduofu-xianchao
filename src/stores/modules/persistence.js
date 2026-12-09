@@ -744,6 +744,15 @@ export const actions = {
   // 导入存档数据
   async importData(encryptedData) {
     try {
+      /**
+       * ⚠ **先验后写**（L06，2026-12-09）：损坏 / 空 / 版本不符的导入必须在这里就报错退回，
+       * 不能先覆盖再让 `initializePlayer` 把档作废 —— 那样 UI 会先弹「导入成功」，
+       * 玩家以为换档成功，实际是拿损坏文件把现有存档冲掉了。校验通过才落库。
+       */
+      const decrypted = await decryptData(encryptedData)
+      if (!decrypted || !validateData(decrypted)) {
+        throw new Error('存档文件损坏、为空或版本不兼容')
+      }
       await GameDB.setData('playerData', encryptedData)
       this.$reset()
       await this.initializePlayer()

@@ -253,6 +253,28 @@ check(
   true
 )
 
+// ---------- 导入存档：先验后写 / 作废提示时序（L06，2026-12-09）----------
+// 两条都是「错了会静默丢档」的：坏档导入先覆盖再作废（UI 还报成功）、
+// 作废提示在异步读档之前读标记（永远不显示）。继续用静态扫描（store 在 Node 里起不来）。
+check(
+  '静态：导入先解密 + 校验，校验通过才落库',
+  /decryptData\(encryptedData\)[\s\S]{0,200}?validateData\(decrypted\)[\s\S]{0,300}?GameDB\.setData\('playerData', encryptedData\)/.test(
+    persistenceSource
+  ),
+  true
+)
+const appSource = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
+check(
+  '静态：存档作废提示在读档完成之后读标记',
+  /initializePlayer\(\)\.then\(\(\) => \{[\s\S]{0,400}?SAVE_WIPED_KEY/.test(appSource),
+  true
+)
+check(
+  '静态：onMounted 不再提前读作废标记',
+  /onMounted\(\(\) => \{[\s\S]{0,200}?SAVE_WIPED_KEY/.test(appSource),
+  false
+)
+
 // ---------- 输出 ----------
 if (LIST) {
   for (const label of labels) console.log(`[LIST] ${label}`)

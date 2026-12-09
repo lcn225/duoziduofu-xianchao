@@ -39,8 +39,8 @@
                   style="margin-bottom: 16px"
                   @close="saveWiped = false"
                 >
-                  因版本更新，旧存档与新的修行系统不兼容，已重置为<strong>练气一层</strong>的新档。
-                  这不是丢档，是契合度体系整体重做的必要代价。
+                  旧存档无法读取（可能已损坏，或与当前版本不兼容），已重置为<strong>练气一层</strong>的新档。
+                  如果手上有之前导出的存档文件，可在设置页重新导入。
                 </n-alert>
                 <n-alert
                   v-if="playerStore.isInjured && route.path !== '/'"
@@ -323,6 +323,15 @@
     gameStarted = true
     playerStore.initializePlayer().then(() => {
       isLoading.value = false
+      /**
+       * 存档被作废（版本不兼容 / 损坏）时解释一句（L06，2026-12-09 修时序）。
+       * ⚠ 必须在读档**完成之后**读标记：`initializePlayer` 是异步的，
+       *   原先放在 onMounted 里的检查跑在它前面，标记还没落下 ⇒ 提示永远不显示。
+       */
+      if (localStorage.getItem(SAVE_WIPED_KEY) === '1') {
+        saveWiped.value = true
+        localStorage.removeItem(SAVE_WIPED_KEY)
+      }
       // ⚠ P12.3：时钟必须在**读档完成之后**启动。之前放在 onMounted 里，
       //   旧档还没回灌就开始按默认 state tick，会先跑掉一段进度甚至覆盖存档。
       playerStore.startClock()
@@ -397,12 +406,7 @@
   const disposeTabLock = () => tabLock.dispose()
 
   onMounted(() => {
-    // 游戏时钟在读档完成后的 initializePlayer().then 里启动（见上，P12.3）。
-    // 存档因版本更新被清掉时解释一句
-    if (localStorage.getItem(SAVE_WIPED_KEY) === '1') {
-      saveWiped.value = true
-      localStorage.removeItem(SAVE_WIPED_KEY)
-    }
+    // 游戏时钟 / 存档作废提示都在读档完成后的 initializePlayer().then 里（见上，P12.3 / L06）。
     window.addEventListener('pagehide', saveOnHide)
     // 放在 saveOnHide 之后：先兜底落盘，再放锁（就算顺序反了，冻结页的写盘门也会拦住）
     window.addEventListener('pagehide', disposeTabLock)
