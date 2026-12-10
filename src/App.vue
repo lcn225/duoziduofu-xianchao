@@ -42,6 +42,17 @@
                   旧存档无法读取（可能已损坏，或与当前版本不兼容），已重置为<strong>练气一层</strong>的新档。
                   如果手上有之前导出的存档文件，可在设置页重新导入。
                 </n-alert>
+                <!-- 落盘失败（L07 §3.11）：第 2 档横幅，不挡操作、不暂停时钟；
+                     下一次成功落盘（节流器自动重试）后自动消失。 -->
+                <n-alert
+                  v-if="saveStatus.failed"
+                  type="error"
+                  show-icon
+                  style="margin-bottom: 16px"
+                >
+                  存档写入失败：浏览器可能空间不足，或处于隐私模式。
+                  这一段进度还没保存成功；请清理空间后继续挂机，或先在设置页导出存档。
+                </n-alert>
                 <n-alert
                   v-if="playerStore.isInjured && route.path !== '/'"
                   type="error"
@@ -271,6 +282,7 @@
   import { formatSecular, formatSpiritual } from './plugins/currency'
   import { unitsOf } from './plugins/stacks'
   import { SAVE_WIPED_KEY } from './stores/modules/persistence'
+  import { saveStatus } from './plugins/saveStatus'
   import { tabLock } from './plugins/tabLock'
   import TimeStatusIndicator from './components/TimeStatusIndicator.vue'
   import BirthModal from './components/BirthModal.vue'

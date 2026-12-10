@@ -6,6 +6,7 @@ import { shouldSettleOffline } from '../../plugins/offlineSimulation'
 import { MODES } from '../../plugins/idleMode'
 import { createSaveScheduler } from '../../plugins/saveThrottle'
 import { tabLock } from '../../plugins/tabLock'
+import { markSaveFailed, clearSaveFailed } from '../../plugins/saveStatus'
 import {
   mapLegacyRealmLevel,
   legacyMaxCultivationOf,
@@ -720,12 +721,17 @@ export const actions = {
     if (!encryptedData) {
       // 抛出去让节流器保持「脏」并重试；这里只负责说清楚原因
       console.error('数据加密失败')
+      markSaveFailed('encrypt failed')
       throw new Error('encrypt failed')
     }
     try {
       await GameDB.setData('playerData', encryptedData)
+      clearSaveFailed()
     } catch (error) {
       console.error('数据保存失败:', error)
+      // 玩家可见提示（L07 §3.11）：写盘失败不能让玩家以为“已经存好了”。
+      // 节流器仍会标脏重试；横幅在 App.vue，成功落盘后自动消失。
+      markSaveFailed(error?.message || 'IndexedDB write failed')
       throw error
     }
   },
