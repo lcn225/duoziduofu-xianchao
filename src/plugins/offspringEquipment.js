@@ -23,10 +23,10 @@ export const OFFSPRING_EQUIP_SLOTS = ['weapon', 'body']
 /** 槽位键 → 子嗣侧叫法（攻 / 防，与《装备系统》§十一 的表一致） */
 export const OFFSPRING_EQUIP_SLOT_NAME = { weapon: '攻', body: '防' }
 
-/** 未开放的两个槽（占位说明，UI 直接渲染） */
+/** 尚未开放的两个槽（说明文案，UI 直接渲染） */
 export const OFFSPRING_LOCKED_SLOTS = [
-  { key: 'companion', name: '同参', note: '只提供契合度，等课题 B（P37）' },
-  { key: 'beast', name: '灵兽', note: '独立出战单位（P43：秘境第 5 坑，不挂在子嗣身上）' }
+  { key: 'companion', name: '同参', note: '同参只添契合，暂不在此着装' },
+  { key: 'beast', name: '灵兽', note: '灵兽自有出战之所，不系于子嗣身上' }
 ]
 
 /**

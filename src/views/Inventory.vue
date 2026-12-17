@@ -899,7 +899,7 @@
                按 P52 B5 只做「置灰 + 未开放」，不动 plugins/equipment.js 的根因。
                disabled 的 n-button 不触发鼠标事件，所以这里不挂 tooltip（要挂得外面包 span）。 -->
           <n-button type="info" disabled>
-            洗练（未开放）
+            洗练（后续版本开放）
           </n-button>
         </n-space>
         <n-space>
@@ -1576,7 +1576,7 @@
   // 洗练石因此只进不出。解封时连同根因一起修（见《下一步》P34）。
   const handleReforgeEquipment = () => {
     if (!selectedEquipment.value) return
-    message.warning('洗练暂未开放')
+    message.warning('洗练将在后续版本开放')
   }
 
   // 确认洗练结果
