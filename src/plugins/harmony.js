@@ -1,8 +1,12 @@
-// 连乘契合度：修行系统的唯一真源
+// 契合度：修行系统的唯一真源
 //
-//   综合契合度 = 功法契合 × 同参契合 × 灵地契合                  每维归一到 [0,1]
+//   综合契合度 = 功法契合 × 同参契合                              每维归一到 [0,1]
 //   修炼速度   = 灵地基础产出 × (0.98 + SpeedFit × 0.32) × spiritRate
 //                × 本命数量系数 × 行功带宽 × (1 + 子嗣修炼加成) × 门控补偿
+//
+// ⚠ 2026-12-17 批次 22「换地图」：灵地契合恒 1.0，三维连乘退化为二维（功法×同参）。
+//   灵地变成进度标记（解锁新 tier 自动切换），不再是「选对/选错」的决策；
+//   `spiritLand` 字段仍返回 1.0，供三维雷达图显示（UI 口径不变）。
 //
 // 三维里**只有同参**换了口径（2026-10-28 B7）：从六档离散值改成三层标签重合度，
 // 公式在 `tagHarmony.js`，这里只做「对本命集合取最高」的转发。
@@ -421,26 +425,29 @@ export const calcFateItemHarmony = practice => {
 }
 
 /**
- * 灵地契合 = max(匹配百分比, 0.2)。
+ * 灵地契合**恒 1.0**（2026-12-17 批次 22「换地图」，用户拍板）。
  *
- * 保底是连乘的必要件：0 会把综合契合度整个归零，玩家换错灵地后连「还差多少」
- * 都看不出来。灵地品阶仍然只管基础产出，**不进契合度**。
+ * 旧口径 max(匹配%, 0.2) 让灵地成为「唯一解查表」：12 块地只有全匹配 1.0 与保底 0.2，
+ * 选地不是决策。改后灵地退化为**进度标记**，属性匹配不再有任何意义；
+ * 门槛表本就按灵地 1.0 标定，这条改动不动门槛、不动宪法第二章。
+ *
+ * `landFit` / `TUNING.spiritLand.minFit` 保留为**废弃口径**，只为老断言与可能的外部引用，
+ * 不要再在新代码里调用；灵地品阶仍只管基础产出（`spiritLandOutputOf`），不进契合度。
  */
-export const calcSpiritLandHarmony = practice => {
-  const land = SPIRIT_LAND_MAP[practice?.spiritLand?.current]
-  if (!land) return 0
-  return Math.max(landFit(land, playerElements(practice)), TUNING.spiritLand.minFit)
-}
+export const calcSpiritLandHarmony = () => 1
 
 /**
- * 连乘 + 综合。**只有一套口径**：门槛与修炼速度都读它
+ * 二维连乘 + 综合。**只有一套口径**：门槛与修炼速度都读它
  * （GateFit = SpeedFit，2026-10-31 P56-a 合并，见文件顶部）。
+ *
+ * 2026-12-17 批次 22：灵地那维恒 1.0、`total` 退化为 `功法 × 同参`。
+ * `spiritLand` 字段仍返回（UI 三维雷达图第三栏显示恒 100%，防原作后续变化）。
  */
 export const calcHarmony = practice => {
   const qiArt = calcQiArtHarmony(practice)
   const fateItem = calcFateItemHarmony(practice)
   const spiritLand = calcSpiritLandHarmony(practice)
-  return { qiArt, fateItem, spiritLand, total: qiArt * fateItem * spiritLand }
+  return { qiArt, fateItem, spiritLand, total: qiArt * fateItem }
 }
 
 /** 速度里的契合度项：0.7 + 契合度 × 0.6。**不是**灵力倍率，别当倍率用 */

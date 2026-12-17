@@ -426,12 +426,19 @@ check(
   'feiying_village,kuaizi_hut,xiaojiashan_waist'
 )
 check(
-  '★桂冈 5 阶路线（木屋→兽栏→谷心→秘库）全部 100% 匹配',
+  '★桂冈 5 阶路线（木屋→兽栏→谷心→秘库）契合均 1.0',
   ['kuaizi_hut', 'wanshou_valley', 'wanshou_valley_core', 'feiying_secret']
     .map(id => calcSpiritLandHarmony({ ...base, spiritLand: { ...base.spiritLand, current: id } }))
     .join('/'),
   '1/1/1/1'
 )
+// 2026-12-17 批次22「换地图」：契合恒 1.0 —— 不匹配地、保底地、空灵地都=1.0
+check(
+  '★契合恒 1.0：12 块灵地（含不匹配地）全部 1.0',
+  SPIRIT_LANDS.every(l => calcSpiritLandHarmony({ ...base, spiritLand: { ...base.spiritLand, current: l.id } }) === 1),
+  true
+)
+check('★契合恒 1.0：空灵地（无 current）也=1.0', calcSpiritLandHarmony({ spiritLand: {} }), 1)
 check(
   '★金丹门槛可达：存在三阶兽器地（妖兽地界兽栏）',
   SPIRIT_LANDS.some(l => l.tier === '3' && l.elements.beast > 0 && l.elements.vessel > 0),
@@ -488,7 +495,8 @@ check('标签权重·中层 = 0.4', TAG_WEIGHTS.mid, 0.4)
 check('标签权重·底层 = 0.25', TAG_WEIGHTS.base, 0.25)
 check('非原物封顶 = 0.95', COMPANION_CAP, 0.95)
 check('★六档枚举已删除（TUNING 里没有 fateItem）', 'fateItem' in TUNING, false)
-check('灵地保底 = 0.2', TUNING.spiritLand.minFit, 0.2)
+// 批次22：保底常量与 landFit 保留为废弃口径（只为外部兼容），实际契合恒 1.0
+check('灵地保底常量保留 = 0.2（废弃口径，不再参与计算）', TUNING.spiritLand.minFit, 0.2)
 
 // 标签数据本身：494 件三层齐全，三阶以上必须有顶层（《同参标签契合度》§2.1）
 const TAG_IDS = Object.keys(ITEM_TAGS)
@@ -602,9 +610,9 @@ check('topWordHits 无关系词返回 false', topWordHits('坚固', '月华'), f
 const open = calcHarmony(base)
 check('开局·功法契合（桂氏练气篇 qi_mid 0.21，0 时长）', open.qiArt, 0.21)
 check('开局·同参契合（饕餮纹盾 vs 玉牌 = 1.65/3.05）', open.fateItem, 1.65 / 3.05)
-check('开局·灵地契合（快子峰完美匹配）', open.spiritLand, 1.0)
-check('开局·综合契合度 = 0.21 × 0.541 × 1.00', open.total, 0.21 * (1.65 / 3.05))
-check('开局·综合 = 连乘重算', open.total, mul(open.qiArt, open.fateItem, open.spiritLand))
+check('开局·灵地契合恒 1.0（批次22，快子峰）', open.spiritLand, 1.0)
+check('开局·综合契合度 = 0.21 × 0.541（二维，灵地退化）', open.total, 0.21 * (1.65 / 3.05))
+check('开局·综合 = 二维连乘（功法×同参）', open.total, open.qiArt * open.fateItem)
 check('★旧权重表已随连乘重构删除', 'weights' in open, false)
 check('开局·本命已不是契合度维度', 'destiny' in open, false)
 // 2026-10-28 B7：开局五件的 affinity 硬编删除，全部按标签现算
@@ -1035,13 +1043,13 @@ check(
   pct((CORE_AT(20) + UNIVERSAL_04) * FIT_KAN)
 )
 
-// ---------- 4. 反向断言：灵地保底与连乘惩罚 ----------
+// ---------- 4. 反向断言：灵地恒 1.0（批次22）—— 选地对契合度已零影响 ----------
 
 const zhengjia = calcSpiritLandHarmony({ ...base, spiritLand: { ...base.spiritLand, current: 'zhengjia_core' } })
-check('郑家核心（木）对桂冈原始匹配 = 0%', landFit(SPIRIT_LAND_MAP.zhengjia_core, playerElements(base)), 0)
-check('★灵地保底：木属性灵地也按 20% 算', zhengjia, 0.2)
+check('郑家核心（木）对桂冈原始匹配仍 = 0%（landFit 废弃口径保留）', landFit(SPIRIT_LAND_MAP.zhengjia_core, playerElements(base)), 0)
+check('★契合恒 1.0：木属性灵地不再按 20%，同样 1.0', zhengjia, 1.0)
 const atCore = mul(coreArtHarmony(), COMPANION_CAP, zhengjia)
-check('★带木属性三阶灵地·金丹综合 0.144 < 0.76', atCore < getBreakthroughRequirement(21), true,
+check('★换地图后木地=兽栏：金丹综合 0.722 < 0.76（门槛不变）', atCore < getBreakthroughRequirement(21), true,
   `${pct(atCore)} vs ${pct(getBreakthroughRequirement(21))}`)
 
 const wanshou = calcSpiritLandHarmony({ ...base, spiritLand: { ...base.spiritLand, current: 'wanshou_valley' } })
@@ -1071,13 +1079,19 @@ check(
 check('本命快照带标签（子嗣本命靠它算同参）', Array.isArray(ITEM_TAGS.dao_back_boar.top), true)
 check('★FATE_ITEM_TIER_COEFF 已整表删除', 'FATE_ITEM_TIER_COEFF' in (await import('../src/plugins/tiers.js')), false)
 
-// P56-b（2026-11-01）：灵地改 5 阶名义产出 20/50/80/110/140，键 `'1'`~`'5'`。
+// P56-b（2026-11-01）灵地 5 阶名义产出；2026-12-17 批次 22 拉平非基准档：
+// 一/二/三阶（练气/筑基/金丹标定基准）20/50/80 分毫不动，四/五阶改 128/205（×1.6 等比）。
 // 代码系数 = 名义 × 0.075，一阶 = 1.5（与旧快子峰相等，练气节奏不动）。
-check('★灵地名义产出·五阶 = 140', LAND_OUTPUT['5'], 140)
-check('★灵地名义产出·一阶 = 20', LAND_OUTPUT['1'], 20)
+check('★灵地名义产出·五阶 = 205（批次22 拉平）', LAND_OUTPUT['5'], 205)
+check('★灵地名义产出·四阶 = 128（批次22 拉平）', LAND_OUTPUT['4'], 128)
+check('★灵地名义产出·一阶 = 20（基准档不动）', LAND_OUTPUT['1'], 20)
+check('★灵地名义产出·二阶 = 50（基准档不动）', LAND_OUTPUT['2'], 50)
+check('★灵地名义产出·三阶 = 80（基准档不动）', LAND_OUTPUT['3'], 80)
+check('★四阶 = 三阶 ×1.6', LAND_OUTPUT['4'] / LAND_OUTPUT['3'], 1.6)
+check('★五阶 = 四阶 ×1.6（取整后 1.6016）', Math.abs(LAND_OUTPUT['5'] / LAND_OUTPUT['4'] - 1.6) < 0.01, true)
 check('★灵地产出系数·一阶 = 1.5（旧快子峰同值）', landOutput(SPIRIT_LAND_MAP.kuaizi_hut), 1.5)
 check('★灵地产出系数·二阶 = 3.75', landOutput(SPIRIT_LAND_MAP.feiying_cave), 3.75)
-check('★灵地产出系数·五阶 = 10.5', landOutput(SPIRIT_LAND_MAP.feiying_secret), 10.5)
+check('★灵地产出系数·五阶 = 15.375（205×0.075）', landOutput(SPIRIT_LAND_MAP.feiying_secret), 15.375)
 check('灵地四阶 ≥ 三阶', isTierAtLeast('4', '3'), true)
 check('一阶 不满足三阶要求', isTierAtLeast('1', '3'), false)
 check('物品阶串不再当灵地阶用（1中 ≠ 一阶）', isTierAtLeast('1中', '1'), false)

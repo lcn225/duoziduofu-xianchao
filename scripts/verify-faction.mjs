@@ -735,13 +735,26 @@ check(
   'true|false'
 )
 check('剧情：第二步境界不够（练气九层）', storyMock.completeStoryQuest('story_valley').ok, false)
-check('剧情：重复完成幂等', storyMock.completeStoryQuest('story_cave').done, true)
-check('剧情：幂等不重复扣点', storyMock.faction.contribution, 20)
+
+// 2026-12-17 批次22「换地图」：解锁新 tier → 自动迁往该批代表地（只升不降）
+check('★换地图：第一步完成后自动迁往二阶地', s1.switchedTo, 'feiying_cave')
+check('★换地图：current 已切到二阶地', storyMock.practice.spiritLand.current, 'feiying_cave')
+check('幂等返回不带 switchedTo（老档不补切）', storyMock.completeStoryQuest('story_cave').switchedTo, undefined)
+check('幂等不改变 current', storyMock.practice.spiritLand.current, 'feiying_cave')
+
+// 只升不降：已手动切到更高 tier 后，完成低 tier 任务不回退
+const storyMock3 = makeMock({ level: 9, practice: { spiritLand: { current: 'feiying_secret', unlocked: ['feiying_secret'] } } })
+storyMock3.faction.contribution = 200
+const s3 = storyMock3.completeStoryQuest('story_valley')
+check('★换地图：已手动在五阶，完成二阶任务不回退', s3.switchedTo, null)
+check('★换地图：current 保持五阶', storyMock3.practice.spiritLand.current, 'feiying_secret')
 
 const storyMock2 = makeMock({ level: 9, practice: { spiritLand: storyLandState() } })
 storyMock2.faction.contribution = 200
 const s2 = storyMock2.completeStoryQuest('story_valley')
 check('剧情：第二步解锁三阶 2 块', s2.lands.length, 2)
+check('★换地图：第二步自动迁往三阶代表地', s2.switchedTo, 'zhengjia_core')
+check('★换地图：第二步 current = 三阶地', storyMock2.practice.spiritLand.current, 'zhengjia_core')
 check(
   '剧情：三阶兽器地可用于金丹门槛',
   isTierAtLeast(SPIRIT_LAND_MAP.wanshou_valley.tier, '3'),

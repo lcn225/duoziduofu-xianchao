@@ -11,7 +11,7 @@
         </template>
         <b>修炼在「镇守」的练功环节自动进行（自动打坐、自动突破）；本页只做配置与数据查看。</b>
         <br />
-        综合契合度 = 功法 × 同参 × 灵地（连乘，任何一项短板都会把整体拉低），它决定门槛能否达标；
+        综合契合度 = 功法 × 同参（连乘；灵地自 2026-12-17 起恒 100%，已退化为进度标记），它决定门槛能否达标；
         速度由灵地基础产出驱动。普通小境界积满修为即可突破，门槛节点（练气三/六/九层、
         筑基一/四/七/十层、金丹一/四/七/九层）还需契合度达标，筑基起还要求灵地品阶。
         本命决定灵根，也决定同参该找什么标签，灵气共 7 类
@@ -66,7 +66,7 @@
         <template v-if="gateHintDimension">
           提升空间最大的是
           <b>{{ gateHintDimension.name }}（这一维拉满，综合最多还能提升 {{ pct(gateHintDimension.potential) }}）</b>
-          —— 试试改修更匹配的功法、换个更接近本命的同参，或迁往属性相合的灵地。
+          —— 试试改修更匹配的功法，或换个更接近本命的同参（灵地契合已恒为 100%）。
         </template>
         <!-- 2026-11-22 S1：门槛不认书名 —— 别让玩家以为「必须《双根御兽篇》」 -->
         <template v-if="gateHintDimension?.key === 'qiArt'">
@@ -79,7 +79,7 @@
         <template v-if="playerStore.cultivation >= playerStore.maxCultivation">
           <br />
           <n-text depth="3" style="font-size: 12px">
-            修为已满，此时练功只涨功法熟练度、不再产灵力（脱困靠练心法抬契合度 / 换同参 / 换灵地）。
+            修为已满，此时练功只涨功法熟练度、不再产灵力（脱困靠练心法抬契合度 / 换同参）。
           </n-text>
         </template>
       </n-alert>
@@ -300,8 +300,7 @@
                 <span class="hint">{{ landElementText(item.elements) }} · 基础产出 {{ landNominalOutput(item) }}</span>
               </div>
               <div class="meta-line">
-                <span>契合 {{ pct(item.preview) }}</span>
-                <span class="hint">{{ item.description }}</span>
+                <span class="hint">契合恒定 100% · {{ item.description }}</span>
               </div>
             </template>
           </SwitchList>

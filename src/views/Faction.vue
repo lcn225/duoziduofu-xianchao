@@ -553,8 +553,13 @@
       warnFactionFailure({ message: result.message || '无法了结' })
       return
     }
+    const moveTip = result.switchedTo
+      ? `，已自动迁往「${SPIRIT_LAND_MAP[result.switchedTo]?.name || result.switchedTo}」`
+      : ''
     message.success(
-      result.done ? '这一步已经了结了' : `了结「${q.name}」，解锁 ${result.lands.length} 处灵地`
+      result.done
+        ? '这一步已经了结了'
+        : `了结「${q.name}」，解锁 ${result.lands.length} 处灵地${moveTip}`
     )
   }
 

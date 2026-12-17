@@ -11,7 +11,7 @@
 //
 // 时间：刷新与结算都挂在 clock 的 **day 钩子**（与内宅、封地同一处 00:00 边界），
 // 离线重放走 `settleOfflineMidnightsBetween`，也是同一条路。
-import { PLAYER_FATES, QI_ART_MAP, QI_ARTS } from '../../plugins/cultivationData.js'
+import { PLAYER_FATES, QI_ART_MAP, QI_ARTS, SPIRIT_LAND_MAP } from '../../plugins/cultivationData.js'
 import { ART_ENTRY_MANUALS, STARTER_ARTS } from '../../plugins/arts.js'
 import {
   ITEM_POOL,
@@ -465,8 +465,25 @@ export const actions = {
     this.pushFactionLog(
       `「${quest.name}」了结，得灵地 ${granted.length} 处，耗 ${quest.cost} 贡献点`
     )
+
+    // 2026-12-17 批次 22「换地图」：灵地契合恒 1.0，解锁只带来产出（tier）。
+    // 解锁到更高 tier 时自动迁往该批代表地 —— 只升不降：玩家若已手动切到更高地，
+    // 不会被后来完成的任务拉回。老档不补切：只有本次新解锁（granted 非空）才触发。
+    let switchedTo = null
+    let bestTier = Number(SPIRIT_LAND_MAP[this.practice.spiritLand.current]?.tier) || 1
+    for (const id of granted) {
+      const tier = Number(SPIRIT_LAND_MAP[id]?.tier) || 1
+      if (tier > bestTier) {
+        bestTier = tier
+        switchedTo = id
+      }
+    }
+    if (switchedTo) {
+      this.practice.spiritLand.current = switchedTo
+      this.pushFactionLog(`灵地契合恒定，已自动迁往「${SPIRIT_LAND_MAP[switchedTo].name}」`)
+    }
     this.saveData()
-    return { ok: true, done: false, lands: granted }
+    return { ok: true, done: false, lands: granted, switchedTo }
   },
 
   pushFactionLog(text, at = this.clockGameTime) {
