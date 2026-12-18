@@ -4,7 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>桂冈族谱生成器 · 多子多福</title>
-    <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+    <!-- ECharts 5.5.0 本地版（public/vendor/echarts.min.js），不依赖 jsDelivr，国内可离线打开 -->
+    <script src="vendor/echarts.min.js"></script>
     <style>
       /* 独立静态页：不依赖游戏构建，双击就能开，也可由游戏内「导出族谱」旁链接进来 */
       :root {
@@ -144,7 +145,7 @@
       const btnReset = document.getElementById('reset')
       const btnSave = document.getElementById('save')
 
-      // 懒初始化：CDN 没加载出来时 echarts 是 undefined，这里直接 init 会把整个脚本带走，
+      // 懒初始化：echarts 没加载出来（本地文件缺失 / 被拦）时是 undefined，这里直接 init 会把整个脚本带走，
       // 连「为什么没图」的提示都显示不了。
       let chart = null
       const chartOf = () => {
@@ -307,7 +308,7 @@
 
       const loadJson = text => {
         if (typeof echarts === 'undefined') {
-          showError('图表库没加载出来：本页需要联网（ECharts 走 jsDelivr CDN）。')
+          showError('图表库没加载出来：请确认 clan-tree.html 同级的 vendor/echarts.min.js 存在（本页已改为本地加载，无需联网）。')
           return
         }
         let parsed
