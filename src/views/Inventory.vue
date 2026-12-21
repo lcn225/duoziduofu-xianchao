@@ -358,7 +358,7 @@
                 <div class="inv-sum-row">
                   <span class="inv-sum-key">总览</span>
                   <span class="inv-sum-item">{{ specialList.length }} 种 · {{ fmtUnits(specialUnits) }} 件</span>
-                  <span class="inv-sum-item is-dim">用途未知，暂不可使用（待开放）</span>
+                  <span class="inv-sum-item is-dim">用途未知，暂不可使用（后续版本开放）</span>
                 </div>
               </section>
               <div class="inv-grid">
@@ -370,7 +370,7 @@
                     </div>
                     <div class="inv-meta">
                       <n-tag size="small" type="info">特殊道具</n-tag>
-                      <n-tag size="small" type="warning">待开放</n-tag>
+                      <n-tag size="small" type="warning">后续版本开放</n-tag>
                     </div>
                     <div class="inv-desc">{{ item.description }}</div>
                   </div>
@@ -1922,7 +1922,7 @@
         bump(`special:${entry.id}`, () => ({
           kind: 'special',
           name: entry.name,
-          note: '特殊道具 · 待开放',
+          note: '特殊道具 · 后续版本开放',
           qualityRank: 0
         }))
       } else if (entry.kind === 'fragment') {
