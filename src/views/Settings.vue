@@ -19,6 +19,9 @@
           <n-button target="_blank" href="https://github.com/setube/vue-idle-xiuxian" tag="a" type="primary">
             开源地址
           </n-button>
+          <n-button target="_blank" href="https://github.com/lcn225/duoziduofu-xianchao/issues" tag="a" type="default">
+            反馈建议
+          </n-button>
           <n-button type="error" @click="qq = true">官方群聊</n-button>
         </n-space>
       </n-space>
