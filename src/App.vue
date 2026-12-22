@@ -411,8 +411,56 @@
    *   基线还停在半小时前 —— 不补这一笔，那半小时会被当成离线时间白送一遍。
    */
   const saveOnHide = () => playerStore.saveData({ force: true })
-  const onVisibilityHide = () => {
-    if (document.visibilityState === 'hidden') saveOnHide()
+  /**
+   * 切后台 / 回前台的**后台离线补算**（2026-12-23）。
+   *
+   * 手机浏览器把后台页面的 `setInterval` 节流 / 冻结；回来时时钟的 `advance()` 又把
+   * 现实秒钳在 5 秒（`MAX_TICK_REAL_SECONDS`），所以「页面还在、放后台」这段时间没有收益。
+   * 关闭页面再进反而正常（读档走 `settleOfflineOnLoad` 按 `lastOnlineRealMs` 结算）。
+   * 现在把「后台的那段现实时间」在回到前台时按同一套离线结算补上：
+   *   · hidden：先落盘基线（页面若随后被系统杀掉，下次读档仍按此刻算离线），
+   *     再停掉计时器（后台的零星 tick 不产生有效推进，也不该继续写盘）；
+   *   · visible：时长 ≥ 60 秒时调 `settleOfflineFromBackground`，不等 tick 钳制；
+   *     不足 60 秒 / 后台期间时钟本来就停着（事件弹窗、暂停页）就直接恢复计时器。
+   * 这三个变量是页面运行态，**不进 store**（不用序列化，也不该被 `$reset()` 影响）。
+   */
+  let hiddenAtRealMs = 0
+  let hiddenWasRunning = false
+  let backgroundSettling = false
+  const onVisibilityChange = () => {
+    if (document.visibilityState === 'hidden') {
+      saveOnHide()
+      // 读档中 / 被另一标签页冻结：不碰时钟，也不记后台时刻
+      if (!playerStore.sessionHydrated || tabFrozen.value || tabLock.isFrozen()) return
+      if (hiddenAtRealMs) return
+      hiddenAtRealMs = Date.now()
+      hiddenWasRunning = !playerStore.isTimePaused
+      playerStore.stopClock()
+      return
+    }
+    // ---- 回到前台 ----
+    if (!hiddenAtRealMs) return
+    const hiddenAt = hiddenAtRealMs
+    const wasRunning = hiddenWasRunning
+    hiddenAtRealMs = 0
+    hiddenWasRunning = false
+    const realSeconds = Math.max((Date.now() - hiddenAt) / 1000, 0)
+    if (backgroundSettling) return
+    if (!wasRunning) {
+      // 后台期间本来就是暂停态（诞生弹窗 / 暂停页）：这段时间不走，补不了，直接恢复计时器
+      playerStore.startClock()
+      return
+    }
+    backgroundSettling = true
+    // `advance()` 可以把同步重放跑完；这里包一层是为了等落盘结束再恢复计时器
+    Promise.resolve()
+      .then(() => playerStore.settleOfflineFromBackground(realSeconds))
+      .catch(error => console.error('后台离线结算失败：', error))
+      .finally(() => {
+        backgroundSettling = false
+        // `startClock()` 的 `start()` 会把 lastTickRealTime 重设为此刻，不会补扣暂停期间
+        playerStore.startClock()
+      })
   }
   /** 页面卸载时放掉标签页锁：没有存活页面 = 下次 probe 没人应答 */
   const disposeTabLock = () => tabLock.dispose()
@@ -422,13 +470,13 @@
     window.addEventListener('pagehide', saveOnHide)
     // 放在 saveOnHide 之后：先兜底落盘，再放锁（就算顺序反了，冻结页的写盘门也会拦住）
     window.addEventListener('pagehide', disposeTabLock)
-    document.addEventListener('visibilitychange', onVisibilityHide)
+    document.addEventListener('visibilitychange', onVisibilityChange)
   })
 
   onUnmounted(() => {
     window.removeEventListener('pagehide', saveOnHide)
     window.removeEventListener('pagehide', disposeTabLock)
-    document.removeEventListener('visibilitychange', onVisibilityHide)
+    document.removeEventListener('visibilitychange', onVisibilityChange)
     playerStore.stopClock()
     tabLock.dispose()
   })

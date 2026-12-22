@@ -677,6 +677,55 @@ export const actions = {
     }
   },
   /**
+   * **页面从后台回到前台**时的离线补算（2026-12-23 · 手机浏览器切后台无收益修复）。
+   *
+   * 为什么需要它：手机浏览器把后台页面的 `setInterval` 节流 / 冻结，回到前台时
+   * `advance()` 又会把 `deltaRealSeconds` 钳在 `MAX_TICK_REAL_SECONDS`（5 秒）——
+   * 后台放多久都只推进 5 秒游戏时间，等于没有收益。而关闭页面再进走的是
+   * `settleOfflineOnLoad()`（按存档里的 `lastOnlineRealMs` 算离线时长），所以反而正常。
+   * 这里把「切后台的那段现实时间」交给与读档**同一套** `runOfflineSimulation` 结算。
+   *
+   * 收尾与 `initializePlayer` 的 `settled` 分支对齐：
+   *   · 非镇守模式清掉旧的 `dayLoop`（镇守模式不能清：重放刚推进过）；
+   *   · 月报按「离线回线」口径跳过当前半个月（`startMonthlyReportCleanSlate`）；
+   *   · 立刻落盘：基线 `lastOnlineRealMs` 跟着写成 now，之后若被杀进程重开不会重复算这段；
+   *   · 子嗣陨落仍冻结时钟（真·暂停点）。
+   *
+   * @param realSeconds 页面在后台的现实秒数（`Date.now() − 隐藏时刻`）
+   * @returns 是否真的结算了（不足 `shouldSettleOffline` 的门槛 / 出错 = false）
+   */
+  async settleOfflineFromBackground(realSeconds = 0) {
+    if (!shouldSettleOffline(realSeconds)) return false
+    // 上一轮离线归来的报告还没确认：它只是一层 UI，数值早已落盘，新报告直接顶替它
+    this.offlineReport = null
+    beginSaveBatch()
+    let report = null
+    try {
+      report = this.runOfflineSimulation({ realSeconds, fromGameSeconds: this.clockGameTime })
+      if (report) {
+        this.clockGameTime = report.toGameSeconds
+        // 时钟骨架里的当前时刻也要跟着推进，否则回到前台的下一 tick 仍从旧时刻走
+        setCurrentTime(this.clockGameTime)
+        // 与 initializePlayer 的 settled 分支同口径：非镇守模式的 dayLoop 是上一段镇守的旧状态
+        if (this.idleMode !== MODES.GARRISON) this.resetDayLoop()
+        this.startMonthlyReportCleanSlate()
+      }
+    } catch (error) {
+      // 出错不能把玩家卡在后台归来：时钟停在当前游标，照常回到在线
+      console.error('后台离线结算失败，已跳过：', error)
+      report = null
+      setCurrentTime(this.clockGameTime)
+    } finally {
+      endSaveBatch()
+    }
+    if (!report) return false
+    if (report.pausedByFall) this.pauseClockForEvent('offlineFall')
+    // force：重放产出与「基线 = 现在」必须当场进库
+    await this.saveData({ force: true })
+    return true
+  },
+
+  /**
    * 标脏 + 按节流窗口决定要不要现在写（2026-10-29 P58）。
    *
    * ⚠ **已经不是「调了就写」了**：默认最多 15 秒才真落一次盘（见 `plugins/saveThrottle.js`）。
