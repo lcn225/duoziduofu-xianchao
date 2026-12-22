@@ -179,13 +179,13 @@
         gender: c.gender,
         // 辈分字按代数取（诞生弹窗只出现在练气期的第一代，传 generation 更稳妥）
         generation: Number(c.generation) || 1,
-        // 2026-11-19 姓名系统：有灵根 = 大名；无灵根 = 按生母排行的俗名
+        // 姓名系统（2026-12-22）：有灵根 = 大名；无灵根 = 本房排行 + 本房惯例后缀
         hasRoot: !!c.hasRoot,
         motherId: c.motherId || '',
         motherName: c.motherName || '',
+        branchNo: Number(c.branchNo) || 0,
         birthRank: playerStore.offspringBirthRankOf({
-          motherId: c.motherId || '',
-          motherName: c.motherName || '',
+          branchNo: Number(c.branchNo) || 0,
           generation: Number(c.generation) || 1,
           excludeId: c.id
         })

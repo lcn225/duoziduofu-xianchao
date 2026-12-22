@@ -87,7 +87,7 @@
     <div class="zone">
       <div class="zone-head">
         <div class="zone-title">最近诞生</div>
-        <span class="wheel-dim">抽数是怎么来的</span>
+        <span class="wheel-dim">抽数是怎么来的 · 凡人俗名按本房排行 + 本房惯用后缀，跨房可重名，房号用来区分</span>
       </div>
       <div class="zone-body">
         <div v-if="recentRows.length" class="wheel-recent">
@@ -138,7 +138,7 @@
   const recentRows = computed(() =>
     (playerStore.lottery?.recent || []).map((row, index) => ({
       key: `${row.at}-${index}`,
-      name: row.name,
+      name: row.displayName || row.name,
       draws: Number(row.draws) || 0,
       achievementsText: (row.achievements || []).map(offspringAchievementNameOf).join(' · ')
     }))

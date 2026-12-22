@@ -248,16 +248,32 @@
                 </div>
                 <div class="zone-body">
                   <!-- 2026-11-22 S2 · 引导触点 5/6：无灵根子嗣说明改成常驻一行；
-                       有人能上工没排岗时，顺手给「一键安排」（复用既有 autoAssignFamilyJobs） -->
+                       2026-12-22 #34：自动排班按钮按《模块解锁方针》灰显占位 + 明示条件，
+                       乡侯府 Lv.3 起自动排班常开、红点与「可安排工作」提示同步消失 -->
                   <div class="offspring-hint">
                     <n-text depth="3" style="font-size: 12px">
                       凡人子嗣能当家族劳力。生母位阶越高，越容易生下仙师。
                     </n-text>
-                    <n-space v-if="pendingJobs > 0" :size="8" align="center">
-                      <n-tag size="small" type="warning" :bordered="false">
-                        {{ pendingJobs }} 名子嗣已可安排工作
+                    <n-space :size="8" align="center" wrap>
+                      <template v-if="pendingJobs > 0">
+                        <n-tag size="small" type="warning" :bordered="false">
+                          {{ pendingJobs }} 名子嗣已可安排工作
+                        </n-tag>
+                        <n-button size="tiny" type="primary" @click="autoAssignJobs">一键安排</n-button>
+                      </template>
+                      <template v-if="!autoFamilyJobUnlocked">
+                        <n-button
+                          size="tiny"
+                          disabled
+                          :title="`乡侯府 Lv.${autoFamilyJobManorLevel} 解锁自动排班`"
+                        >自动排班</n-button>
+                        <n-text depth="3" style="font-size: 12px">
+                          乡侯府 Lv.{{ autoFamilyJobManorLevel }} 解锁
+                        </n-text>
+                      </template>
+                      <n-tag v-else size="small" :bordered="false" type="success">
+                        自动排班已开启
                       </n-tag>
-                      <n-button size="tiny" type="primary" @click="autoAssignJobs">一键安排</n-button>
                     </n-space>
                   </div>
                   <!-- P28.5：窄屏 4 列两行，宽屏 8 项一行 -->
@@ -892,6 +908,7 @@
     offspringCompanionFitOf,
     offspringLevelCostOf,
     canDoFamilyJobOf,
+    AUTO_FAMILY_JOB_MANOR_LEVEL,
     FAMILY_JOBS,
     EXPEDITION_MODES,
     COURT_WEEK_DAYS,
@@ -1450,8 +1467,11 @@
 
   // ---------- 子嗣修炼 / 家族工作（2026-10-20）----------
   const familySummary = computed(() => playerStore.familyWorkSummary)
-  /** 可上工却没排岗的无灵根子嗣数（2026-11-22 S2 · 引导触点 6；导航红点同口径） */
-  const pendingJobs = computed(() => playerStore.pendingJobOffspringCount)
+  /** 自动排班开放条件（2026-12-22 #34）：乡侯府 Lv.3 */
+  const autoFamilyJobManorLevel = AUTO_FAMILY_JOB_MANOR_LEVEL
+  const autoFamilyJobUnlocked = computed(() => playerStore.autoFamilyJobUnlocked)
+  /** 可上工却没排岗的无灵根子嗣数（2026-11-22 S2 · 引导触点 6；未开放阶段导航红点同口径） */
+  const pendingJobs = computed(() => playerStore.pendingJobHintCount)
   const jobOptions = FAMILY_JOBS.map(job => ({ label: job.name, value: job.id }))
   const workable = c => canDoFamilyJobOf(c, nowGameSeconds.value)
   /** 不能上岗时显示原因 —— 统一写「未启蒙」会把「才 6 岁」也混进去 */

@@ -1371,13 +1371,13 @@ check('阶段 C：封地块拿到活跃索引的人口（42）', landingCalls.es
     gated.list.every(c => gated.index.names.has(String(c.name || ''))),
     true
   )
-  // 姓名规则（2026-11-19）：修士**同代**唯一；凡人**同母同代**唯一（跨母重名合法）
+  // 姓名规则（2026-12-22）：修士**同代**唯一；凡人**同房同代**唯一（跨房重名合法）
   const nameKeyOf = c =>
     `${Math.max(Math.floor(Number(c.generation)) || 1, 1)}|${
-      c.hasRoot ? '*' : c.motherId || `name:${c.motherName || ''}`
+      c.hasRoot ? '*' : Math.max(Math.floor(Number(c.branchNo)) || 0, 0)
     }|${c.name}`
   check(
-    '阶段 G：重放后无违规重名（修士同代 / 凡人同母同代）',
+    '阶段 G：重放后无违规重名（修士同代 / 凡人同房同代）',
     new Set(gated.list.map(nameKeyOf)).size,
     gated.list.length
   )

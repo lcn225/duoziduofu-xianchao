@@ -274,6 +274,9 @@ import {
   legacyCultivationLevelOf,
   canDoFamilyJobOf,
   pendingJobOffspringOf,
+  AUTO_FAMILY_JOB_MANOR_LEVEL,
+  autoFamilyJobUnlockedOf,
+  assignFamilyJobsOf,
   familyJobById,
   familyJobOutputOf,
   familyJobBlockOutputOf,
@@ -2239,6 +2242,23 @@ check(
   pendingAt([{ ...mortalBoy, id: 'a' }], 3649 * D),
   0
 )
+
+// 2026-12-22 #34：乡侯府 Lv.3 开放自动排班（手动一键与日循环共用同一算法）
+check('自动排班开放条件 = 乡侯府 Lv.3', AUTO_FAMILY_JOB_MANOR_LEVEL, 3)
+check('自动排班：乡侯府 Lv.2 未开放', autoFamilyJobUnlockedOf(2), false)
+check('自动排班：乡侯府 Lv.3 已开放', autoFamilyJobUnlockedOf(3), true)
+const autoList = [
+  { ...mortalBoy, id: 'auto_a', traits: [{ jobId: 'miner' }] },
+  { ...mortalBoy, id: 'auto_b' },
+  { ...mortalBoy, id: 'auto_c', hasRoot: true },
+  { ...mortalBoy, id: 'auto_d', job: 'farmer' }
+]
+check('自动排班：只给能上工且无岗者排（2 人）', assignFamilyJobsOf(autoList, 3650 * D), 2)
+check('自动排班：词条优先（体健 → 矿场监工）', autoList[0].job, 'miner')
+check('自动排班：其余按人少均摊落进 6 岗', FAMILY_JOBS.some(j => j.id === autoList[1].job), true)
+check('自动排班：有灵根不排', autoList[2].job, undefined)
+check('自动排班：已排岗不被覆盖', autoList[3].job, 'farmer')
+check('自动排班：幂等（再跑一次 0 人）', assignFamilyJobsOf(autoList, 3650 * D), 0)
 
 // ---------- 2026-10-20 子嗣历练（《探索系统》§七）----------
 check('历练配置缺省 = 仅打坐', expeditionModeOf({}), 'cultivate')

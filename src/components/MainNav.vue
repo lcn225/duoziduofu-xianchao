@@ -95,8 +95,9 @@
   const locked = computed(() => playerStore.secretRunActive)
   const exploring = computed(() => playerStore.idleMode === 'exploration')
   const inSecretRealm = computed(() => playerStore.idleMode === 'secretRealm')
-  /** 2026-11-22 S2：有子嗣能上工却没排岗 → 多子多福 / 子嗣 亮红点（只算无灵根） */
-  const pendingJobs = computed(() => playerStore.pendingJobOffspringCount > 0)
+  /** 2026-11-22 S2 / 2026-12-22 #34：有子嗣能上工却没排岗 → 多子多福 / 子嗣 亮红点；
+   *  乡侯府 Lv.3 起自动排班常开，红点归零（只算未开放阶段） */
+  const pendingJobs = computed(() => playerStore.pendingJobHintCount > 0)
   /** 2026-11-24 气运轮盘：有未拉杆的抽数 → 商业 / 背包 亮红点（离线只累计、不自动抽） */
   const pendingLottery = computed(() => playerStore.lotteryPendingCount > 0)
   /** 2026-12-01 #20 ③：有未满级通用心法 → 「功法·同参」亮红点（通用不进取最高，最易被忘） */

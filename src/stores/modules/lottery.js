@@ -16,6 +16,7 @@ import {
   rollLotteryQueueOf
 } from '../../plugins/lottery.js'
 import { evaluateOffspringAchievementsOf } from '../../plugins/offspringAchievements.js'
+import { offspringDisplayNameOf } from '../../plugins/innerCourt.js'
 
 /** 最近诞生记录保留条数（只给面板看「为什么有抽数」，不参与判定） */
 const LOTTERY_RECENT_LIMIT = 20
@@ -25,7 +26,7 @@ const emptyLotteryState = () => ({
   queue: [],
   /** 累计已抽次数（统计用） */
   pulled: 0,
-  /** 最近诞生：`[{ name, at, achievements:[id], draws }]`，最多 20 条 */
+  /** 最近诞生：`[{ name, displayName, at, achievements:[id], draws }]`，最多 20 条 */
   recent: []
 })
 
@@ -93,6 +94,8 @@ export const actions = {
     if (!Array.isArray(this.lottery.recent)) this.lottery.recent = []
     this.lottery.recent.unshift({
       name: child.name || '',
+      // #40：凡人俗名按生母排行、跨母可重名，面板显示带房号标签以免「全是桂大郎」
+      displayName: offspringDisplayNameOf(child),
       at: Number(gameTime) || 0,
       achievements: ids,
       draws

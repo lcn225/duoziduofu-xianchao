@@ -99,6 +99,8 @@ import {
   offspringLevelCostOf,
   canDoFamilyJobOf,
   pendingJobOffspringOf,
+  autoFamilyJobUnlockedOf,
+  assignFamilyJobsOf,
   FAMILY_JOBS,
   familyJobById,
   familyJobOutputOf,
@@ -262,8 +264,8 @@ const noteOffspringBornInIndex = child => {
   // 阶段 G：名字集合追加（诞生查重读的就是它，漏加会生出重名的）
   offlineCourtIndex.names.add(String(child.name || ''))
   offlineCourtIndex.nameCount += 1
-  // 2026-11-19 姓名系统：凡人排行计数器 + 一代房号计数器（**块内必须同步**，
-  // 漏加会让同一生母的孩子拿到重复排行、或长房/二房重号）
+  // 姓名系统：凡人本房排行计数器 + 一代房号计数器（**块内必须同步**，
+  // 漏加会让同一房的孩子拿到重复排行、或长房/二房重号）
   const rankKey = mortalRankKeyOf(child)
   offlineCourtIndex.birthRanks.set(rankKey, (offlineCourtIndex.birthRanks.get(rankKey) || 0) + 1)
   if (Math.max(Math.floor(Number(child.generation) || 1), 1) === 1) {
@@ -593,9 +595,22 @@ export const getters = {
     return this.livingOffspring.filter(c => canDoFamilyJobOf(c, this.clockGameTime))
   },
 
-  /** 能上工但还没排岗的人数（2026-11-22 S2：导航红点 / 子嗣页气泡） */
+  /** 能上工但还没排岗的人数（真实待安排数，供「一键安排」与统计用） */
   pendingJobOffspringCount() {
     return pendingJobOffspringOf(this.offspring?.list, this.clockGameTime).length
+  },
+
+  /** 自动排班是否已开放（2026-12-22 #34：乡侯府 Lv.3） */
+  autoFamilyJobUnlocked() {
+    return autoFamilyJobUnlockedOf(this.estate?.buildings?.manor)
+  },
+
+  /**
+   * 导航红点 / 子嗣页「可安排工作」气泡的唯一口径。
+   * 乡侯府 Lv.3 起自动排班常开，再催玩家手动排岗属于骚扰 ⇒ 归零。
+   */
+  pendingJobHintCount() {
+    return this.autoFamilyJobUnlocked ? 0 : this.pendingJobOffspringCount
   },
 
   /** 家族工作汇总：人数、六岗分布、每日产出预览（UI 顶部卡片） */
@@ -1421,6 +1436,10 @@ export const actions = {
       this.advanceFamilyJobs(nowSeconds, span, {
         deferSpiritual: deferFamilyIncome
       })
+
+    // 2026-12-22 #34：乡侯府 Lv.3 起每日自动补岗（先撤后补，避免给块内寿终者排岗）；
+    // 离线块化同样在块末补岗，下一块起计产出，不碰离线索引的 workers 桶。
+    this.autoAssignFamilyJobsOnDay(nowSeconds)
 
     // ⚠ 这里**过去**有一行「体力每游戏天回满」（`court.energy.spentToday = 0`），
     //   自「桂冈的一天」起已删除：体力改由**睡觉**回补（上限/4 每小时），
@@ -2383,44 +2402,23 @@ export const actions = {
    * 第二轮剩下的才按各岗人数贪心 —— 不得忽略词条。
    */
   autoAssignFamilyJobs() {
-    const now = this.clockGameTime
-    const idle = (this.offspring?.list || []).filter(
-      c => !c.job && canDoFamilyJobOf(c, now)
-    )
-    if (!idle.length) return { ok: true, count: 0, message: '没有待安排的无灵根子嗣' }
-
-    const counts = Object.fromEntries(FAMILY_JOBS.map(job => [job.id, 0]))
-    for (const child of this.offspring.list) {
-      if (child.job && counts[child.job] != null) counts[child.job] += 1
-    }
-
-    const assign = (child, job) => {
-      child.job = job.id
-      child.jobProgress = 0
-      child.jobHerbProgress = 0
-      child.jobForgeProgress = 0
-      counts[job.id] += 1
-    }
-
-    // 第一轮：词条优先
-    const rest = []
-    for (const child of idle) {
-      const preferredId = (child.traits || []).find(t => t?.jobId)?.jobId
-      const preferred = preferredId ? FAMILY_JOBS.find(job => job.id === preferredId) : null
-      if (preferred) assign(child, preferred)
-      else rest.push(child)
-    }
-
-    // 第二轮：人少均摊
-    for (const child of rest) {
-      const job = FAMILY_JOBS.reduce(
-        (best, candidate) => (counts[candidate.id] < counts[best.id] ? candidate : best),
-        FAMILY_JOBS[0]
-      )
-      assign(child, job)
-    }
+    const count = assignFamilyJobsOf(this.offspring?.list, this.clockGameTime)
+    if (!count) return { ok: true, count: 0, message: '没有待安排的无灵根子嗣' }
     this.saveData()
-    return { ok: true, count: idle.length }
+    return { ok: true, count }
+  },
+
+  /**
+   * 日循环自动排班（2026-12-22 #34）：乡侯府 Lv.3 起常开，沿用手动一键排班的
+   * 词条优先 + 人少均摊算法。在线逐日 / 离线块化都挂在 `advanceInnerCourtDay` 的
+   * 家族工作结算之后，因此**不自己 saveData()**（上层统一落盘）。
+   *
+   * 离线块化时 `offlineCourtIndex.workers` 桶在重放期间不变，本块新补的岗
+   * 从下一块开始计产出（块末补岗口径），但只改 `child.job` 字段、不碰桶。
+   */
+  autoAssignFamilyJobsOnDay(nowSeconds = this.clockGameTime) {
+    if (!this.autoFamilyJobUnlocked) return 0
+    return assignFamilyJobsOf(this.offspring?.list, nowSeconds)
   },
 
   /** 撤下所有人的岗位（重新分配前用） */
@@ -2474,9 +2472,11 @@ export const actions = {
     const gender = rollOffspringGender()
     // 辈分字按**子嗣的代数**取（孙辈 = 父代 + 1）—— 与「按代取字、不按出生序号」一致
     const generation = (Number(son.generation) || 1) + 1
-    // 2026-11-19 姓名系统：排行按**生母（儿子的配偶）**算 —— 孙辈母亲没有 id，用名字
+    // 姓名系统（2026-12-22）：孙辈及以下随父系继承房号，本房排行按房号 + 代计数，
+    // 后缀按本房惯例 + 性别取（不按生母）
+    const branchNo = Number(son.branchNo) || 0
     const birthRank = this.offspringBirthRankOf({
-      motherName: spouse.name,
+      branchNo,
       generation
     })
     const child = newOffspring({
@@ -2490,12 +2490,13 @@ export const actions = {
         hasRoot: roll.hasRoot,
         motherId: '',
         motherName: spouse.name,
-        birthRank
+        birthRank,
+        branchNo
       }),
       gender,
       generation,
       // 孙辈及以下**随父系继承房号**（《模块二》§7.5）
-      branchNo: Number(son.branchNo) || 0,
+      branchNo,
       lineage: 'y',
       fatherId: son.id,
       fatherName: son.name,
@@ -2871,15 +2872,16 @@ export const actions = {
   },
 
   /**
-   * 下一胎的排行（凡人俗名用，2026-11-19）：同母 + 同代 + **全部孩子**
-   * （含修士、含已故 —— 用户拍板「修士也占号」，死亡不回退序号）。
+   * 下一胎的**本房排行**（凡人俗名用，2026-12-22 改为父系房号口径）：
+   * 同房 + 同代 + **全部孩子**（含修士、含已故 —— 修士占号，死亡不回退序号）。
+   * 桂冈亲生 = 祖房 `branchNo = 0`；孙辈及以下 = 父系房号。
    *
    * 在线扫列表；离线重放读索引里的计数器（P62 硬口径：块内不许重扫全族，
    * 计数器是模块级变量，**只能用 action 读，绝不能写成 getter**）。
    */
-  offspringBirthRankOf({ motherId = '', motherName = '', generation = 1, excludeId = '' } = {}) {
+  offspringBirthRankOf({ branchNo = 0, generation = 1, excludeId = '' } = {}) {
     if (offlineCourtIndex && isPlainStore(this)) {
-      const key = mortalRankKeyOf({ motherId, motherName, generation })
+      const key = mortalRankKeyOf({ branchNo, generation })
       // 离线重放不会用 excludeId（诞生时孩子还没进列表）；照常读计数器
       const stored = offlineCourtIndex.birthRanks.get(key) || 0
       return stored + 1
@@ -2887,7 +2889,7 @@ export const actions = {
     const list = excludeId
       ? (this.offspring?.list || []).filter(c => c.id !== excludeId)
       : this.offspring?.list || []
-    return nextMortalRankOf(list, { motherId, motherName }, generation)
+    return nextMortalRankOf(list, { branchNo }, generation)
   },
 
   /** 一代新生儿的房号 = 一代出生序（不分性别；女儿占号但不立支脉） */
@@ -2920,10 +2922,10 @@ export const actions = {
     const seq = off.nextChildSeq
     // 性别在出生时定死（50/50），与灵根/品质无关；名字与 Y 染传承都读它
     const gender = rollOffspringGender()
-    // 2026-11-19 姓名系统重构：有灵根 = 千字文大名；无灵根 = 按生母排行的俗名（桂大郎）
+    // 姓名系统（2026-12-22）：有灵根 = 千字文大名；无灵根 = 祖房本房排行 + 郎/娘（桂大郎）
+    // 桂冈亲生同属祖房（branchNo = 0），排行不按生母，按全部孩子出生序
     const birthRank = this.offspringBirthRankOf({
-      motherId: wife.id,
-      motherName: wife.name,
+      branchNo: 0,
       generation: 1
     })
     const child = newOffspring({
@@ -2937,7 +2939,8 @@ export const actions = {
         hasRoot: roll.hasRoot,
         motherId: wife.id,
         motherName: wife.name,
-        birthRank
+        birthRank,
+        branchNo: 0
       }),
       gender,
       // 桂冈亲生 = 第一代。第一代男女都算子孙（Y 染只排除「女儿的女儿」，§6.0）

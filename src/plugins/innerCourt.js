@@ -2131,23 +2131,28 @@ export const sameMotherOf = (child, { motherId = '', motherName = '' } = {}) => 
   return !!mName && String(child.motherName || '') === mName
 }
 
-/** 同母同代计数键（离线索引的排行计数器用；**不做对象键、不拼 id 以外的东西**） */
-export const mortalRankKeyOf = ({ motherId = '', motherName = '', generation = 1 } = {}) =>
-  `${motherId || `name:${motherName}`}|${Math.max(Math.floor(Number(generation) || 1), 1)}`
+/** 同房同代计数键（离线索引的排行计数器用；**不做对象键、不拼 id 以外的东西**） */
+export const mortalRankKeyOf = ({ branchNo = 0, generation = 1 } = {}) =>
+  `${Math.max(Math.floor(Number(branchNo) || 0), 0)}|${Math.max(Math.floor(Number(generation) || 1), 1)}`
 
 /**
- * 在线口径：下一胎的排行 = 全族里「同母 + 同代」的条目数 + 1。
+ * 在线口径：下一胎的**本房排行** = 全族里「同房 + 同代」的条目数 + 1。
  *
- * ⚠ **含修士、含已故**（2026-11-19 用户拍板「全部孩子」）：
- *   修士兄弟占号（同母头胎是修士，二胎凡人就是二郎）；死一个孩子序号不回退。
+ * 2026-12-22 用户拍板：房是**父系分支**（某位男性祖先的儿子及其男性后代），
+ * 排行按本房、不按生母 —— 桂冈的子女同属祖房（branchNo = 0）统一排行，
+ * 各房（branchNo ≥ 1）的子女在本房内各自从「大」起排。
+ *
+ * ⚠ 含修士、含已故：修士兄弟占号，死一个孩子序号不回退。
  */
-export const nextMortalRankOf = (list, mother = {}, generation = 1) => {
+export const nextMortalRankOf = (list, { branchNo = 0 } = {}, generation = 1) => {
   const gen = Math.max(Math.floor(Number(generation) || 1), 1)
+  const branch = Math.max(Math.floor(Number(branchNo) || 0), 0)
   let count = 0
   for (const child of list || []) {
     if (!child) continue
     if (Math.max(Math.floor(Number(child.generation) || 1), 1) !== gen) continue
-    if (sameMotherOf(child, mother)) count += 1
+    if (Math.max(Math.floor(Number(child.branchNo) || 0), 0) !== branch) continue
+    count += 1
   }
   return count + 1
 }
@@ -2166,6 +2171,36 @@ export const cnUpperNumeral = n => {
   return String(v)
 }
 
+/**
+ * 凡人俗名后缀惯例（2026-12-22 用户拍板：本房惯例 + 性别，十组以上）。
+ * 第 0 组固定给祖房（桂冈本房，子女都用郎 / 娘）；其余各组按房号顺次分给各房，
+ * 同一房的后代共用一组，跨房一眼可辨出身。
+ */
+export const MORTAL_SUFFIX_PAIRS = [
+  { male: '郎', female: '娘' }, // 祖房：桂冈亲生
+  { male: '猪', female: '丫' },
+  { male: '宝', female: '妞' },
+  { male: '狗', female: '妮' },
+  { male: '牛', female: '花' },
+  { male: '虎', female: '翠' },
+  { male: '蛋', female: '妹' },
+  { male: '哥', female: '姐' },
+  { male: '福', female: '喜' },
+  { male: '安', female: '宁' },
+  { male: '柱', female: '兰' },
+  { male: '山', female: '梅' },
+  { male: '石', female: '玉' },
+  { male: '锁', female: '环' }
+]
+
+/** 房号 → 本房惯用后缀（男 / 女）；0 = 祖房固定郎 / 娘，房号超出组数则循环其余组 */
+export const mortalSuffixOf = ({ branchNo = 0, gender = 'male' } = {}) => {
+  const n = Math.max(Math.floor(Number(branchNo) || 0), 0)
+  const pool = MORTAL_SUFFIX_PAIRS
+  const pair = n === 0 ? pool[0] : pool[1 + ((n - 1) % (pool.length - 1))]
+  return gender === 'female' ? pair.female : pair.male
+}
+
 /** 支脉房号 → 标签：1 = 长房 / 2 = 二房 / 3 = 三房 …（0 = 未回填，返回空串） */
 export const branchLabelOf = branchNo => {
   const n = Math.max(Math.floor(Number(branchNo) || 0), 0)
@@ -2182,9 +2217,9 @@ export const offspringDisplayNameOf = child => {
 }
 
 /**
- * 改名查重口径（2026-11-19 改，取代「全族唯一」）：
+ * 改名查重口径（2026-11-19 立，2026-12-22 随父系房号口径调整）：
  *   · 修士：**同代互斥**（跨代辈分字不同，天然不重名）；
- *   · 凡人：**同母同代互斥**（跨母重名合法，靠房号标签区分）。
+ *   · 凡人：**同房同代互斥**（跨房重名合法，靠房号标签区分）。
  */
 export const offspringNameConflictOf = (a, b) => {
   if (!a || !b || a === b || (a.id && a.id === b.id)) return false
@@ -2193,7 +2228,7 @@ export const offspringNameConflictOf = (a, b) => {
   if (genOf(a) !== genOf(b)) return false
   if (a.hasRoot) return !!b.hasRoot
   if (b.hasRoot) return false
-  return sameMotherOf(a, { motherId: b.motherId, motherName: b.motherName })
+  return Math.max(Math.floor(Number(a.branchNo) || 0), 0) === Math.max(Math.floor(Number(b.branchNo) || 0), 0)
 }
 
 /**
@@ -2222,19 +2257,20 @@ export const legacyOffspringGender = child =>
  * 给子嗣起名（《模块二》§7.5，2026-11-18 重设计 / 2026-11-19 落地）。
  *
  *   · **有灵根**（`hasRoot`）= 姓 + 千字文辈分字 + 单字名（桂天赐），同代不重名；
- *   · **无灵根** = 姓 + 排行 + 郎 / 娘（桂大郎 / 桂二娘），排行**按生母、按代、全部孩子**；
+ *   · **无灵根** = 姓 + **本房排行** + **本房惯例后缀**（桂大郎 / 桂大猪 / 桂二丫 …），
+ *     排行按父系房号 + 代计数，后缀按房号惯例 + 性别取（祖房固定郎 / 娘）；
  *   · `SPECIAL_NAMES` 命中 → 直接返回指定名（作者预留通道，优先于上面两条）。
  *
- * ⚠ 修士与凡人名字形态不同，所以**凡人允许跨母重名**，靠「 · 长房」标签区分。
+ * ⚠ 修士与凡人名字形态不同，所以**凡人允许跨房重名**，靠「 · 长房」标签区分。
  * ⚠ 老档子嗣**不改名**（桂青云 / 桂天 1761 保留是预期行为），只有新生走这条路。
  *
  * @param {string} fatherName 父方道号，取首字作姓
  * @param {{
  *   existing?: string[]|Set<string>, existingCount?: number|null, rng?: () => number,
  *   gender?: 'male'|'female', generation?: number, hasRoot?: boolean,
- *   motherId?: string, motherName?: string, birthRank?: number
+ *   motherId?: string, motherName?: string, birthRank?: number, branchNo?: number
  * }} options
- *   `birthRank` = 该生母同代已生数 + 1（在线 `nextMortalRankOf` / 离线索引计数器）；
+ *   `birthRank` = 本房同代已生数 + 1（在线 `nextMortalRankOf` / 离线索引计数器）；
  *   不传按 1 处理。**`hasRoot` 缺省 = false（凡人）—— 调用方必须显式传**。
  */
 export const randomOffspringName = (
@@ -2249,6 +2285,7 @@ export const randomOffspringName = (
     motherId = '',
     motherName = '',
     birthRank = 1,
+    branchNo = 0,
     // 作者指定名表（断言可注入；线上永远用数据层的 `SPECIAL_NAMES`）
     specialNames = SPECIAL_NAMES
   } = {}
@@ -2269,11 +2306,11 @@ export const randomOffspringName = (
   )
   if (special) return special
 
-  // 凡人俗名：排行由调用方给（同母同代序号天然唯一），**不做查重**。
+  // 凡人俗名：本房排行由调用方给（同房同代序号天然唯一），**不做查重**。
   if (!hasRoot) {
     const rank = Math.max(Math.floor(Number(birthRank) || 1), 1)
     const numeral = rank === 1 ? '大' : cnNumeral(rank)
-    return `${family}${numeral}${g === 'female' ? '娘' : '郎'}`
+    return `${family}${numeral}${mortalSuffixOf({ branchNo, gender: g })}`
   }
 
   const genChar = generationCharOf(gen)
@@ -2941,6 +2978,56 @@ export const pendingJobOffspringOf = (list, nowGameSeconds, tuning = TUNING) =>
   (list || []).filter(child => !child.job && canDoFamilyJobOf(child, nowGameSeconds, tuning))
 
 /**
+ * 自动排班开放条件（2026-12-22 #34 用户拍板）：**乡侯府 Lv.3**。
+ *
+ * 参照《模块解锁方针》显性条件口径：未达条件时按钮灰显占位 + 明示解锁条件，
+ * 红点 / 「可安排工作」气泡只在未开放阶段显示；达标后每日结算自动补岗。
+ */
+export const AUTO_FAMILY_JOB_MANOR_LEVEL = 3
+export const autoFamilyJobUnlockedOf = manorLevel =>
+  (Number(manorLevel) || 0) >= AUTO_FAMILY_JOB_MANOR_LEVEL
+
+/**
+ * 自动排班算法（P60：先按岗位词条匹配，再按人少均摊；2026-12-22 从
+ * `autoAssignFamilyJobs` 抽出供日循环复用，**不写 saveData**）。
+ *
+ * 只给 `canDoFamilyJobOf` 通过且无岗的人排班，返回新安排人数；
+ * 在线日循环与离线块化共用同一口径，避免手动/自动两套分配漂移。
+ */
+export const assignFamilyJobsOf = (list, nowGameSeconds, tuning = TUNING) => {
+  const now = Number(nowGameSeconds) || 0
+  const idle = (list || []).filter(child => !child.job && canDoFamilyJobOf(child, now, tuning))
+  if (!idle.length) return 0
+  const jobs = tuning.familyJobs.jobs
+  const counts = Object.fromEntries(jobs.map(job => [job.id, 0]))
+  for (const child of list || []) {
+    if (child.job && counts[child.job] != null) counts[child.job] += 1
+  }
+  const assign = (child, job) => {
+    child.job = job.id
+    child.jobProgress = 0
+    child.jobHerbProgress = 0
+    child.jobForgeProgress = 0
+    counts[job.id] += 1
+  }
+  const rest = []
+  for (const child of idle) {
+    const preferredId = (child.traits || []).find(t => t?.jobId)?.jobId
+    const preferred = preferredId ? jobs.find(job => job.id === preferredId) : null
+    if (preferred) assign(child, preferred)
+    else rest.push(child)
+  }
+  for (const child of rest) {
+    const job = jobs.reduce(
+      (best, candidate) => (counts[candidate.id] < counts[best.id] ? candidate : best),
+      jobs[0]
+    )
+    assign(child, job)
+  }
+  return idle.length
+}
+
+/**
  * 岗位词条加成（P60）：凡人抽到的岗位词条只对**对应岗位**生效，+10%。
  * 没安排岗位 / 词条与岗位对不上 → 0（这是预期行为：抽到闲趣或别岗词条就是没有加成）。
  */
@@ -3108,7 +3195,7 @@ export const buildOffspringIndexOf = (
     names: new Set(),
     nameCount: 0,
     /**
-     * 凡人排行的按生母计数器（2026-11-19 姓名系统重构）：`mortalRankKeyOf(child)` → 已生数。
+     * 凡人本房排行的按房计数器（2026-12-22 父系房号口径）：`mortalRankKeyOf(child)` → 已生数。
      * 块内出生由 `noteOffspringBornInIndex` 递增，**不重扫全族**（P62 硬口径：
      * 模块级索引，不进 Pinia、不能写成 getter）。
      */

@@ -131,6 +131,8 @@ import {
   rollOffspringGender,
   legacyOffspringGender,
   nextMortalRankOf,
+  MORTAL_SUFFIX_PAIRS,
+  mortalSuffixOf,
   branchLabelOf,
   offspringDisplayNameOf,
   offspringNameConflictOf,
@@ -164,6 +166,11 @@ import {
 } from '../src/plugins/petUnit.js'
 // 零散 #3：吞噬 / 兽苑的 store 编排（mock store，只测 action 本身）
 import { actions as petStoreActions } from '../src/stores/modules/pets.js'
+import { actions as inventoryStoreActions } from '../src/stores/modules/inventory.js'
+import {
+  actions as innerCourtStoreActions,
+  getters as innerCourtStoreGetters
+} from '../src/stores/modules/innerCourt.js'
 
 const H = 3600
 const DAY = 86400
@@ -2309,21 +2316,41 @@ check(
   true
 )
 
-// 凡人俗名
-check('凡人头胎 = 桂大郎', randomOffspringName('桂冈', { birthRank: 1 }), '桂大郎')
-check('凡人三胎 = 桂三郎', randomOffspringName('桂冈', { birthRank: 3 }), '桂三郎')
-check('凡人女儿 = 桂二娘', randomOffspringName('桂冈', { gender: 'female', birthRank: 2 }), '桂二娘')
-check('凡人十二胎 = 桂十二郎', randomOffspringName('桂冈', { birthRank: 12 }), '桂十二郎')
+// 凡人俗名（2026-12-22 父系房号口径：祖房 = 郎/娘；各房按惯例后缀）
+check('凡人祖房头胎 = 桂大郎', randomOffspringName('桂冈', { birthRank: 1, branchNo: 0 }), '桂大郎')
+check('凡人祖房三胎 = 桂三郎', randomOffspringName('桂冈', { birthRank: 3 }), '桂三郎')
+check('凡人祖房女儿 = 桂二娘', randomOffspringName('桂冈', { gender: 'female', birthRank: 2 }), '桂二娘')
+check('凡人祖房十二胎 = 桂十二郎', randomOffspringName('桂冈', { birthRank: 12 }), '桂十二郎')
+check('本房惯例后缀 ≥ 10 组', MORTAL_SUFFIX_PAIRS.length >= 10, true)
+check('长房惯例 = 猪 / 丫（男）', mortalSuffixOf({ branchNo: 1, gender: 'male' }), '猪')
+check('长房惯例 = 猪 / 丫（女）', mortalSuffixOf({ branchNo: 1, gender: 'female' }), '丫')
+check('二房惯例 = 宝 / 妞（女）', mortalSuffixOf({ branchNo: 2, gender: 'female' }), '妞')
+check('长房长子 = 桂大猪', randomOffspringName('桂大郎', { birthRank: 1, branchNo: 1 }), '桂大猪')
+check('长房次女 = 桂二丫', randomOffspringName('桂大郎', { birthRank: 2, gender: 'female', branchNo: 1 }), '桂二丫')
+check('二房长子 = 桂大宝', randomOffspringName('桂二郎', { birthRank: 1, branchNo: 2 }), '桂大宝')
+check(
+  '房号超出可用惯例组后循环复用',
+  mortalSuffixOf({ branchNo: MORTAL_SUFFIX_PAIRS.length }),
+  '猪'
+)
+check(
+  '各房默认惯例两两不同（祖房之外）',
+  new Set(MORTAL_SUFFIX_PAIRS.map((_, i) => mortalSuffixOf({ branchNo: i + 1 }))).size,
+  MORTAL_SUFFIX_PAIRS.length - 1
+)
 
-// 排行：修士占号 / 按生母独立 / 跨代不串号
+// 排行：修士占号 / 按父系本房独立（不按生母）/ 跨代不串号
 const rankList = [
-  { id: 'a', hasRoot: true, generation: 1, motherId: 'w_1', motherName: '甲' },
-  { id: 'b', hasRoot: false, generation: 1, motherId: 'w_1', motherName: '甲' },
-  { id: 'c', hasRoot: false, generation: 1, motherId: 'w_2', motherName: '乙' }
+  { id: 'a', hasRoot: true, generation: 1, branchNo: 0, motherId: 'w_1', motherName: '甲' },
+  { id: 'b', hasRoot: false, generation: 1, branchNo: 0, motherId: 'w_2', motherName: '乙' },
+  { id: 'c', hasRoot: false, generation: 1, branchNo: 0, motherId: 'w_3', motherName: '丙' },
+  { id: 'd', hasRoot: false, generation: 2, branchNo: 1, motherId: '', motherName: '丁' },
+  { id: 'e', hasRoot: false, generation: 2, branchNo: 2, motherId: '', motherName: '戊' }
 ]
-check('排行：修士占号 ⇒ 同母两口之后是第三', nextMortalRankOf(rankList, { motherId: 'w_1' }, 1), 3)
-check('排行：按生母独立计数', nextMortalRankOf(rankList, { motherId: 'w_2' }, 1), 2)
-check('排行：跨代不串号', nextMortalRankOf(rankList, { motherId: 'w_1' }, 2), 1)
+check('排行：修士占号 + 跨生母不串号 ⇒ 祖房三口之后是第四', nextMortalRankOf(rankList, { branchNo: 0 }, 1), 4)
+check('排行：长房同代独立计数', nextMortalRankOf(rankList, { branchNo: 1 }, 2), 2)
+check('排行：二房同代独立计数', nextMortalRankOf(rankList, { branchNo: 2 }, 2), 2)
+check('排行：跨代不串号', nextMortalRankOf(rankList, { branchNo: 1 }, 1), 1)
 
 // 作者指定名通道
 const specialTable = [
@@ -2363,20 +2390,20 @@ check(
   '桂天赐'
 )
 
-// 改名查重口径
+// 改名查重口径（2026-12-22：凡人同房同代互斥，跨房合法）
 check(
-  '凡人跨母重名合法',
+  '凡人跨房重名合法',
   offspringNameConflictOf(
-    { id: 'a', name: '桂大郎', hasRoot: false, generation: 1, motherId: 'w_1' },
-    { id: 'b', name: '桂大郎', hasRoot: false, generation: 1, motherId: 'w_2' }
+    { id: 'a', name: '桂大郎', hasRoot: false, generation: 1, branchNo: 0 },
+    { id: 'b', name: '桂大郎', hasRoot: false, generation: 1, branchNo: 1 }
   ),
   false
 )
 check(
-  '凡人同母同代重名冲突',
+  '凡人同房同代重名冲突（跨生母也冲突）',
   offspringNameConflictOf(
-    { id: 'a', name: '桂大郎', hasRoot: false, generation: 1, motherId: 'w_1' },
-    { id: 'b', name: '桂大郎', hasRoot: false, generation: 1, motherId: 'w_1' }
+    { id: 'a', name: '桂大郎', hasRoot: false, generation: 1, branchNo: 0, motherId: 'w_1' },
+    { id: 'b', name: '桂大郎', hasRoot: false, generation: 1, branchNo: 0, motherId: 'w_2' }
   ),
   true
 )
@@ -2497,6 +2524,84 @@ check(
   '五系：填偏置后按元素权重分配',
   biasedWeights.some((w, i) => plainCandidates[i].fateElement === 'metal' && w > 0) &&
     biasedWeights.every((w, i) => plainCandidates[i].fateElement !== 'metal' || w > 0),
+  true
+)
+
+// 2026-10-28 定案、2026-12-22 补落地：老档灵兽展示名刷新（不动 tier / 战力）
+const legacyMole = {
+  id: 'inst_old_mole',
+  baseId: 'x_lingshou_0032',
+  name: '老种',
+  description: '喀尔出伴兽',
+  displayName: '一阶下品【老种】',
+  tier: 1,
+  quality: '下',
+  type: 'pet',
+  petVersion: 1,
+  level: 1,
+  combatAttributes: { health: 100 }
+}
+const mockInventory = { $state: {}, items: [legacyMole], activePet: null }
+check('老档展示迁移：有变更', inventoryStoreActions.migratePetsV2.call(mockInventory), true)
+check('老档展示迁移：老种 → 穿山鼬', legacyMole.name, '穿山鼬')
+check(
+  '老档展示迁移：描述补齐',
+  legacyMole.description,
+  '形如鼬鼠，爪尖如锥，一爪可裂甲破阵，专破防御与幻阵。'
+)
+check('老档展示迁移：displayName 同步', legacyMole.displayName, '一阶下品【穿山鼬】')
+check('老档展示迁移：tier 不动', legacyMole.tier, 1)
+check('老档展示迁移：战力不动', legacyMole.combatAttributes?.health, 100)
+check('老档展示迁移：幂等', inventoryStoreActions.migratePetsV2.call(mockInventory), false)
+
+// 2026-12-22 #34：乡侯府 Lv.3 开放自动排班 + 红点归零（mock store 测 getter / dayLoop action）
+const mockAutoJobChild = {
+  id: 'auto_mock_1',
+  hasRoot: false,
+  gender: 'male',
+  birthTime: 0,
+  status: 'alive'
+}
+const mockAutoJobStore = {
+  $state: {},
+  clockGameTime: 3650 * 86400,
+  estate: { buildings: { manor: 2 } },
+  offspring: { list: [{ ...mockAutoJobChild }] },
+  // Pinia 会把 getters 挂到 store 实例上；mock 里手动接上，保持同一调用链
+  get autoFamilyJobUnlocked() {
+    return innerCourtStoreGetters.autoFamilyJobUnlocked.call(this)
+  },
+  get pendingJobOffspringCount() {
+    return innerCourtStoreGetters.pendingJobOffspringCount.call(this)
+  }
+}
+check(
+  '自动排班未开放（Lv.2）：红点仍亮',
+  innerCourtStoreGetters.pendingJobHintCount.call(mockAutoJobStore),
+  1
+)
+check(
+  '自动排班未开放（Lv.2）：日循环不排岗',
+  innerCourtStoreActions.autoAssignFamilyJobsOnDay.call(mockAutoJobStore),
+  0
+)
+check('自动排班未开放（Lv.2）：子嗣仍无岗', mockAutoJobStore.offspring.list[0].job, undefined)
+mockAutoJobStore.estate.buildings.manor = 3
+check(
+  '自动排班已开放（Lv.3）：红点归零',
+  innerCourtStoreGetters.pendingJobHintCount.call(mockAutoJobStore),
+  0
+)
+check(
+  '自动排班已开放（Lv.3）：日循环补岗 1 人',
+  innerCourtStoreActions.autoAssignFamilyJobsOnDay.call(mockAutoJobStore),
+  1
+)
+check(
+  '自动排班已开放（Lv.3）：岗位落在 6 岗内',
+  ['steward', 'accountant', 'caravan', 'miner', 'farmer', 'artisan'].includes(
+    mockAutoJobStore.offspring.list[0].job
+  ),
   true
 )
 
