@@ -2,7 +2,7 @@
 //
 // 覆盖：
 //   · 档位映射（灰白绿蓝紫封顶）与「抽数 = 1 + 成就数」
-//   · 灰档 61 条 / 权重 / 折现（一律 30 大子，货币格金页子 ×1~3）
+//   · 灰档 64 条 / 权重 / 折现（一律 30 大子，货币格金页子 ×1~3）
 //   · 白起档权重（灵器 55 / 丹药 25 / 符箓 10 / 灵材 10）与成色截取
 //   · 丹药 / 符箓走百艺配方模板（物品池里没有这两个 category）
 //   · 20 条子嗣成就的配置完整性 + 按类判定（首位 / 计数 / 灵根 / 词条 / 同胞 / 本命）
@@ -116,18 +116,18 @@ check('抽数：原作样本 桂大郎 3 成就 = 4 抽', lotteryDrawCountOf(3),
 check('抽数：负数兜底 1 抽', lotteryDrawCountOf(-5), 1)
 
 // ================= 二、灰档 =================
-check('灰档：奢侈品 48 条', GRAY_POOL.luxury.length, 48)
-check('灰档：凡俗武学 6 条', GRAY_POOL.martial.length, 6)
+check('灰档：奢侈品 49 条', GRAY_POOL.luxury.length, 49)
+check('灰档：凡俗武学 7 条', GRAY_POOL.martial.length, 7)
 check('灰档：凡俗暗器 4 条', GRAY_POOL.hidden.length, 4)
-check('灰档：凡俗物资 3 条', GRAY_POOL.goods.length, 3)
-check('灰档：共 61 条', GRAY_ITEM_COUNT, 61)
+check('灰档：凡俗物资 4 条', GRAY_POOL.goods.length, 4)
+check('灰档：共 64 条', GRAY_ITEM_COUNT, 64)
 const grayNames = Object.values(GRAY_POOL).flat()
 check('灰档：名字不重复', new Set(grayNames).size, grayNames.length)
 const ORIGINAL_NAMES = [
-  '迷踪步', '摘星手', '暴雨梨花针', '福禄寿摆件', '东珠头面',
-  '点翠头面', '珍品头面', '翔鹤图屏风', '山水画折扇'
+  '迷踪步', '摘星手', '摔碑手', '暴雨梨花针筒', '福禄寿摆件', '东珠头面',
+  '点翠头面', '珍品头面', '翔鹤图屏风', '山水画折扇', '百匹织金锦缎', '蒙汗药配方'
 ]
-check('灰档：原作原词 9 条全部在池', ORIGINAL_NAMES.every(name => grayNames.includes(name)), true)
+check('灰档：原作原词 12 条全部在池', ORIGINAL_NAMES.every(name => grayNames.includes(name)), true)
 check('灰档：权重合计 100', Object.values(LOTTERY_TUNING.grayWeights).reduce((a, b) => a + b, 0), 100)
 check('灰档：奢侈品权重 50', LOTTERY_TUNING.grayWeights.luxury, 50)
 check('灰档：折价 30 大子', LOTTERY_TUNING.grayCash, 30)
