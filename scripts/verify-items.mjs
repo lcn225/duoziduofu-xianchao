@@ -181,16 +181,17 @@ const catCount = cat => ITEM_POOL.filter(i => i.category === cat).length
 checkTrue('每池至少 10 件', ITEM_CATEGORIES.every(cat => catCount(cat) >= 10))
 // 2026-10-28 内容裁剪：删 101 件 AI 生成的 n_lingcai（保留 6 件 x_lingcai）→ 575 - 101 = 474
 // 2026-11-01 药浴五系配平：新增 20 件灵植（新增灵植20.json）→ 474 + 20 = 494
-check('★物品池总量 = 494', ITEM_POOL.length, 494)
+// 2026-12-22 #46：灵器池新增 4 件原作名品（白狼妖毫符笔 / 云纹环首书刀 / 紫金杵 / 绝影辉光）→ 494 + 4 = 498
+check('★物品池总量 = 498', ITEM_POOL.length, 498)
 // 《物品池调整-2026-10-20》§D 目标值；灵植 76 + 20 件五系（金/土/水/火 各阶 1 件）= 96。
-check('灵器 109 件', catCount('灵器'), 109)
+check('灵器 113 件', catCount('灵器'), 113)
 check('灵兽 90 件', catCount('灵兽'), 90)
 check('灵植 96 件', catCount('灵植'), 96)
 check('灵材 199 件（300 − 101）', catCount('灵材'), 199)
 check(
   '全局灵气分布（金/木/水/火/土/兽/器）',
   FATE_ELEMENTS.map(e => ITEM_POOL.filter(i => i.fateElement === e).length).join('/'),
-  '88/79/63/61/67/90/46'
+  '91/80/63/61/67/90/46'
 )
 // P19.5 补丁（items.patch.json）：删 30 / 改 37 / 增 200。
 const DELETED_IDS = [
@@ -295,9 +296,9 @@ check('空门槛一律通过', isItemTierAtLeast('none', null), true)
 
 // ================= 三、三层标签（B7，2026-10-28）=================
 // 六档 affinityOf / isNearName / isNearKind 已删除，判定改由 tagHarmony.js 负责。
-check('494 件有标签', Object.keys(ITEM_TAGS).length, 494)
+check('498 件有标签', Object.keys(ITEM_TAGS).length, 498)
 check(
-  '★每件物品都能查到标签（物品池 494 = 标签 494）',
+  '★每件物品都能查到标签（物品池 498 = 标签 498）',
   ITEM_POOL.every(item => !!ITEM_TAGS[item.id]) && ITEM_POOL.length === Object.keys(ITEM_TAGS).length,
   true
 )
@@ -388,6 +389,24 @@ check(
   itemById('x_lingshou_0074')?.description,
   '形如小狐，额生光纹，夜行如灯，性机警。'
 )
+// 2026-12-22 #46 第二节：4 件原作名品入池（同阶普通灵器）+ 镇尸铜钱描述对齐
+const NAME_ITEMS = {
+  bailang_fubi: ['白狼妖毫符笔', 1],
+  yunwen_shudao: ['云纹环首书刀', 1],
+  zijin_chu: ['紫金杵', 1],
+  jueying_huiguang: ['绝影辉光', 2]
+}
+check(
+  '名品入池：四件都在池内且阶位正确（3 件一阶 + 绝影辉光二阶）',
+  Object.entries(NAME_ITEMS)
+    .map(([id, [name, tier]]) => `${itemById(id)?.name}:${tier}`)
+    .join(' / '),
+  Object.values(NAME_ITEMS)
+    .map(([name, tier]) => `${name}:${tier}`)
+    .join(' / ')
+)
+check('名品入池：紫金杵新器型「杵」落武器槽', equipSlotOfType(itemById('zijin_chu')?.type), 'weapon')
+check('名品入池：镇尸铜钱描述不再套模板（玄奥法纹 / 专克尸鬼道）', /玄奥法纹/.test(itemById('x_lingqi_0132')?.description ?? ''), true)
 const beastLv6 = createItemInstance(itemById('boar_2'), { quality: '中', petLevel: 6 })
 // 6 级小境界乘数 = 1.6：生命 round(1280 × 1.5 × 1.6) = 3072
 check('灵兽按初始等级出面板（6 级 = 3072 血）', beastLv6.combatAttributes?.health, 3072)

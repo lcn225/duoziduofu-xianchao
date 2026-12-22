@@ -501,11 +501,11 @@ check('★六档枚举已删除（TUNING 里没有 fateItem）', 'fateItem' in T
 // 批次22：保底常量与 landFit 保留为废弃口径（只为外部兼容），实际契合恒 1.0
 check('灵地保底常量保留 = 0.2（废弃口径，不再参与计算）', TUNING.spiritLand.minFit, 0.2)
 
-// 标签数据本身：494 件三层齐全，三阶以上必须有顶层（《同参标签契合度》§2.1）
+// 标签数据本身：498 件三层齐全，三阶以上必须有顶层（《同参标签契合度》§2.1）
 const TAG_IDS = Object.keys(ITEM_TAGS)
-check('标签表覆盖 494 件', TAG_IDS.length, 494)
+check('标签表覆盖 498 件', TAG_IDS.length, 498)
 check(
-  '★494 件都有中层与底层',
+  '★498 件都有中层与底层',
   TAG_IDS.every(id => ITEM_TAGS[id].mid.length > 0 && ITEM_TAGS[id].base.length > 0),
   true
 )

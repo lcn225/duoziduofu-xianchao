@@ -80,6 +80,7 @@ export const EQUIP_SLOT_BY_ITEM_TYPE = {
   棍: 'weapon',
   杖: 'weapon',
   锤: 'weapon',
+  杵: 'weapon',
   鞭: 'weapon',
   弓: 'weapon',
   弩: 'weapon',

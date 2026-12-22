@@ -1,6 +1,6 @@
 // ⚠ 自动生成，不要手改。
 // 来源：
-//   design/30-数据与决议/数据/物品标签-494.json   （494 件三层标签）
+//   design/30-数据与决议/数据/物品标签-498.json   （498 件三层标签）
 //   design/30-数据与决议/数据/同参标签关系表.json （77 键顶层关系）
 // 重新生成：npm run tags:build
 //
@@ -113,8 +113,9 @@ export const TOP_RELATIONS = {
   "驯宠": { derives: [], implies: [] },
 }
 
-/** 494 件的三层标签；顶层可为空数组（一二阶不强制），中层/底层至少 1 个 */
+/** 498 件的三层标签；顶层可为空数组（一二阶不强制），中层/底层至少 1 个 */
 export const ITEM_TAGS = {
+  "bailang_fubi": { top: ["通灵"], mid: ["辅助"], base: ["灵器","木"] },
   "bear_3": { top: ["破甲"], mid: ["熊"], base: ["灵兽"] },
   "boar_1": { top: ["坚固"], mid: ["猪"], base: ["灵兽"] },
   "boar_2": { top: ["锋锐"], mid: ["猪"], base: ["灵兽"] },
@@ -299,6 +300,7 @@ export const ITEM_TAGS = {
   "jinggang_shield": { top: ["坚固"], mid: ["防御","精钢"], base: ["灵器","金"] },
   "jinjing_2": { top: ["凝神"], mid: ["饰品","精金"], base: ["灵器","金"] },
   "jiutian_5": { top: ["九天","炼火","坚固"], mid: ["防御"], base: ["灵器","火"] },
+  "jueying_huiguang": { top: ["流星","锋锐"], mid: ["飞剑"], base: ["灵器","金"] },
   "liedi_3": { top: ["破甲","震岳"], mid: ["短柄"], base: ["灵器","土"] },
   "lingteng_armor": { top: ["再生"], mid: ["防御","灵藤"], base: ["灵器","木"] },
   "lingteng_shield": { top: [], mid: ["防御","灵藤"], base: ["灵器","木"] },
@@ -607,6 +609,8 @@ export const ITEM_TAGS = {
   "ya_3": { top: ["玄阴"], mid: ["鸣禽"], base: ["灵兽"] },
   "ye_hanshuang_2": { top: ["寒冰"], mid: ["叶"], base: ["灵材","水"] },
   "ye_lingcha_1": { top: ["凝神"], mid: ["叶"], base: ["灵材","水"] },
+  "yunwen_shudao": { top: ["锋锐"], mid: ["短柄","飞剑"], base: ["灵器","金"] },
   "zan_baiyu": { top: [], mid: ["饰品","白玉"], base: ["灵器"] },
   "zan_lingyu": { top: ["凝神"], mid: ["饰品"], base: ["灵器","木"] },
+  "zijin_chu": { top: ["镇邪"], mid: ["短柄"], base: ["灵器","金"] },
 }
