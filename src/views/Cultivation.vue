@@ -43,6 +43,17 @@
             />
             <span class="realm-num">{{ playerStore.bodyCultivation }} / {{ playerStore.maxBodyCultivation }}</span>
           </div>
+          <!-- #47 炼体引导（2026-12-22）：外功进度条旁直接说清入口与备料去向 -->
+          <div class="body-guide">
+            <span class="hint">
+              炼体（外功）在「镇守」勾选<strong>炼体排进小循环</strong>后自动进行：吃灵材攒齐五系药力，
+              五系都过线才吸一次、自动突破，不耗灵力；一轮 1 小时、体力 −15。{{ bathGuideText }}
+            </span>
+            <span class="body-guide-links">
+              <n-button text size="tiny" type="primary" @click="router.push('/')">去镇守勾选炼体 →</n-button>
+              <n-button text size="tiny" type="primary" @click="router.push('/estate')">去乡间建设 →</n-button>
+            </span>
+          </div>
           <!-- 丹论（2026-11-06）：结丹时立的那条「道」。老档金丹但没立过论的显示「未立论」 -->
           <div v-if="playerStore.danLun" class="realm-line danlun-line">
             <span class="realm-name">丹论</span>
@@ -246,7 +257,9 @@
                   </n-button>
                 </div>
                 <div class="meta-line">
-                  <span v-if="item.category === '心法'">此本契合 {{ pct(item.preview) }}</span>
+                  <!-- #45：通用心法（黄庭经 / 通明经）说明「如何生效」——它不参与取最高，按阶×等级加全局契合 -->
+                  <span v-if="isUniversalArt(item)">通用心法 · 按阶数 × 等级加全局契合，多本叠加封顶 +5%</span>
+                  <span v-else-if="item.category === '心法'">此本契合 {{ pct(item.preview) }}</span>
                   <span v-else>{{ item.effectText }}</span>
                   <span class="hint">{{ item.feature }}</span>
                 </div>
@@ -428,6 +441,7 @@
 <script setup>
   import { usePlayerStore } from '../stores/player'
   import { ref, computed } from 'vue'
+  import { useRouter } from 'vue-router'
   import { NIcon } from 'naive-ui'
   import { BookOutline } from '@vicons/ionicons5'
   import LogPanel from '../components/LogPanel.vue'
@@ -462,9 +476,20 @@
   import { formatRealCountdown } from '../plugins/dayDate'
 
   const playerStore = usePlayerStore()
+  const router = useRouter()
   const logRef = ref(null)
   /** 丹论全文弹窗（2026-11-06） */
   const showDanLun = ref(false)
+
+  /** #47 炼体引导：按药浴池进度说明当前从哪吃料（纯展示，不参与判定） */
+  const bathGuideText = computed(() => {
+    const pool = playerStore.bathPoolView
+    if (pool?.built) return `药浴池已建（Lv.${pool.level}），可在「乡间建设」一键投料，池子全天候转换。`
+    if (playerStore.estateView?.bathhouseUnlocked) {
+      return '乡侯府已达 Lv.2，可在「乡间建设」建造药浴池，之后由池子全天候转换灵材。'
+    }
+    return '乡侯府 Lv.2 解锁药浴池之前，先由浴桶直接消耗背包里的灵材。'
+  })
 
   const pct = v => `${((Number(v) || 0) * 100).toFixed(1)}%`
   const pctOf = (a, b) => Number((((Number(a) || 0) / (Number(b) || 1)) * 100).toFixed(2))
@@ -880,6 +905,20 @@
     /* V1.2 验收线：辅助字号 ≥13px */
     opacity: 0.75;
     font-size: 13px;
+  }
+
+  /* #47 炼体引导：紧跟外功进度条，窄屏自动换行 */
+  .body-guide {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 6px;
+  }
+
+  .body-guide-links {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
   }
 
   /* 用 flex 而非响应式 grid：窄屏自动换行，且不会横向溢出 */

@@ -140,6 +140,10 @@
           <section class="zone">
             <div class="zone-head">
               <span class="zone-title">飞鹰阁</span>
+              <!-- #41：飞鹰阁页签内直接可见当前贡献点，不必切回「内政」页看概况 -->
+              <n-tag v-if="vaultUnlocked" size="small" :bordered="false">
+                当前贡献点 {{ faction.contribution.toLocaleString() }}
+              </n-tag>
               <template v-if="vaultUnlocked">
                 <span class="hint">
                   每月自动换货（{{ monthRefreshIn }} 后）· 下次手动刷新 {{ vaultRefreshCost }} 点

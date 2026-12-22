@@ -210,18 +210,18 @@ export const formatBrokerText = ({ name = '', price = 0, gap = 0 } = {}) => {
 export const RESOURCE_GUIDE = {
   spiritual: {
     title: '灵石不足',
-    rollCall: '可前往【探索】获取，或去【飞鹰门】做任务换取',
+    rollCall: '可先在【乡间建设】经营、征收赚灵石，或去【探索】获取、【飞鹰门】做任务换取',
     actions: [
-      { label: '去探索', to: '/exploration' },
-      { label: '去飞鹰门', to: '/faction' }
+      { label: '去乡间建设', to: '/estate' },
+      { label: '去探索', to: '/exploration' }
     ]
   },
   secular: {
     title: '大子不足',
-    rollCall: '可在【郑家宝阁】把灵石兑换成大子，或去【飞鹰门】做任务换取',
+    rollCall: '大子不产自探索与飞鹰门：可让子嗣在【内宅】当庄头挣大子，或去【乡间建设】经营赚灵石、再到【郑家宝阁】兑换',
     actions: [
-      { label: '去宝阁', to: '/shop' },
-      { label: '去飞鹰门', to: '/faction' }
+      { label: '去乡间建设', to: '/estate' },
+      { label: '去宝阁', to: '/shop' }
     ]
   },
   contribution: {

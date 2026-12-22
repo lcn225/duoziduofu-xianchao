@@ -1,6 +1,7 @@
 <template>
-  <!-- 挂机页快捷入口（2026-11-14 标签页重构 §3）：整个「🏠 + 时间状态」块可点击，
-       落点按当前 idleMode 决定。提示文案只说「挂机页」，避免把镇守叫成主页。 -->
+  <!-- 挂机页快捷入口（2026-11-14 标签页重构 §3）：整个「屋舍图标 + 时间状态」块可点击，
+       落点按当前 idleMode 决定。提示文案只说「挂机页」，避免把镇守叫成主页。
+       2026-12-22 #33：原 🏠 emoji 太现代，换成国风屋舍线描（色走 --ui-jade）。 -->
   <n-tooltip trigger="hover" placement="bottom-end">
     <template #trigger>
       <div
@@ -12,7 +13,11 @@
         @keydown.enter.prevent="goIdlePage"
         @keydown.space.prevent="goIdlePage"
       >
-        <span class="idle-home" aria-hidden="true">🏠</span>
+        <svg class="idle-home" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M3 11 L12 4 L21 11" />
+          <path d="M5 10 V20 H19 V10" />
+          <path d="M10 20 V14 H14 V20" />
+        </svg>
         <n-space align="center" :size="8">
           <n-tag :type="tagType" size="small" :bordered="false" round>{{ label }}</n-tag>
           <span class="game-date">{{ gameDateText }}</span>
@@ -85,9 +90,13 @@
   }
 
   .idle-home {
-    font-size: 14px;
-    line-height: 1;
-    opacity: 0.8;
+    width: 15px;
+    height: 15px;
+    stroke: var(--ui-jade);
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0.85;
   }
 
   .game-date {

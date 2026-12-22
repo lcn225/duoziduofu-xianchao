@@ -449,10 +449,21 @@
               <div class="inv-sum-row">
                 <span class="inv-sum-key">筛选</span>
                 <n-select
+                  v-model:value="filterDimension"
+                  :options="filterDimensionOptions"
+                  style="width: 96px"
+                />
+                <n-select
                   v-model:value="selectedRarityToRelease"
                   :options="options"
-                  placeholder="选择放生品阶"
-                  style="width: 150px"
+                  :placeholder="filterDimension === 'quality' ? '选择放生成色' : '选择放生阶位'"
+                  style="width: 128px"
+                />
+                <span class="inv-sum-key">排序</span>
+                <n-select
+                  v-model:value="petSortMode"
+                  :options="petSortOptions"
+                  style="width: 156px"
                 />
                 <n-button
                   size="small"
@@ -474,11 +485,7 @@
             </section>
             <n-modal v-model:show="showBatchReleaseConfirm" preset="dialog" title="批量放生确认" style="width: 600px">
               <p>
-                确定要放生{{
-                  selectedRarityToRelease === 'all'
-                    ? '所有'
-                    : petQualityInfoOf({ quality: selectedRarityToRelease }).name
-                }}成色的未出战灵宠吗？此操作不可撤销。
+                确定要放生{{ releaseFilterLabel() }}的未出战灵宠吗？此操作不可撤销。
               </p>
               <n-space justify="end" style="margin-top: 16px">
                 <n-button size="small" @click="showBatchReleaseConfirm = false">取消</n-button>
@@ -1100,20 +1107,65 @@
     petTierOf,
     petXpRequirementOf
   } from '../plugins/petUnit'
-  // 吞噬前后的「面板战力」对比 —— 与秘境名单同一套公式，不要在这里另算
+  // 吞噬前后的「面板战力」比较 —— 与秘境名单同一套公式，不要在这里另算
   import { combatPowerOf } from '../plugins/secretRealm'
+
+  /** #35（2026-12-22）：灵兽列表/下拉默认按战力降序，与吞噬预览同一套面板公式 */
+  const petPowerDesc = (a, b) =>
+    combatPowerOf(petPanelOf(b)) - combatPowerOf(petPanelOf(a))
+
+  // #35：阶比品重要 —— 玩家不会想按品排序（四阶下品比一阶极品更值得先看）。
+  // 只留两种：成品战力（默认），或先按阶、同阶再比战力。不碰战力公式本身。
+  const tierDesc = (a, b) => (petTierOf(b) || 0) - (petTierOf(a) || 0)
+  const petSortMode = ref('power')
+  const petSortOptions = [
+    { label: '战力优先', value: 'power' },
+    { label: '阶优先 · 同阶比战力', value: 'tier' }
+  ]
+  const petComparators = {
+    power: petPowerDesc,
+    tier: (a, b) => tierDesc(a, b) || petPowerDesc(a, b)
+  }
+  // 背包列表与强化弹窗的下拉共用同一把尺子，切换一处全局一致
+  const currentPetComparator = () => petComparators[petSortMode.value] || petPowerDesc
 
   // 分页相关
   const currentPage = ref(1)
   const pageSize = ref(12)
 
-  // 过滤后的灵宠列表（P51 #4：按成色筛，不再按旧 rarity 档位）
+  // 筛选维度：默认成色（P51 #4 旧口径），#35 起可切阶位
+  const filterDimension = ref('quality')
+  const filterDimensionOptions = [
+    { label: '按成色', value: 'quality' },
+    { label: '按阶位', value: 'tier' }
+  ]
+  const selectedRarityToRelease = ref('all')
+  // 切维度时退回「全部」：成色键和阶号会互相串，留旧值会得到空列表
+  watch(filterDimension, () => { selectedRarityToRelease.value = 'all' })
+
+  // 老档没有 tier，按阶筛时自然落空（不硬凑「一阶」）
+  const matchesPetFilter = pet => {
+    const selected = selectedRarityToRelease.value
+    if (selected === 'all') return true
+    return filterDimension.value === 'quality'
+      ? petQualityOf(pet) === selected
+      : (petTierOf(pet) || 0) === Number(selected)
+  }
+  // 确认弹窗与成功提示共用，避免两处口径分叉
+  const releaseFilterLabel = () => {
+    const selected = selectedRarityToRelease.value
+    if (selected === 'all') return '所有'
+    return filterDimension.value === 'quality'
+      ? `${petQualityInfoOf({ quality: selected }).name}成色`
+      : petTierNameOf({ tier: selected })
+  }
+
+  // 过滤后的灵宠列表
   const filteredPets = computed(() => {
-    const pets = playerStore.items.filter(item => item.type === 'pet')
-    if (selectedRarityToRelease.value === 'all') {
-      return pets
-    }
-    return pets.filter(pet => petQualityOf(pet) === selectedRarityToRelease.value)
+    const pets = (playerStore.items || []).filter(
+      item => item?.type === 'pet' && matchesPetFilter(item)
+    )
+    return [...pets].sort(currentPetComparator())
   })
 
   // 当前页显示的灵宠
@@ -1201,23 +1253,16 @@
     }
   }
 
-  // 选中的放生品阶
-  const selectedRarityToRelease = ref('all')
-
-  // 批量放生函数
+  // 批量放生函数（#35：筛选维度统一走 matchesPetFilter，按阶筛时不会误放全部）
   const batchReleasePets = () => {
     playerStore.items = playerStore.items.filter(
       item =>
         item.type !== 'pet' ||
         item.id === playerStore.activePet?.id ||
-        (selectedRarityToRelease.value !== 'all' && petQualityOf(item) !== selectedRarityToRelease.value)
+        !matchesPetFilter(item)
     )
     showBatchReleaseConfirm.value = false
-    message.success(
-      `已放生${
-        selectedRarityToRelease.value === 'all' ? '所有' : petQualityInfoOf({ quality: selectedRarityToRelease.value }).name
-      }成色的未出战灵宠`
-    )
+    message.success(`已放生${releaseFilterLabel()}的未出战灵宠`)
   }
 
   // 显示灵宠详情
@@ -1260,6 +1305,7 @@
     )
     return (playerStore.items || [])
       .filter(item => item?.type === 'pet' && item.id !== excludeId)
+      .sort(currentPetComparator())
       .map(pet => {
         const blocked = pet.id === activeId ? '出战中' : inRunIds.has(pet.id) ? '秘境征战中' : ''
         return {
@@ -1336,6 +1382,7 @@
   const petEnhanceTargetOptions = computed(() =>
     (playerStore.items || [])
       .filter(item => item?.type === 'pet')
+      .sort(currentPetComparator())
       .map(pet => ({
         label: `${petDisplayNameOf(pet)} · Lv.${pet.level || 1}`,
         value: pet.id
@@ -2061,17 +2108,29 @@
   })
 
   /**
-   * 放生筛选 = **成色**四档（P51 #4，2026-10-26）。
-   * 旧选项（神品/仙品/玄品/灵品/凡品）是上游灵宠抽奖的遗留档位，
-   * 与物品池的 下/中/上/极 对不上（`rarity` 只是 quality 的英文投影），已删。
+   * 放生筛选选项（#35 2026-12-22 起随维度切换）。
+   * 成色四档沿用 P51 #4 口径（旧神/仙/玄/灵/凡档位是上游遗留，已删）；
+   * 阶位 1~5 与 petTierOf 的取值一致，老档无 tier 不会被筛中。
    */
-  const options = [
-    { label: '全部成色', value: 'all' },
-    { label: '极品', value: '极' },
-    { label: '上品', value: '上' },
-    { label: '中品', value: '中' },
-    { label: '下品', value: '下' }
-  ]
+  const options = computed(() => {
+    if (filterDimension.value === 'tier') {
+      return [
+        { label: '全部阶位', value: 'all' },
+        { label: '一阶', value: 1 },
+        { label: '二阶', value: 2 },
+        { label: '三阶', value: 3 },
+        { label: '四阶', value: 4 },
+        { label: '五阶', value: 5 }
+      ]
+    }
+    return [
+      { label: '全部成色', value: 'all' },
+      { label: '极品', value: '极' },
+      { label: '上品', value: '上' },
+      { label: '中品', value: '中' },
+      { label: '下品', value: '下' }
+    ]
+  })
 </script>
 
 <style scoped>
