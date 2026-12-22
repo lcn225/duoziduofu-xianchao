@@ -1210,7 +1210,8 @@ export const actions = {
       const maiden = generateMaiden({
         seq: this.innerCourt.nextWifeSeq++,
         now: this.clockGameTime,
-        ascended
+        ascended,
+        existingNames: this.innerCourt.wives.map(w => w.name)
       })
       this.innerCourt.wives.push(maiden)
       maidens.push(maiden)

@@ -309,6 +309,7 @@ import {
   FLAVOR_TRAITS,
   TRAIT_CATALOG,
   PRESET_WIVES,
+  ORIGINAL_WIFE_NAMES,
   buildInitialInnerCourt,
   buildInitialOffspring
 } from '../src/plugins/innerCourtData.js'
@@ -1895,6 +1896,29 @@ check(
   close(generateMaiden({ rng: halfRng, ascended: true }).lifespanYears, 120, 120 * 0.05 + 1e-9),
   true
 )
+
+// 原作指定侍妾全名通道（2026-12-23 #46 第三节，纯名字不改数值）
+check(
+  '原作指定名 13 位与开局预置 8 位不重名',
+  ORIGINAL_WIFE_NAMES.every(n => !PRESET_WIVES.some(w => w.name === n)),
+  true
+)
+check('纳妾命中原作指定名（rng=0 → 首位）', generateMaiden({ rng: () => 0 }).name, ORIGINAL_WIFE_NAMES[0])
+check('纳妾未命中时走随机组合名', ORIGINAL_WIFE_NAMES.includes(generateMaiden({ rng: halfRng }).name), false)
+check(
+  '原作指定名已在府中则顺延不重复',
+  generateMaiden({ rng: () => 0, existingNames: [ORIGINAL_WIFE_NAMES[0]] }).name,
+  ORIGINAL_WIFE_NAMES[1]
+)
+const rngCalls = value => {
+  let n = 0
+  return { rng: () => { n++; return value }, count: () => n }
+}
+const cOriginal = rngCalls(0)
+const cRandom = rngCalls(0.5)
+generateMaiden({ rng: cOriginal.rng })
+generateMaiden({ rng: cRandom.rng })
+check('原作名通道不额外消耗 rng（后续抽卡结果不漂移）', cOriginal.count(), cRandom.count())
 
 check('中文数字 1 = 一', cnNumeral(1), '一')
 check('中文数字 10 = 十', cnNumeral(10), '十')

@@ -25,6 +25,7 @@ import {
   RANK_NAMES,
   SURNAMES,
   WIFE_GIVEN_NAMES,
+  ORIGINAL_WIFE_NAMES,
   GENERATION_CHARS,
   GENERATION_TABOO_SURNAMES,
   SINGLE_NAME_CHARS,
@@ -1988,6 +1989,30 @@ const CULTIVATOR_SPOUSE_GIVEN_POOL = [
 const randomWifeNameOf = (surnames, givenPool, rng) =>
   `${pickOne(surnames, rng)}${pickOne(givenPool, rng)}`
 
+/**
+ * 原作指定侍妾全名命中率（2026-12-23 #46 第三节）。
+ * 仅用于纳妾 `generateMaiden`，不影响女修配偶 `generateSpouse` 与既有 rng 序列。
+ */
+const ORIGINAL_WIFE_NAME_CHANCE = 0.08
+
+/**
+ * 纳妾取名：仍固定消耗 2 个随机数（姓 1 + 名 1），与旧实现同序 ——
+ * 同一 rng 流下位阶 / 好感 / 年龄等后续抽卡结果完全不变。
+ * 命中 8% 时从 13 位原作指定全名里按第二个数选；已在府中则顺延到下一个，
+ * 全占用才退回随机组合名。
+ */
+const pickMaidenName = (rA, rB, existingNames = []) => {
+  const used = new Set(existingNames)
+  if (rA < ORIGINAL_WIFE_NAME_CHANCE) {
+    const start = Math.min(Math.floor(rB * ORIGINAL_WIFE_NAMES.length), ORIGINAL_WIFE_NAMES.length - 1)
+    for (let i = 0; i < ORIGINAL_WIFE_NAMES.length; i++) {
+      const candidate = ORIGINAL_WIFE_NAMES[(start + i) % ORIGINAL_WIFE_NAMES.length]
+      if (!used.has(candidate)) return candidate
+    }
+  }
+  return `${SURNAMES[Math.min(Math.floor(rA * SURNAMES.length), SURNAMES.length - 1)]}${WIFE_GIVEN_POOL[Math.min(Math.floor(rB * WIFE_GIVEN_POOL.length), WIFE_GIVEN_POOL.length - 1)]}`
+}
+
 /** 按权重表抽一个键（键是位阶号，返回 number） */
 const weightedPick = (weights, rng) => {
   const entries = Object.entries(weights)
@@ -2008,8 +2033,9 @@ const weightedPick = (weights, rng) => {
  * 筑基后抽 P9 练气女修（好感 50~80，`pregCoef 0.5`、寿元 120 岁）。
  *
  * @param ascended 是否筑基以上（`realm.isAscendedLevelOf`，由 store 传进来）
+ * @param existingNames 已在府中的侍妾姓名，用于原作指定名避重（不改 rng 消耗）
  */
-export const generateMaiden = ({ seq = 1, rng = Math.random, now = 0, ascended = false } = {}) => {
+export const generateMaiden = ({ seq = 1, rng = Math.random, now = 0, ascended = false, existingNames = [] } = {}) => {
   const G = TUNING.gacha
   const cultivator = !!ascended
   const [lo, hi] = cultivator ? G.cultivatorAffinityRange : G.affinityRange
@@ -2019,7 +2045,7 @@ export const generateMaiden = ({ seq = 1, rng = Math.random, now = 0, ascended =
   const rank = weightedPick(cultivator ? G.cultivatorRankWeights : G.rankWeights, rng)
   const perYear = wifeDaysPerYearOf({ rank }) * GAME_SECONDS_PER_DAY
   const id = `w_${seq}`
-  const name = randomWifeNameOf(SURNAMES, WIFE_GIVEN_POOL, rng)
+  const name = pickMaidenName(rng(), rng(), existingNames)
   return newWife({
     id,
     name,

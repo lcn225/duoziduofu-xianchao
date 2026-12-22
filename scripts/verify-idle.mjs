@@ -121,6 +121,7 @@ import {
   SINGLE_NAME_CHARS,
   SURNAMES,
   WIFE_GIVEN_NAMES,
+  ORIGINAL_WIFE_NAMES,
   CULTIVATOR_SPOUSE_SURNAMES,
   CULTIVATOR_SPOUSE_NAMES
 } from '../src/plugins/innerCourtData.js'
@@ -2430,6 +2431,8 @@ check('兜底大写数字 2 = 贰', cnUpperNumeral(2), '贰')
 check('侍妾姓池 = 50', new Set(SURNAMES).size, 50)
 check('侍妾单字名池 = 100', new Set(WIFE_GIVEN_NAMES.single).size, 100)
 check('侍妾双字名池 = 50', new Set(WIFE_GIVEN_NAMES.double).size, 50)
+check('原作指定侍妾全名 = 13', ORIGINAL_WIFE_NAMES.length, 13)
+check('原作指定侍妾全名不重复', new Set(ORIGINAL_WIFE_NAMES).size, 13)
 check('女修配偶姓池 = 50', new Set(CULTIVATOR_SPOUSE_SURNAMES).size, 50)
 check('女修配偶单字名池 = 100', new Set(CULTIVATOR_SPOUSE_NAMES.single).size, 100)
 check('女修配偶双字名池 = 50', new Set(CULTIVATOR_SPOUSE_NAMES.double).size, 50)
