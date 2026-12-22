@@ -361,6 +361,33 @@ check('灵兽默认初始等级·二阶 = 5', beastDefault.level, 5)
 check('灵兽默认面板按 5 级算（生命 round(1280 × 1.5 × 1.5) = 2880）', beastDefault.combatAttributes?.health, 2880)
 // 2026-11-03：新实例必须带 petVersion，否则 migratePetsV2 读档时把整批新灵兽打回 Lv.1
 check('灵兽实例带 petVersion（防读档重置）', beastInst.petVersion, 1)
+// 2026-10-28 同参标签资料包拍板、2026-12-22 补落地：老种 → 穿山鼬 + 4 件占位描述补齐
+check('灵兽 x_lingshou_0032 已改名穿山鼬', itemById('x_lingshou_0032')?.name, '穿山鼬')
+check('物品池无「老种」', ITEM_POOL.some(b => b.name === '老种'), false)
+// 2026-12-22 用户拍板 A：补落 2026-10-28 原定案 tier 1 → 3（仅新产出；老档实例不动阶位）
+check('穿山鼬 tier = 3（2026-10-28 定案补落）', itemById('x_lingshou_0032')?.tier, 3)
+check('穿山鼬三阶顶层标签满足硬约束', ITEM_TAGS['x_lingshou_0032']?.top?.length > 0, true)
+check('穿山鼬新实例默认初始等级 = 10（三阶）', createItemInstance(itemById('x_lingshou_0032')).level, 10)
+check(
+  'x_lingshou_0032 描述已补物种',
+  itemById('x_lingshou_0032')?.description,
+  '形如鼬鼠，爪尖如锥，一爪可裂甲破阵，专破防御与幻阵。'
+)
+check(
+  'x_lingshou_0035 描述已补物种',
+  itemById('x_lingshou_0035')?.description,
+  '形如巨猿，金毛如针，御风攀岩如履平地。'
+)
+check(
+  'x_lingshou_0059 描述已补物种',
+  itemById('x_lingshou_0059')?.description,
+  '形如巨龟，背甲如山，能负千斤而行，性温顺。'
+)
+check(
+  'x_lingshou_0074 描述已补物种',
+  itemById('x_lingshou_0074')?.description,
+  '形如小狐，额生光纹，夜行如灯，性机警。'
+)
 const beastLv6 = createItemInstance(itemById('boar_2'), { quality: '中', petLevel: 6 })
 // 6 级小境界乘数 = 1.6：生命 round(1280 × 1.5 × 1.6) = 3072
 check('灵兽按初始等级出面板（6 级 = 3072 血）', beastLv6.combatAttributes?.health, 3072)

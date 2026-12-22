@@ -36,6 +36,7 @@ import {
 } from '../../plugins/shop.js'
 import {
   createItemInstance,
+  displayNameOf,
   generatePetAttributes,
   itemById,
   PET_RARITY_BY_QUALITY,
@@ -75,6 +76,18 @@ import {
 } from '../../plugins/stacks.js'
 // 2026-11-01：灵材定向兑换（三换二），真源 plugins/materialExchange.js
 import { planExchange, rollExchangeOutput } from '../../plugins/materialExchange.js'
+
+/**
+ * 2026-10-28 同参标签资料包拍板、2026-12-22 补落地的 4 件灵兽展示修正。
+ * 老档实例存的是创建时的 name / description / displayName 快照，读档时按 baseId
+ * 幂等刷新展示字段；**不动 tier / level / 战力**，老档不凭空变强。
+ */
+const LEGACY_PET_DISPLAY_FIX_IDS = [
+  'x_lingshou_0035',
+  'x_lingshou_0032',
+  'x_lingshou_0059',
+  'x_lingshou_0074'
+]
 
 /**
  * 堆叠迁移版本（P57 起）。
@@ -566,8 +579,19 @@ export const actions = {
       this.applyPetBonuses()
       changed = true
     }
+    const refreshDisplay = pet => {
+      if (!pet || !LEGACY_PET_DISPLAY_FIX_IDS.includes(pet.baseId)) return
+      const base = itemById(pet.baseId)
+      if (!base || (pet.name === base.name && pet.description === base.description)) return
+      pet.name = base.name
+      pet.description = base.description
+      pet.displayName = displayNameOf({ name: base.name, tier: pet.tier }, pet.quality)
+      changed = true
+    }
+    refreshDisplay(this.activePet)
     const pets = (this.items || []).filter(item => item?.type === 'pet')
     for (const pet of pets) {
+      refreshDisplay(pet)
       if (pet.petVersion === 1) continue
       pet.level = 1
       pet.xp = 0
