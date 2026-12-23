@@ -4,6 +4,7 @@
 //   · 常量（周 = 7 天 / 168h / 604800s；百艺 45m、炼体 1h；默认 28 / 35；上限 224 / 168；反哺 21h）
 //   · 周界（与内宅周报 `courtWeekOf` 同键；半开区间 [start, end)；负秒兜底）
 //   · 周计划规范化（缺省 / 小数 / 负数 / 超上限 / 168h 预算裁剪；越预算恒不通过）
+//   · 百分比显示（W4 方案 A：轮 → 百分比派生 / 百分比 → 吸附整数轮 / 往返一致 / 越预算先压百艺）
 //   · 艺间均分（余数按 ARTS 固定序 +1；输入序无关；去重；空选与 0 轮）
 //   · 时间账（修炼秒数 / 摘要三项和恒 168h）
 //   · 互动配额（3 / P10 4）
@@ -38,6 +39,8 @@ import {
   interactPerWeekOf,
   normalizeWeekLoopState,
   normalizeWeekPlan,
+  planFromPercents,
+  planPercentsOf,
   weekBoundsOf,
   weekEndOf,
   weekIndexOf,
@@ -1226,6 +1229,86 @@ check('路由·突破：被跳过的第 4 周周末不结算', [skippedWeek4.set
 const nextWeek = rt.advanceWeekClock(5 * WEEK_SECONDS)
 check('路由·突破：第 5 周起正常结算（周键 [5]）', [nextWeek.weeks, rt.calls.estateBlock.length], [[5], 1])
 check('路由·突破：第 5 周封地从 4 × WEEK 起、S=0', rt.calls.estateBlock, [{ from: 4 * WEEK_SECONDS, days: 7, patrolHours: 0 }])
+
+// ================= 十五、W4：百分比显示（方案 A，2026-12-23） =================
+// 口径：界面滑杆按 0~100%，底层仍存整数轮；修炼 = 100% − 百艺% − 炼体%。
+check('百分比：默认 28/35 轮 ⇒ 12.5% / 20.83% / 66.67%', planPercentsOf(DEFAULT_WEEK_PLAN), {
+  artPct: 12.5,
+  bodyPct: 20.83,
+  cultivationPct: 66.67,
+  artRounds: 28,
+  bodyRounds: 35
+})
+check('百分比：全修炼 ⇒ 0 / 0 / 100%', planPercentsOf({ artRounds: 0, bodyRounds: 0 }), {
+  artPct: 0,
+  bodyPct: 0,
+  cultivationPct: 100,
+  artRounds: 0,
+  bodyRounds: 0
+})
+check('百分比：百艺拉满 224 轮 ⇒ 100% / 0 / 0', planPercentsOf({ artRounds: 224, bodyRounds: 0 }), {
+  artPct: 100,
+  bodyPct: 0,
+  cultivationPct: 0,
+  artRounds: 224,
+  bodyRounds: 0
+})
+check('百分比：炼体拉满 168 轮 ⇒ 0 / 100% / 0', planPercentsOf({ artRounds: 0, bodyRounds: 168 }), {
+  artPct: 0,
+  bodyPct: 100,
+  cultivationPct: 0,
+  artRounds: 0,
+  bodyRounds: 168
+})
+check('百分比：7 轮百艺 = 3.13%（取 2 位）', planPercentsOf({ artRounds: 7, bodyRounds: 0 }), {
+  artPct: 3.13,
+  bodyPct: 0,
+  cultivationPct: 96.87,
+  artRounds: 7,
+  bodyRounds: 0
+})
+check('百分比：越预算输入先规范化再算（64/120 ⇒ 28.57% / 71.43% / 0）', planPercentsOf({ artRounds: 100, bodyRounds: 120 }), {
+  artPct: 28.57,
+  bodyPct: 71.43,
+  cultivationPct: 0,
+  artRounds: 64,
+  bodyRounds: 120
+})
+check(
+  '百分比：多组计划三项百分比合计恒为 100',
+  [{ artRounds: 0, bodyRounds: 0 }, { artRounds: 28, bodyRounds: 35 }, { artRounds: 64, bodyRounds: 120 }, { artRounds: 224, bodyRounds: 0 }, { artRounds: 7, bodyRounds: 13 }].map(p => {
+    const r = planPercentsOf(p)
+    return Math.round((r.artPct + r.bodyPct + r.cultivationPct) * 100) / 100
+  }),
+  [100, 100, 100, 100, 100]
+)
+check('百分比：默认 12.5% + 20.83% 反算回 28/35 轮', planFromPercents({ artPct: 12.5, bodyPct: 20.83 }), { artRounds: 28, bodyRounds: 35 })
+check('百分比：空入参 ⇒ 0 / 0', planFromPercents({}), { artRounds: 0, bodyRounds: 0 })
+check('百分比：缺炼体按 0', planFromPercents({ artPct: 12.5 }), { artRounds: 28, bodyRounds: 0 })
+check('百分比：非数字 / 负数按 0 夹', planFromPercents({ artPct: -5, bodyPct: 'abc' }), { artRounds: 0, bodyRounds: 0 })
+check('百分比：超 100 夹到 100（百艺 999% ⇒ 224 轮）', planFromPercents({ artPct: 999, bodyPct: 0 }), { artRounds: 224, bodyRounds: 0 })
+check('百分比：百艺 1% 吸附 2 轮（2.24）', planFromPercents({ artPct: 1, bodyPct: 0 }).artRounds, 2)
+check('百分比：炼体 1% 吸附 2 轮（1.68）', planFromPercents({ artPct: 0, bodyPct: 1 }).bodyRounds, 2)
+check('百分比：炼体 2% 吸附 3 轮（3.36）', planFromPercents({ artPct: 0, bodyPct: 2 }).bodyRounds, 3)
+check('百分比：各 50% ⇒ 112 轮 / 84 轮、修炼 0h', [planFromPercents({ artPct: 50, bodyPct: 50 }), cultivationSecondsOf(planFromPercents({ artPct: 50, bodyPct: 50 }))], [{ artRounds: 112, bodyRounds: 84 }, 0])
+check('百分比：两项合计超 100% 先压百艺（60/60 ⇒ 89/101）', planFromPercents({ artPct: 60, bodyPct: 60 }), { artRounds: 89, bodyRounds: 101 })
+check('百分比：100/100 ⇒ 百艺让位成 0 / 炼体 168', planFromPercents({ artPct: 100, bodyPct: 100 }), { artRounds: 0, bodyRounds: 168 })
+const pctSamples = [DEFAULT_WEEK_PLAN, { artRounds: 0, bodyRounds: 0 }, { artRounds: 64, bodyRounds: 120 }, { artRounds: 224, bodyRounds: 0 }, { artRounds: 0, bodyRounds: 168 }, { artRounds: 12, bodyRounds: 34 }]
+check(
+  '百分比：轮 → 百分比 → 轮 往返与原计划一致',
+  pctSamples.map(p => planFromPercents(planPercentsOf(p))),
+  pctSamples.map(p => normalizeWeekPlan(p))
+)
+check(
+  '百分比：任意百分比换算后不超 168h 预算',
+  [{ artPct: 0, bodyPct: 0 }, { artPct: 12.5, bodyPct: 20.83 }, { artPct: 60, bodyPct: 60 }, { artPct: 100, bodyPct: 100 }, { artPct: 37, bodyPct: 41 }].map(p => allocatedSecondsOf(planFromPercents(p)) <= WEEK_SECONDS),
+  [true, true, true, true, true]
+)
+check(
+  '百分比：摘要三项小时数仍恒为 168h（百分比换算后）',
+  [planFromPercents({ artPct: 12.5, bodyPct: 20.83 }), planFromPercents({ artPct: 37, bodyPct: 41 })].map(p => Math.abs(weekPlanSummaryOf(p).totalHours - 168) < 1e-6),
+  [true, true]
+)
 
 // ================= 汇总 =================
 if (LIST) {

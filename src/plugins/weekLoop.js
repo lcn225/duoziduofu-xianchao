@@ -181,3 +181,54 @@ export const weekPlanSummaryOf = (plan = {}) => {
 /** 本周互动配额：默认 3 次；P10（筑基女修）开放后 4 次（备忘录 §3.4） */
 export const interactPerWeekOf = ({ p10Unlocked = false } = {}) =>
   p10Unlocked ? INTERACT_PER_WEEK_P10 : INTERACT_PER_WEEK
+
+// ======================= 百分比显示（W4 方案 A） =======================
+// 2026-12-23 补拍板（拆单 §十）：界面滑杆按 0~100% 显示，**底层仍存整数轮**。
+//   - 百分比是派生显示值：轮 × 单位秒 ÷ 168h；
+//   - 拖动时：百分比 → 秒 → 吸附最近整数轮 → `normalizeWeekPlan` 夹预算；
+//   - 不存浮点、不改 `plan` 结构（存档 / 断言照旧）。
+//   - 修炼 = 100% − 百艺% − 炼体%，不单独设滑杆。
+
+/** 四舍五入到 2 位小数（去掉 20.833333333333332 这类浮点尾巴） */
+const roundPercent = value => Math.round((Number(value) || 0) * 100) / 100
+
+/** 百分比入参夹到 [0, 100]（非数字按 0） */
+const clampPercent = value => {
+  const n = Number(value)
+  if (!Number.isFinite(n)) return 0
+  return Math.min(100, Math.max(0, n))
+}
+
+/**
+ * 计划的百分比显示值（轮 → 三项百分比）。
+ *
+ * - `artPct` / `bodyPct` 取 2 位小数；`cultivationPct = 100 − 两者之和`，
+ *   保证三项合计恒为 100.00（不因各自独立取整而多 / 少 0.01）。
+ * - 同时带回规范化后的轮数，UI 不用再算一遍。
+ */
+export const planPercentsOf = (plan = {}) => {
+  const normalized = normalizeWeekPlan(plan)
+  const artPct = roundPercent((normalized.artRounds * ART_ROUND_SECONDS * 100) / WEEK_SECONDS)
+  const bodyPct = roundPercent((normalized.bodyRounds * BODY_ROUND_SECONDS * 100) / WEEK_SECONDS)
+  return {
+    artPct,
+    bodyPct,
+    cultivationPct: roundPercent(100 - artPct - bodyPct),
+    artRounds: normalized.artRounds,
+    bodyRounds: normalized.bodyRounds
+  }
+}
+
+/**
+ * 百分比 → 周计划（吸附最近整数轮 + 预算裁剪）。
+ *
+ * - 入参缺失 / 非数字按 0；负数按 0；超 100 夹 100；
+ * - 轮数**四舍五入**吸附最近整数轮（避免拖到 99% 反而少一轮）；
+ * - 两项合计 > 100% 由 `normalizeWeekPlan` 按「先压百艺（炼体优先）」夹回预算；
+ * - 返回与 `normalizeWeekPlan` 同形：`{ artRounds, bodyRounds }`。
+ */
+export const planFromPercents = ({ artPct = 0, bodyPct = 0 } = {}) => {
+  const artRounds = Math.round((clampPercent(artPct) / 100) * (WEEK_SECONDS / ART_ROUND_SECONDS))
+  const bodyRounds = Math.round((clampPercent(bodyPct) / 100) * (WEEK_SECONDS / BODY_ROUND_SECONDS))
+  return normalizeWeekPlan({ artRounds, bodyRounds })
+}
