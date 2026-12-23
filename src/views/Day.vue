@@ -128,6 +128,15 @@
               <n-text depth="3" class="bath-preview">
                 竖线 = 吸收下限（五系都过线才吸一次）；{{ bathPreviewText }}
               </n-text>
+              <!-- #38 炼体缺料就地应答：缺哪几系 + 就地给去处，跨页跳转只作兜底 -->
+              <div v-if="bathShortageHint" class="bath-shortage">
+                <n-text depth="3" style="font-size: 12px">{{ bathShortageHint.text }}</n-text>
+                <span class="bath-shortage-links">
+                  <n-button text size="tiny" type="primary" @click="router.push('/shop')">去坊市兑换 →</n-button>
+                  <n-button text size="tiny" type="primary" @click="router.push('/estate')">去乡间建设 →</n-button>
+                  <n-button text size="tiny" type="primary" @click="router.push('/exploration')">去探索 →</n-button>
+                </span>
+              </div>
             </div>
 
             <n-text depth="3" style="font-size: 13px">
@@ -773,6 +782,28 @@
     return `${head}（补完仍${short.join(' ')}，本轮不吸收）`
   })
 
+  /**
+   * #38 炼体缺料就地应答（2026-12-23，纯展示）：药浴 / 炼体轮缺料时给「缺哪几系 + 去哪补」。
+   * 缺的系取 `bathPoolView.shortage`（与乡间建设药浴池卡片同一份诊断），不另算一套；
+   * 建池后药力过关即不提示，未建池时看 `bathPreview.absorbed`（补完仍吸不到就提示）。
+   */
+  const bathShortageHint = computed(() => {
+    if (!bodyEnabled.value || playerStore.bathMaxed) return null
+    const shortage = playerStore.bathPoolView?.shortage
+    const labels = (shortage?.shortages || []).map(s => s.label).filter(Boolean)
+    const pathText =
+      '可到坊市「兑换」按同阶三换二补缺的系，或经乡间建设从封地仓取回灵植后直接投料；探索走五系偏置图、秘境选对应难度段也能补'
+    if (bathPoolBuilt.value) {
+      if (!labels.length) return null
+      return { text: `药浴池缺${labels.join('、')}系：${pathText}` }
+    }
+    if (bathPreview.value.absorbed) return null
+    const noStock = !(bathPreview.value.picks || []).length ? '背包里没有可投的五系灵材' : ''
+    const shortPart = labels.length ? `药力短板：缺${labels.join('、')}系` : ''
+    const lead = [shortPart, noStock].filter(Boolean).join('，')
+    return { text: `${lead}${lead ? '；' : ''}${pathText}` }
+  })
+
   // V1.2 色只取 token（蓝 / 紫已废弃）：巡视=暗金、修炼=青玉、互动=朱砂、睡觉=淡墨
   const PHASE_COLOR = {
     patrol: 'var(--ui-gold)',
@@ -875,6 +906,20 @@
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+
+  /* #38 炼体缺料就地应答：与百艺缺料行同一套视觉（左侧金线 + 小字） */
+  .bath-shortage {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-left: 10px;
+    border-left: 2px solid var(--ui-gold);
+  }
+  .bath-shortage-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
   }
 
   .bath-title {

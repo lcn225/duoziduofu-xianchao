@@ -783,7 +783,16 @@
     if (!result.ok) {
       message.warning(result.message)
       if (/没有.*灵材/.test(result.message || '')) {
-        emitResourceShortage({ resource: 'material', detail: result.message })
+        // #38 材料横幅细化（2026-12-23）：把药浴池缺的系带给横幅，按「五系同过线」口径给去处
+        const shortage = playerStore.bathPoolView?.shortage
+        emitResourceShortage({
+          resource: 'material',
+          detail: result.message,
+          material: {
+            scene: 'bath',
+            elements: (shortage?.shortages || []).map(s => s.label).filter(Boolean)
+          }
+        })
       }
     } else message.success(`投入 ${result.count} 件灵材`)
   }

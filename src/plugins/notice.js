@@ -231,10 +231,12 @@ export const RESOURCE_GUIDE = {
   },
   material: {
     title: '材料不足',
-    rollCall: '可前往【探索】或【秘境】获取',
+    rollCall:
+      '先看【乡间建设】封地仓能否按阶取回，再试坊市【兑换】同阶三换二（3 件换 2 件，只认五系），仍缺再去【探索】五系偏置地图或【秘境】对应难度段',
     actions: [
-      { label: '去探索', to: '/exploration' },
-      { label: '去秘境', to: '/dungeon' }
+      { label: '去乡间建设', to: '/estate' },
+      { label: '去坊市', to: '/shop' },
+      { label: '去探索', to: '/exploration' }
     ]
   },
   stone: {
@@ -277,11 +279,94 @@ export const emitResourceShortage = (payload = {}) => {
 }
 
 /**
+ * #38 材料横幅细化（2026-12-23）：按「缺什么」给对应去处，不再一句「去探索或秘境」。
+ *
+ * 四维口径 `(品类, 阶, 五系, 所在仓)`；应答优先级 = 封地仓按阶取回 → 坊市三换二 →
+ * 对应艺的替代配方（页面内已有）→ 能定向产出的地点（五系偏置探索图 / 秘境段）。
+ * 入参全是普通字段（本文件不 import 业务模块，调用方从诊断结果里自行摘取）：
+ *   scene: 'exchange' 兑换凑不齐 | 'collect' 飞鹰门交物品 | 'bath' 药浴 / 炼体缺料
+ *   category: '灵材' | '灵植' | '灵器'
+ *   tier / tierMin / tierMax: 阶位
+ *   elements: 缺的五系名数组（bath）
+ *   （旧字段 have / need 已不再拼进文案：现有与差额由调用方自己的 detail / 卡片首行给出）
+ * 返回 null = 没有可用的场景信息，调用方退回 `RESOURCE_GUIDE.material` 通用一句。
+ */
+const MATERIAL_ACTION = {
+  estate: { label: '去乡间建设', to: '/estate' },
+  explore: { label: '去探索', to: '/exploration' },
+  dungeon: { label: '去秘境', to: '/dungeon' },
+  shop: { label: '去坊市', to: '/shop' },
+  arts: { label: '去百艺', to: '/arts' }
+}
+
+const tierRangeTextOf = ({ tier, tierMin, tierMax } = {}) => {
+  if (Number(tier) > 0) return `${Number(tier)} 阶`
+  const min = Number(tierMin) || 0
+  const max = Number(tierMax) || 0
+  if (min && max && min !== max) return `${min}~${max} 阶`
+  if (min || max) return `${min || max} 阶`
+  return ''
+}
+
+export const materialGuideOf = (ctx = {}) => {
+  const scene = ctx?.scene || ''
+  const category = ctx?.category || ''
+  const tierText = tierRangeTextOf(ctx)
+
+  if (scene === 'exchange') {
+    return {
+      title: tierText ? `材料不足 · ${tierText}兑换` : '材料不足 · 兑换',
+      rollCall:
+        '三换二只收同阶五系（3 件换 2 件），跨阶换不了，器系与灵木也不收；可先到【乡间建设】的封地仓按阶取回灵植，再去【探索】五系偏置地图或【秘境】对应难度段补料',
+      actions: [MATERIAL_ACTION.estate, MATERIAL_ACTION.explore, MATERIAL_ACTION.dungeon]
+    }
+  }
+
+  if (scene === 'collect') {
+    if (category === '灵器') {
+      return {
+        title: `材料不足 · 灵器${tierText ? ` ${tierText}` : ''}`,
+        rollCall:
+          '灵器由【百艺】炼制，三换二与探索偏置都产不出；可看百艺里能做的配方，或到【飞鹰阁】买现成灵器',
+        actions: [MATERIAL_ACTION.arts]
+      }
+    }
+    // 现有 / 差额件数由调用方自己的文案给出（横幅 detail、任务卡首行），这里只答「去哪补」
+    return {
+      title: `材料不足 · ${category || '材料'}${tierText ? ` ${tierText}` : ''}`,
+      rollCall: [
+        `同阶三换二只换五系、不指定品类（${category || '灵材'}或灵植随机），封地仓可把灵植取回背包`,
+        `去【探索】五系偏置地图或【秘境】对应难度段可补${category || '灵材'}`
+      ].join('；'),
+      actions: [MATERIAL_ACTION.estate, MATERIAL_ACTION.explore, MATERIAL_ACTION.dungeon]
+    }
+  }
+
+  if (scene === 'bath') {
+    const els = (Array.isArray(ctx?.elements) ? ctx.elements : []).filter(Boolean)
+    return {
+      title: els.length ? `材料不足 · 药浴缺${els.join('、')}系` : '材料不足 · 药浴',
+      rollCall:
+        '五系药力要同时过线：到坊市【兑换】按同阶三换二补缺的系（3 件换 2 件），封地仓的灵植取回背包即可投池；器系 14 件不投药浴、也不能换，别留着当料',
+      actions: [MATERIAL_ACTION.shop, MATERIAL_ACTION.estate, MATERIAL_ACTION.explore]
+    }
+  }
+
+  return null
+}
+
+/**
  * 资源不足横幅文案。
  * `detail` = 调用方原有的「需要 X，当前 Y」；没给就退回通用一句。
+ * `material` = 材料不足场景的四维上下文（见 `materialGuideOf`），只对 `resource: 'material'` 生效。
  */
-export const formatResourceText = ({ resource = 'spiritual', detail = '' } = {}) => {
-  const guide = RESOURCE_GUIDE[resource] || RESOURCE_GUIDE.spiritual
+export const formatResourceText = ({
+  resource = 'spiritual',
+  detail = '',
+  material = null
+} = {}) => {
+  const contextual = resource === 'material' && material ? materialGuideOf(material) : null
+  const guide = contextual || RESOURCE_GUIDE[resource] || RESOURCE_GUIDE.spiritual
   return {
     title: guide.title,
     message: detail || '这次消耗没有成功',

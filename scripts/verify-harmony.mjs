@@ -70,6 +70,7 @@ import {
   formatFallText,
   // 2026-11-22 S2：资源不足横幅（第 2 档 + 跳转）
   formatResourceText,
+  materialGuideOf,
   RESOURCE_GUIDE,
   rollCallOf
 } from '../src/plugins/notice.js'
@@ -3166,6 +3167,60 @@ check(
   formatNoticeText({ kind: 'resource', resource: 'material', detail: '材料不足' }).actions.length > 0,
   true
 )
+// #38 材料横幅细化（2026-12-23）：按场景给对应去处，而不是一句「去探索或秘境」
+{
+  const ex = materialGuideOf({ scene: 'exchange', tier: 2 })
+  check('★材料横幅：兑换场景标题带阶位', ex.title, '材料不足 · 2 阶兑换')
+  check(
+    '★材料横幅：兑换场景给封地仓 / 探索 / 秘境三处',
+    ex.actions.map(a => a.to).join(','),
+    '/estate,/exploration,/dungeon'
+  )
+  check('★材料横幅：兑换场景说明三换二只认同阶五系', /同阶五系/.test(ex.rollCall) && /跨阶换不了/.test(ex.rollCall), true)
+  const col = materialGuideOf({
+    scene: 'collect',
+    category: '灵植',
+    tierMin: 1,
+    tierMax: 2,
+    need: 1,
+    have: 2
+  })
+  check('★材料横幅：交物品标题带品类与阶段', col.title, '材料不足 · 灵植 1~2 阶')
+  check('★材料横幅：交物品给封地仓 / 探索两条去处', /封地仓/.test(col.rollCall) && /探索/.test(col.rollCall), true)
+  check('★材料横幅：交物品说明三换二不指定品类', /不指定品类/.test(col.rollCall), true)
+  const art = materialGuideOf({ scene: 'collect', category: '灵器', tierMin: 2, tierMax: 2, need: 1, have: 0 })
+  check('★材料横幅：灵器走百艺、不去探索', art.actions.map(a => a.to).join(','), '/arts')
+  check('★材料横幅：灵器点明三换二 / 探索产不出', /产不出/.test(art.rollCall), true)
+  const bath = materialGuideOf({ scene: 'bath', elements: ['金', '水'] })
+  check('★材料横幅：药浴标题带缺的系', bath.title, '材料不足 · 药浴缺金、水系')
+  check('★材料横幅：药浴先指坊市兑换', bath.actions[0].to, '/shop')
+  check('★材料横幅：无场景退回 null（走通用句）', materialGuideOf({} ), null)
+  const ctx = formatResourceText({
+    resource: 'material',
+    detail: '该阶凑不齐 3 件可换材料',
+    material: { scene: 'exchange', tier: 3 }
+  })
+  check('★材料横幅：上下文生效时标题走场景', ctx.title, '材料不足 · 3 阶兑换')
+  check('★材料横幅：detail 原样带出（不变）', ctx.message, '该阶凑不齐 3 件可换材料')
+  check(
+    '★材料横幅：非 material 资源忽略 material 上下文',
+    formatResourceText({ resource: 'spiritual', detail: 'x', material: { scene: 'exchange', tier: 3 } }).title,
+    '灵石不足'
+  )
+  check(
+    '★材料横幅：通用句也按补料优先级（封地仓 → 三换二 → 探索）',
+    /封地仓/.test(RESOURCE_GUIDE.material.rollCall) && /三换二/.test(RESOURCE_GUIDE.material.rollCall),
+    true
+  )
+  check(
+    '★材料横幅：每条场景动作的 to 互不重复（横幅 key 用 to）',
+    ['exchange', 'collect', 'bath'].every(scene => {
+      const g = materialGuideOf(scene === 'collect' ? { scene, category: '灵材' } : scene === 'bath' ? { scene } : { scene, tier: 1 })
+      return new Set(g.actions.map(a => a.to)).size === g.actions.length
+    }),
+    true
+  )
+}
 
 // 事件总线：订阅 → 收到 → 退订后不再收到
 {

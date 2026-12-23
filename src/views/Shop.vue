@@ -534,7 +534,12 @@
     if (!res.ok) {
       message.warning(res.message || '兑换失败')
       if (/凑不齐/.test(res.message || '')) {
-        emitResourceShortage({ resource: 'material', detail: res.message })
+        // #38 材料横幅细化（2026-12-23）：带上兑换阶位，横幅按「同阶三换二」口径给去处
+        emitResourceShortage({
+          resource: 'material',
+          detail: res.message,
+          material: { scene: 'exchange', tier: exchangeTier.value }
+        })
       }
       return
     }

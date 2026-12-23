@@ -25,6 +25,8 @@
  *   1 游戏天 = 96 现实秒 · 1 周 = 11.2 现实分钟 · 1 月 = 48 现实分钟，**跨境界不变**。
  * 练气期（1:1）下这个换算是恒等变换，玩家感受到的数值与设计表完全一致。
  */
+import { materialGuideOf } from './notice.js'
+
 export const FACTION_SECONDS_PER_DAY = 96
 
 /**
@@ -506,6 +508,27 @@ export const countCollectMatches = (items = [], requirements, unitsOf) => {
     total += typeof unitsOf === 'function' ? unitsOf(item) : 1
   }
   return total
+}
+
+/**
+ * #38 交物品就地应答（2026-12-23）：任务卡直接报「背包已有 / 所需」，缺料时附补料路径。
+ * 纯函数；路径文案与资源不足横幅同一来源（`materialGuideOf`），不在页面里另写一套。
+ * @returns {{have:number, count:number, short:number, hint:string}}
+ */
+export const collectStockViewOf = (items = [], requirements, unitsOf) => {
+  const count = Math.max(0, Number(requirements?.count) || 0)
+  const have = countCollectMatches(items, requirements, unitsOf)
+  const short = Math.max(0, count - have)
+  const hint =
+    short > 0
+      ? materialGuideOf({
+          scene: 'collect',
+          category: requirements?.category,
+          tierMin: requirements?.tierMin,
+          tierMax: requirements?.tierMax
+        })?.rollCall || ''
+      : ''
+  return { have, count, short, hint }
 }
 
 /** 驻扎人选是否合格：活着 + 境界够 + 没被别的活占着 */

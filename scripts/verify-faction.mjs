@@ -43,6 +43,7 @@ import {
   rollVaultArts,
   rollVaultGoods,
   storyLevelOkOf,
+  collectStockViewOf,
   taskDueAtOf,
   taskRemainingSecondsOf,
   weekIndexOf
@@ -231,6 +232,18 @@ check(
   countCollectMatches(stacks, { category: '灵器', tierMin: 1, tierMax: 5 }, unitsOf),
   0
 )
+// #38 交物品就地应答（2026-12-23）：卡片直接报「已有 / 所需」，缺料时附补料路径
+{
+  const req = { category: '灵植', tierMin: 1, tierMax: 2, count: 8 }
+  const short = collectStockViewOf(stacks, req, unitsOf)
+  check('★交物品卡片：已有 5 / 需 8 / 差 3', `${short.have}/${short.count}/${short.short}`, '5/8/3')
+  check('★交物品卡片：缺料时附补料路径（点封地仓与探索）', /封地仓/.test(short.hint) && /探索/.test(short.hint), true)
+  const enough = collectStockViewOf(stacks, { ...req, count: 4 }, unitsOf)
+  check('★交物品卡片：够数时 short=0、不带补料路径', `${enough.short}/${enough.hint}`, '0/')
+  const artReq = { category: '灵器', tierMin: 1, tierMax: 2, count: 1 }
+  const artShort = collectStockViewOf(stacks, artReq, unitsOf)
+  check('★交物品卡片：灵器缺料指百艺', /百艺/.test(artShort.hint), true)
+}
 
 // ================= 五、飞鹰阁货架阶位与刷新价（B8-b）=================
 check('练气段物资栏 = 一阶+二阶', goodsTiersOf(8).join(','), '1,2')
@@ -315,6 +328,10 @@ const insufficient = collectMock.acceptFactionTask('t1')
 check('材料不足：接取失败', insufficient.ok, false)
 check('材料不足：背包不动', unitsOf(collectMock.items[0]), 2)
 check('材料不足：任务仍在货架', collectMock.faction.tasks[0].status, 'open')
+// #38 材料横幅细化（2026-12-23）：失败结果带四维缺料上下文（品类 / 阶段 / 现有 / 差额）
+check('材料不足：带 shortage 场景', insufficient.shortage?.scene, 'collect')
+check('材料不足：shortage 品类与阶段', `${insufficient.shortage?.category}:${insufficient.shortage?.tierMin}~${insufficient.shortage?.tierMax}`, '灵植:1~2')
+check('材料不足：shortage 现有 2 件、还差 1 件', `${insufficient.shortage?.have}/${insufficient.shortage?.need}`, '2/1')
 
 // —— 交物品：足够则当场结算 ——
 collectMock.items = [{ id: 'a', category: '灵植', tier: 1, count: 5 }]

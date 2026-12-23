@@ -538,7 +538,16 @@ export const actions = {
       if (need > 0) {
         return {
           ok: false,
-          message: `材料不足：还需 ${need} 件${task.requirements.category}（${task.requirements.tierMin}~${task.requirements.tierMax} 阶）`
+          message: `材料不足：还需 ${need} 件${task.requirements.category}（${task.requirements.tierMin}~${task.requirements.tierMax} 阶）`,
+          // #38 材料横幅细化（2026-12-23）：把四维缺料信息带给横幅，不再只给一句「去探索」
+          shortage: {
+            scene: 'collect',
+            category: task.requirements.category,
+            tierMin: task.requirements.tierMin,
+            tierMax: task.requirements.tierMax,
+            need,
+            have: task.requirements.count - need
+          }
         }
       }
       this.items = takeUnits(this.items || [], plan)

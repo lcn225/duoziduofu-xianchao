@@ -67,6 +67,22 @@
                     <span class="reward">+{{ task.reward }} 贡献点</span>
                   </div>
                   <span class="hint">{{ requirementTextOf(task) }}</span>
+                  <div
+                    v-if="collectStocks[task.id]"
+                    class="collect-stock"
+                    :class="{ short: collectStocks[task.id].short > 0 }"
+                  >
+                    <span v-if="collectStocks[task.id].short > 0">
+                      背包已有 {{ collectStocks[task.id].have }} / {{ collectStocks[task.id].count }} 件，
+                      还差 {{ collectStocks[task.id].short }} 件
+                    </span>
+                    <span v-else>
+                      背包已有 {{ collectStocks[task.id].have }} / {{ collectStocks[task.id].count }} 件，可交付
+                    </span>
+                    <span v-if="collectStocks[task.id].short > 0" class="hint">
+                      {{ collectStocks[task.id].hint }}
+                    </span>
+                  </div>
                 </div>
                 <div class="task-actions">
                   <n-select
@@ -454,7 +470,13 @@
   import { useUiStore } from '../stores/ui'
   import GuideHintModal from '../components/GuideHintModal.vue'
   import { HINT_FACTION_VAULT } from '../plugins/uiHints'
-  import { FACTION_TUNING, refreshRemainingOf, taskRemainingSecondsOf } from '../plugins/faction'
+  import {
+    FACTION_TUNING,
+    collectStockViewOf,
+    refreshRemainingOf,
+    taskRemainingSecondsOf
+  } from '../plugins/faction'
+  import { unitsOf } from '../plugins/stacks'
   import { ART_LABELS } from '../plugins/arts'
   import { SPIRIT_LAND_MAP } from '../plugins/cultivationData'
   import { getRealmName } from '../plugins/realm'
@@ -481,7 +503,14 @@
     const detail = result?.message || '操作失败'
     message.warning(detail)
     if (/贡献点不足/.test(detail)) emitResourceShortage({ resource: 'contribution', detail })
-    else if (/材料不足/.test(detail)) emitResourceShortage({ resource: 'material', detail })
+    else if (/材料不足/.test(detail)) {
+      // #38 材料横幅细化（2026-12-23）：交物品缺料时带上品类 / 阶位 / 现有与差额
+      emitResourceShortage({
+        resource: 'material',
+        detail,
+        material: result?.shortage?.scene === 'collect' ? result.shortage : null
+      })
+    }
   }
 
   const faction = computed(() => playerStore.faction)
@@ -512,6 +541,17 @@
   )
   const checklist = computed(() => playerStore.factionChecklist)
   const openTasks = computed(() => playerStore.factionOpenTasks)
+  /**
+   * #38 交物品就地应答（2026-12-23）：货架上的交物品任务直接报「背包已有 / 所需」，
+   * 缺料时就地给补料路径（不等到点交付失败才弹横幅）。纯展示，不拦按钮。
+   */
+  const collectStocks = computed(() =>
+    Object.fromEntries(
+      openTasks.value
+        .filter(task => task.kind === 'collect')
+        .map(task => [task.id, collectStockViewOf(playerStore.items || [], task.requirements, unitsOf)])
+    )
+  )
   const activeTasks = computed(() => playerStore.factionActiveTasks)
   const canAccept = computed(() => playerStore.factionCanAccept)
   const maxAccepted = FACTION_TUNING.maxAccepted
@@ -715,7 +755,7 @@
     const assignees = task.kind === 'garrison' ? [...(garrisonPick[task.id] || [])] : []
     const result = playerStore.acceptFactionTask(task.id, { assignees })
     if (!result.ok) {
-      warnFactionFailure({ message: result.message || '无法接取' })
+      warnFactionFailure(result)
       return
     }
     if (task.kind === 'garrison') delete garrisonPick[task.id]
@@ -825,6 +865,21 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+  }
+  /* #38 交物品就地应答：够 / 缺两态靠左侧色条区分，缺料时补料路径直接排在下面 */
+  .collect-stock {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-left: 10px;
+    border-left: 2px solid var(--ui-line);
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--ui-ink-sub);
+  }
+  .collect-stock.short {
+    border-left-color: var(--ui-gold);
+    color: var(--ui-ink);
   }
   .task-actions {
     display: flex;
