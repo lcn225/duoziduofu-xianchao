@@ -332,6 +332,123 @@ const recordFoldedBirthOfStore = (store, roll) => {
   return { ids, draws: lotteryDrawCountOf(ids.length) }
 }
 
+/**
+ * 家族工作产出**落账**（批次 21 第 5 节抽出的共用尾段）：现银直给 / 灵石可延后 /
+ * 灵植按「底材 + 成色」合并入包 / 法器按配方合并入包 / 写一条「家族产业」流水。
+ * 个体层（`advanceFamilyJobs`）与人口层（`advanceOffspringPopulationLayer` 块内精算）共用。
+ *
+ * ⚠ 灵植 / 法器的掷骰次数与顺序与原 `advanceFamilyJobs` 逐件入包**完全一致**
+ *   （`getRandomHerb` 仍按件调用、法器仍按件抽配方），只是每个键最后入包一次。
+ * @returns {number} 被延后到块末的灵石（`deferSpiritual` 为 false 时恒 0）
+ */
+const creditFamilyJobOutput = (store, total, { deferSpiritual = false, workers = 0 } = {}) => {
+  const outs = total || {}
+  if (!(Number(outs.secular) > 0 || Number(outs.spiritual) > 0 || Number(outs.herbs) > 0 || Number(outs.forgeItems) > 0)) {
+    return 0
+  }
+  if (outs.secular) store.currency = addCurrency(store.currency, 'secular', outs.secular)
+  // P62 阶段 B：灵石通道可延后（离线块末入账）—— 扣下不落，由调用方补
+  if (outs.spiritual && !deferSpiritual) {
+    store.currency = addCurrency(store.currency, 'spiritual', outs.spiritual)
+  }
+  // P62 方向 7（2026-11-14）：先按「底材 + 成色」累计件数，最后每个键入包一次。
+  // 掷骰次数与顺序与逐件入包**完全一致**（`getRandomHerb` 仍按件调用、法器仍按件抽配方），
+  // 省掉的只是几万次 `gainInto` 的找堆 —— 真档里这一项单独占 8.5 秒。
+  const herbBuckets = new Map()
+  for (let i = 0; i < total.herbs; i += 1) {
+    // 2026-11-08：灵草退役 → 家族工作直接产**灵植**（`herbToPlantOf` 是唯一折算真源，
+    // 保持旧的 `getRandomHerb` 权重，只是落点从死掉的 `herbs` 换成能用的 `items`）
+    const target = herbToPlantOf(getRandomHerb())
+    if (!target) continue
+    const key = `${target.base.id}|${target.quality}`
+    const bucket = herbBuckets.get(key)
+    if (bucket) bucket.units += 1
+    else herbBuckets.set(key, { base: target.base, quality: target.quality, units: 1 })
+  }
+  for (const bucket of herbBuckets.values()) {
+    const item = createItemInstance(bucket.base, { quality: bucket.quality })
+    if (item) store.gainItemCount(item, bucket.units, { save: false })
+  }
+  // 家族工作只做**凡俗**配方（B11-a1 起 RECIPES 里还有灵器配方，
+  // 那些要走真实扣料，不能在这里凭空产出）
+  const familyRecipes = RECIPES.filter(recipe => recipe.output?.kind === 'crafted')
+  const forgeBuckets = new Map()
+  for (let i = 0; i < total.forgeItems; i += 1) {
+    const recipe = familyRecipes[Math.floor(Math.random() * familyRecipes.length)]
+    if (!recipe) break
+    const bucket = forgeBuckets.get(recipe.id)
+    if (bucket) bucket.units += 1
+    else forgeBuckets.set(recipe.id, { recipe, units: 1, seq: i + 1 })
+  }
+  for (const bucket of forgeBuckets.values()) {
+    const item = buildCraftedItem(bucket.recipe, { seq: bucket.seq })
+    // P62：炼器产物可堆叠 —— 走 `gainItemCount`（它同时按件累加 itemsFound 并识别堆）。
+    if (item) store.gainItemCount(item, bucket.units, { save: false })
+  }
+
+  const parts = []
+  if (outs.secular) parts.push(formatSecular(outs.secular))
+  if (outs.spiritual) parts.push(formatSpiritual(outs.spiritual))
+  if (outs.herbs) parts.push(`${outs.herbs} 灵植`)
+  if (outs.forgeItems) parts.push(`${outs.forgeItems} 法器`)
+  if (parts.length) {
+    const who = workers > 0 ? `${workers} 人当值` : '人口层当值'
+    store.pushCourtLog(`家族产业：${who}，入${parts.join('、')}`)
+  }
+  return deferSpiritual ? Number(total.spiritual) || 0 : 0
+}
+
+/**
+ * 批次 21 第 5 节：块内每日存活总人口（给封地税收 / 徭役人口分母逐日精算）。
+ *
+ * 口径 = 块内第 k 个 00:00 内宅日结后的「个体层 + 人口层」存活数：
+ *   · 个体层：块首存活 − 截至当日 00:00 的凡人寿终（`deathAts`，真实死亡时刻）
+ *     + 截至当日已物化的灵根出生（`rootedAts`，`birth.at` 为引擎逐日出生时刻）
+ *     + 块末才结算的其余净增减（个体层出生 / 修士寿终 / 桂冈亲生 —— 块化路径本就在块末判，
+ *       全记到最后一天 `otherDelta`，保证末日值 = 块末 `index.aliveCount`）；
+ *   · 人口层：引擎逐日返回的 `layerAliveByDay[k]`。
+ * 无活跃索引（在线路径）时返回 `null`（封地退回固定值 / getter）。
+ */
+const buildDailyPopulationOf = ({
+  index = null,
+  aliveAtStart = 0,
+  span = 1,
+  blockFrom = 0,
+  endAlive = 0,
+  deathAts = [],
+  rootedAts = [],
+  layerAliveByDay = []
+} = {}) => {
+  if (!index) return null
+  const dayCount = Math.max(Math.floor(Number(span)) || 0, 0)
+  if (!dayCount) return null
+  const daySeconds = GAME_SECONDS_PER_DAY
+  const firstMidnight = (Math.floor((Number(blockFrom) || 0) / daySeconds) + 1) * daySeconds
+  const start = Math.max(Number(aliveAtStart) || 0, 0)
+  const deaths = (Array.isArray(deathAts) ? deathAts : [])
+    .map(Number)
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b)
+  const roots = (Array.isArray(rootedAts) ? rootedAts : [])
+    .map(Number)
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b)
+  // 块末才结算的个体层净变化：末日值 = 块末 `index.aliveCount`
+  const otherDelta = Math.max(Number(endAlive) || 0, 0) - start + deaths.length - roots.length
+  let deadCount = 0
+  let rootCount = 0
+  const out = []
+  for (let k = 0; k < dayCount; k += 1) {
+    const midnight = firstMidnight + k * daySeconds
+    while (deadCount < deaths.length && deaths[deadCount] <= midnight) deadCount += 1
+    while (rootCount < roots.length && roots[rootCount] <= midnight) rootCount += 1
+    const individual = start - deadCount + rootCount + (k === dayCount - 1 ? otherDelta : 0)
+    const layerAlive = k < layerAliveByDay.length ? Number(layerAliveByDay[k]) || 0 : 0
+    out.push(Math.max(Math.max(individual, 0) + Math.max(layerAlive, 0), 0))
+  }
+  return out
+}
+
 /** 新生进索引：人口 +1；有灵根进修士桶，凡人进事件线（新生儿寿元远在块末之后，直接追加即可） */
 const noteOffspringBornInIndex = child => {
   if (!offlineCourtIndex || !child) return
@@ -1416,8 +1533,12 @@ export const actions = {
   beginOfflineCourtIndex(nowSeconds = this.clockGameTime) {
     // 换了一次重放 = 换了一份档，(条数, 存活数) 可能一模一样而子嗣完全不同
     offspringRawBonusMemo = { key: '', value: 0 }
+    // 批次 21 第 5 节：人口层启用后，孙辈凡人（generation >= 2 且无灵根）归人口层引擎接管，
+    // 离线索引不再收它们（折叠后本来就不在 `offspring.list`；这里兜底异常残留）。
+    const layerOn = populationLayerActiveOf(this)
     offlineCourtIndex = buildOffspringIndexOf(this.offspring?.list || [], nowSeconds, {
-      blockDays: OFFLINE_COURT_BREEDER_HORIZON_DAYS
+      blockDays: OFFLINE_COURT_BREEDER_HORIZON_DAYS,
+      skipChild: layerOn ? child => isPopulationCandidateOf(child) : null
     })
     return offlineCourtIndex
   },
@@ -1436,8 +1557,9 @@ export const actions = {
    */
   offlineCourtAliveCountOf() {
     if (!offlineCourtIndex) return null
-    // 批次 21：人口层启用后，封地税收 / 徭役的人口分母还要加上层内凡人；
-    // 内宅已先按整块结算完，这里读到的 layer 是块末状态（块粒度近似，第 5 节再精算）。
+    // 批次 21：人口层启用后，封地税收 / 徭役的人口分母还要加上层内凡人。
+    // ⚠ 第 5 节起这是**块末**的单一值（兜底用）；块化路径的逐日人口序列由
+    //   `advanceInnerCourtDay` 返回的 `dailyPopulation` 提供（个体层死亡线 + 人口层引擎逐日）。
     return offlineCourtIndex.aliveCount + populationLayerAliveOf(this)
   },
 
@@ -1469,6 +1591,8 @@ export const actions = {
     // P62 阶段 C：有活跃索引时，6 遍全扫改扫各桶；凡人寿终 / 家族工作按存活天数收尾结清。
     const span = Math.max(Math.floor(Number(days)) || 1, 1)
     const index = offlineCourtIndex
+    // 批次 21 第 5 节：块首个体层存活数（重建块内每日人口序列用）
+    const aliveAtStart = index ? index.aliveCount : 0
     const nowSeconds = Number(gameTime) || 0
     // 块的起点只给「死亡在块内 ⇒ 只算存活天数」用；调用方不传就按块长反推
     const blockFrom =
@@ -1572,7 +1696,9 @@ export const actions = {
     const family = index
       ? this.advanceFamilyJobs(nowSeconds, span, {
           deferSpiritual: deferFamilyIncome,
-          fromSeconds: blockFrom
+          fromSeconds: blockFrom,
+          // 第 5 节：块化路径的人口层岗位精算挪到层引擎推进里（逐日 workableByDay）
+          skipPopulation: true
         })
       : null
 
@@ -1587,8 +1713,14 @@ export const actions = {
 
     // 批次 21 第 3 节：人口层期望引擎接入在线日结（孙辈凡人聚合繁育 / 寿终 / 上限 / 灵根物化）
     // 层未启用（version 0）时零行为变化；个体层与人口层共用 gacha 与人口上限。
+    // 第 5 节：块化路径传 deferSpiritual，人口层岗位的灵石同样在封地块之后入账；
+    //   引擎返回的 aliveByDay / workableByDay 供封地人口分母与岗位精算使用。
+    let populationResult = null
     if (populationLayerActiveOf(this)) {
-      this.advanceOffspringPopulationLayer(gameTime, span, { fromSeconds: blockFrom })
+      populationResult = this.advanceOffspringPopulationLayer(gameTime, span, {
+        fromSeconds: blockFrom,
+        deferSpiritual: deferFamilyIncome
+      })
     }
 
     // 2026-10-20：无灵根子嗣的家族工作（设计 §8，MVP 6 岗）
@@ -1623,8 +1755,26 @@ export const actions = {
     // 离线重放 / 筑基后：诞生已经自动定名、不进诞生窗，也不冻结时钟 ——
     // 24× 下一天能生好几位，排队弹窗等于把玩家钉死在按钮上。
     if (needsBirthModal && !birthSilent) this.pauseClockForEvent('birth')
-    // 返回值只给离线块化用（在线调用方忽略）：`deferFamilyIncome` 时把扣下的灵石交回去
-    return { familyIncome: { spiritual: Number(familyIncomeOfDay?.deferredSpiritual) || 0 } }
+    // 返回值只给离线块化用（在线调用方忽略）：
+    //   · `familyIncome.spiritual` = 个体层 + 人口层（块内精算）被扣下的凡人岗位灵石
+    //   · `dailyPopulation`（第 5 节）= 块内每个 00:00 日结后的存活总人口（个体层 + 人口层），
+    //     给封地税收 / 徭役人口分母逐日精算用；没有活跃索引（在线）时为 null
+    const deferredSpiritual =
+      (Number(familyIncomeOfDay?.deferredSpiritual) || 0) +
+      (Number(populationResult?.deferredSpiritual) || 0)
+    return {
+      familyIncome: { spiritual: deferredSpiritual },
+      dailyPopulation: buildDailyPopulationOf({
+        index,
+        aliveAtStart,
+        span,
+        blockFrom,
+        endAlive: index ? index.aliveCount : 0,
+        deathAts: index?.mortalDeathAtsInBlock || [],
+        rootedAts: populationResult?.rootedBirthAts || [],
+        layerAliveByDay: populationResult?.aliveByDay || []
+      })
+    }
   },
 
   /**
@@ -1708,11 +1858,28 @@ export const actions = {
    * · gacha 与个体层共用（`offspring.gacha`，按**全部出生**累计，含无灵根）；
    * · 人口上限 = 全族上限 − 个体层存活数（上限只拦新受孕 / 新婚配，在途照常出生）；
    * · 不自己 saveData()：上层 `advanceInnerCourtDay` 统一落盘。
+   * · 第 5 节：离线块化路径（有活跃索引）额外按引擎逐日 `workableByDay` 精算人口层岗位产出
+   *   并落账（`deferredSpiritual` 交回上层，与个体层岗位同一延迟账户口径）。
    *
-   * @returns {{births:number, rooted:number, deaths:number, married:number}}
+   * @returns {{births:number, rooted:number, deaths:number, married:number,
+   *            deferredSpiritual:number, aliveByDay:number[], rootedBirthAts:number[]}}
    */
-  advanceOffspringPopulationLayer(gameTime, days = 1, { fromSeconds = null, rng = Math.random } = {}) {
-    if (!populationLayerActiveOf(this)) return { births: 0, rooted: 0, deaths: 0, married: 0 }
+  advanceOffspringPopulationLayer(
+    gameTime,
+    days = 1,
+    { fromSeconds = null, rng = Math.random, deferSpiritual = false } = {}
+  ) {
+    if (!populationLayerActiveOf(this)) {
+      return {
+        births: 0,
+        rooted: 0,
+        deaths: 0,
+        married: 0,
+        deferredSpiritual: 0,
+        aliveByDay: [],
+        rootedBirthAts: []
+      }
+    }
     const off = this.offspring
     const span = Math.max(Math.floor(Number(days)) || 1, 1)
     const now = Number(gameTime) || 0
@@ -1735,7 +1902,23 @@ export const actions = {
     off.population = res.layer
     off.gacha = { ...gachaIn, totalDraws: res.gacha.totalDraws, pityNoRoot: res.gacha.pityNoRoot }
 
+    // 第 5 节：离线块化路径 —— 人口层岗位按引擎逐日 `workableByDay` 精算并落账
+    // （块内出生 / 寿终 / 满 10 岁逐日反映；在线逐日走 `advanceFamilyJobs`，行为不变）
+    let deferred = 0
+    if (offlineCourtIndex && Array.isArray(res.workableByDay) && res.workableByDay.length) {
+      const settled = settlePopulationJobsOf(off.population, {
+        workableByDay: res.workableByDay,
+        rotation: Math.floor(blockFrom / GAME_SECONDS_PER_DAY) + 1
+      })
+      off.population = settled.layer
+      deferred = creditFamilyJobOutput(this, settled.output, {
+        deferSpiritual,
+        workers: settled.workers
+      })
+    }
+
     let rooted = 0
+    const rootedBirthAts = []
     // 第 4 节：按出生时间顺序逐笔处理——无灵根折叠出生判成就并计入人口层计数快照，
     // 灵根出生物化（其成就判定要看到同一段里排在它前面的折叠出生计数）。
     // 折叠出生的抽数合并成一条「最近诞生」汇总行，由轮盘模块累计到 pendingByTier。
@@ -1747,7 +1930,10 @@ export const actions = {
     const foldedTiers = emptyPendingByTierOf()
     for (const birth of res.births) {
       if (birth.hasRoot) {
-        if (this.materializePopulationRootBirth(birth, rng)) rooted += 1
+        if (this.materializePopulationRootBirth(birth, rng)) {
+          rooted += 1
+          rootedBirthAts.push(Number(birth.at) || 0)
+        }
         continue
       }
       const folded = recordFoldedBirthOfStore(this, birth.roll)
@@ -1776,7 +1962,15 @@ export const actions = {
       this.pushCourtLog(`孙辈凡人寿终 ${res.deaths} 人`)
       this.recordCourtWeek({ offspringDeaths: res.deaths }, now)
     }
-    return { births: totalBorn, rooted, deaths: res.deaths, married: res.married }
+    return {
+      births: totalBorn,
+      rooted,
+      deaths: res.deaths,
+      married: res.married,
+      deferredSpiritual: deferred,
+      aliveByDay: Array.isArray(res.aliveByDay) ? res.aliveByDay : [],
+      rootedBirthAts
+    }
   },
 
   /**
@@ -2222,6 +2416,8 @@ export const actions = {
     const names = []
     // 每块重置：只用来区分「本块刚死」与「早就死了」
     index.diedThisBlock = new Set()
+    // 批次 21 第 5 节：本块凡人寿终的到期时刻（离线块精算重建每日个体层人口用）
+    index.mortalDeathAtsInBlock = []
 
     // 凡人预告线（90%）
     while (index.mortalWarnings.length && index.mortalWarnings[0].at <= nowSeconds) {
@@ -2238,6 +2434,7 @@ export const actions = {
       if (!isAliveOffspringOf(child)) continue
       this._retireOffspringAt(child, at)
       index.diedThisBlock.add(child.id)
+      index.mortalDeathAtsInBlock.push(Number(at) || 0)
       noteOffspringRemovedFromIndex(child)
       names.push(child.name)
     }
@@ -2496,7 +2693,7 @@ export const actions = {
   advanceFamilyJobs(
     nowSeconds = this.clockGameTime,
     days = 1,
-    { deferSpiritual = false, fromSeconds = null } = {}
+    { deferSpiritual = false, fromSeconds = null, skipPopulation = false } = {}
   ) {
     // P62 阶段 C：有活跃索引时只扫在岗桶。桶成员在重放期间不变（离线不分配新岗位），
     //   死亡按「存活天数」收尾结清（C4）—— 块内刚死的人还在桶里，见下面的 workDays。
@@ -2517,9 +2714,10 @@ export const actions = {
     let workers = 0
 
     // 批次 21：人口层凡人无逐个条目，按人数自动排岗 + 期望词条加成结算（层未启用时零行为变化）。
-    // ⚠ 离线块化路径下这里拿到的是**块首**层状态（先于层推进结算），块内新增 / 寿终人口不参与
-    //   本块排岗 —— 块粒度近似，离线块精算归第 5 节。
-    if (layerActive) {
+    // 在线逐日（无活跃索引）：层已由 `advanceOffspringPopulationLayer` 推进完，这里按当天层状态结算。
+    // 离线块化（有活跃索引）：第 5 节起由 `advanceOffspringPopulationLayer` 按引擎逐日
+    //   `workableByDay` 精算排岗（块内出生 / 寿终 / 满 10 岁逐日反映），这里传 `skipPopulation` 跳过。
+    if (layerActive && !skipPopulation) {
       const settled = settlePopulationJobsOf(this.offspring.population, {
         days: span,
         rotation: Math.floor(now / GAME_SECONDS_PER_DAY)
@@ -2588,56 +2786,10 @@ export const actions = {
 
     if (!workers) return { workers: 0, output: total, deferredSpiritual: 0 }
 
-    if (total.secular) this.currency = addCurrency(this.currency, 'secular', total.secular)
-    // P62 阶段 B：灵石通道可延后（离线块末入账）—— 扣下不落，由调用方补
-    if (total.spiritual && !deferSpiritual) {
-      this.currency = addCurrency(this.currency, 'spiritual', total.spiritual)
-    }
-    // P62 方向 7（2026-11-14）：先按「底材 + 成色」累计件数，最后每个键入包一次。
-    // 掷骰次数与顺序与逐件入包**完全一致**（`getRandomHerb` 仍按件调用、法器仍按件抽配方），
-    // 省掉的只是几万次 `gainInto` 的找堆 —— 真档里这一项单独占 8.5 秒。
-    const herbBuckets = new Map()
-    for (let i = 0; i < total.herbs; i += 1) {
-      // 2026-11-08：灵草退役 → 家族工作直接产**灵植**（`herbToPlantOf` 是唯一折算真源，
-      // 保持旧的 `getRandomHerb` 权重，只是落点从死掉的 `herbs` 换成能用的 `items`）
-      const target = herbToPlantOf(getRandomHerb())
-      if (!target) continue
-      const key = `${target.base.id}|${target.quality}`
-      const bucket = herbBuckets.get(key)
-      if (bucket) bucket.units += 1
-      else herbBuckets.set(key, { base: target.base, quality: target.quality, units: 1 })
-    }
-    for (const bucket of herbBuckets.values()) {
-      const item = createItemInstance(bucket.base, { quality: bucket.quality })
-      if (item) this.gainItemCount(item, bucket.units, { save: false })
-    }
-    // 家族工作只做**凡俗**配方（B11-a1 起 RECIPES 里还有灵器配方，
-    // 那些要走真实扣料，不能在这里凭空产出）
-    const familyRecipes = RECIPES.filter(recipe => recipe.output?.kind === 'crafted')
-    const forgeBuckets = new Map()
-    for (let i = 0; i < total.forgeItems; i += 1) {
-      const recipe = familyRecipes[Math.floor(Math.random() * familyRecipes.length)]
-      if (!recipe) break
-      const bucket = forgeBuckets.get(recipe.id)
-      if (bucket) bucket.units += 1
-      else forgeBuckets.set(recipe.id, { recipe, units: 1, seq: i + 1 })
-    }
-    for (const bucket of forgeBuckets.values()) {
-      const item = buildCraftedItem(bucket.recipe, { seq: bucket.seq })
-      // P62：炼器产物可堆叠 —— 走 `gainItemCount`（它同时按件累加 itemsFound 并识别堆）。
-      if (item) this.gainItemCount(item, bucket.units, { save: false })
-    }
-
-    const parts = []
-    if (total.secular) parts.push(formatSecular(total.secular))
-    if (total.spiritual) parts.push(formatSpiritual(total.spiritual))
-    if (total.herbs) parts.push(`${total.herbs} 灵植`)
-    if (total.forgeItems) parts.push(`${total.forgeItems} 法器`)
-    if (parts.length) {
-      this.pushCourtLog(`家族产业：${workers} 人当值，入${parts.join('、')}`)
-    }
+    // 落账尾段抽到 `creditFamilyJobOutput`（第 5 节）：人口层块内精算也走同一处
+    const deferredSpiritual = creditFamilyJobOutput(this, total, { deferSpiritual, workers })
     // `deferredSpiritual` 只在 `deferSpiritual` 时为非 0；调用方负责补入账
-    return { workers, output: total, deferredSpiritual: deferSpiritual ? total.spiritual : 0 }
+    return { workers, output: total, deferredSpiritual }
   },
 
   /**

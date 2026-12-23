@@ -3227,6 +3227,8 @@ export const breedDueAtOf = child => {
  *
  * ⚠ 这份索引**不进 Pinia state** —— 1,436 条子嗣引用进响应式会把重放拖慢（P62 的初衷）。
  *
+ * @param {{blockDays?:number, tuning?:object, skipChild?:(child:object)=>boolean}} [opts]
+ *   `skipChild`：返回 true 的条目完全不进索引（批次 21 第 5 节：人口层启用后跳过孙辈凡人）
  * @returns {{now:number, span:number, aliveCount:number, cultivators:object[],
  *   expedition:object[], breeders:object[], breedGate:number[],
  *   names:Set<string>, nameCount:number, birthRanks:Map<string, number>, firstGenCount:number,
@@ -3238,7 +3240,7 @@ export const breedDueAtOf = child => {
 export const buildOffspringIndexOf = (
   children,
   nowGameSeconds = 0,
-  { blockDays = 1, tuning = TUNING } = {}
+  { blockDays = 1, tuning = TUNING, skipChild = null } = {}
 ) => {
   const now = Number(nowGameSeconds) || 0
   const span = Math.max(Math.floor(Number(blockDays) || 1), 1)
@@ -3279,6 +3281,11 @@ export const buildOffspringIndexOf = (
     /** 本块内刚死的 id（`settleOffspringLifespan` 每块重置） */
     diedThisBlock: new Set(),
     /**
+     * 本块凡人寿终的到期时刻（按事件线顺序；`settleOffspringLifespanIndexed` 每块重置）。
+     * 第 5 节：离线块精算重建「块内每日个体层存活人口」用（封地税收 / 徭役人口分母逐日）。
+     */
+    mortalDeathAtsInBlock: [],
+    /**
      * 气运轮盘的出生成就计数器（2026-11-24，《模块二》§6.0.2.1）。
      * 口径 = **全量**（含已故条目，与 `names` / `birthRanks` 同）；块内新生由
      * `noteOffspringBornInIndex` 递增。判定「本次出生之前」的计数，
@@ -3288,6 +3295,9 @@ export const buildOffspringIndexOf = (
   }
   for (const child of children || []) {
     if (!child) continue
+    // 批次 21 第 5 节：人口层启用后孙辈凡人由人口层引擎接管，离线索引不再收它们
+    // （折叠后本来就不在 list 里；这里兜底老档 / 异常残留，判据由调用方传 `skipChild`）
+    if (typeof skipChild === 'function' && skipChild(child)) continue
     index.names.add(String(child.name || ''))
     // 成就计数器收**全量**条目（含已故）—— 见字段注释
     absorbBirthCountersOf(index.achievementCounters, child)

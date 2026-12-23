@@ -11,6 +11,9 @@
  *   个体层与折叠计数器合并。
  * 第 4 节 4-3（2026-12-23）：子嗣名册汇总行 —— 人口层摘要（性别 / 已婚 / 已故 / 按代）/
  *   courtSummary 计入人口层 / populationLayerSummary getter。
+ * 第 5 节（2026-12-23）：离线块精算 —— 引擎逐日 aliveByDay / workableByDay /
+ *   settlePopulationJobsOf 的 workableByDay 模式（逐日排岗 / 取整 / 进位）/
+ *   离线索引 skipChild 不再收孙辈凡人 / 块化路径人口岗位精算与灵石延后。
  *
  *   node scripts/verify-population.mjs           完整输出
  *   node scripts/verify-population.mjs --list    只列断言标题
@@ -23,6 +26,7 @@ import {
   FAMILY_JOBS,
   GAME_SECONDS_PER_DAY,
   TUNING,
+  buildOffspringIndexOf,
   familyJobAgeLimitsOf,
   familyJobExpectedBonusOf,
   offspringDeathSecondsOf,
@@ -1391,6 +1395,237 @@ check('汇总行：populationLayerSummary 只有已故的代也列出（存活 0
   const s = innerCourtGetters.populationLayerSummary.call({ offspring: { population: onlyDead } })
   return [s.alive, s.dead, s.generations.map(g => [g.generation, g.label, g.alive, g.dead])]
 })(), [0, 4, [[2, '孙辈', 0, 4]]])
+
+// ================= 十二、离线块精算（第 5 节）=================
+/** 灵石余数逐日进位（与 settlePopulationJobsOf 内部 creditCarry 同口径） */
+const accrueSpiritual = raws => {
+  let carry = 0
+  let out = 0
+  for (const raw of raws) {
+    const t = carry + raw
+    const whole = Math.floor(t + 1e-9)
+    out += whole
+    carry = Math.max(t - whole, 0)
+  }
+  return { out, carry }
+}
+
+// 1) 引擎逐日输出 aliveByDay / workableByDay（与逐日单步调用逐位一致）
+const s5Days = t1.length
+const s5Block = advancePopulationLayer(engineLayer(), {
+  fromSeconds: 0,
+  toSeconds: s5Days * DAY,
+  populationCap: Infinity,
+  gacha: { totalDraws: 1, pityNoRoot: 0 },
+  rng: constRng(0.99)
+})
+check('块精算：引擎按日返回 aliveByDay / workableByDay（长度 = 天数）', [
+  s5Block.aliveByDay.length,
+  s5Block.workableByDay.length
+], [s5Days, s5Days])
+check('块精算：aliveByDay 与逐日单步的 totalAlive 逐位一致（末日 = 块末 totalAlive / 块内有变化）', [
+  t1.every((x, i) => x.res.layer.totalAlive === s5Block.aliveByDay[i]),
+  s5Block.aliveByDay[s5Days - 1] === s5Block.layer.totalAlive,
+  new Set(s5Block.aliveByDay).size > 1
+], [true, true, true])
+check('块精算：workableByDay = 当日层状态按 frac（d mod 365 / 365）折算的可上工数', (
+  t1.every((x, i) => {
+    const frac = (x.day % 365) / 365
+    return Math.abs(s5Block.workableByDay[i] - populationWorkableCountOf(x.res.layer, { frac })) < 1e-9
+  })
+), true)
+check('块精算：workableByDay 全为非负有限数且有正值', [
+  s5Block.workableByDay.every(v => Number.isFinite(v) && v >= 0),
+  s5Block.workableByDay.some(v => v > 0)
+], [true, true])
+const s5QuietBlock = advancePopulationLayer(engineLayer({ age: 60, married: true, males: 3, females: 0 }), {
+  fromSeconds: 0,
+  toSeconds: 5 * DAY,
+  populationCap: 100000,
+  gacha: { totalDraws: 1, pityNoRoot: 0 },
+  rng: constRng(0.99)
+})
+check('块精算：无出生 / 无寿终时 aliveByDay 与 workableByDay 恒定', [
+  s5QuietBlock.aliveByDay,
+  s5QuietBlock.workableByDay
+], [[3, 3, 3, 3, 3], [3, 3, 3, 3, 3]])
+const s5Zero = advancePopulationLayer(engineLayer(), { fromSeconds: 0, toSeconds: 0 })
+check('块精算：块长为 0 时两个逐日序列为空数组', [
+  s5Zero.aliveByDay.length,
+  s5Zero.workableByDay.length
+], [0, 0])
+
+// 2) settlePopulationJobsOf 的 workableByDay 模式（逐日排岗 / 取整 / 进位）
+const s5SettleOne = settlePopulationJobsOf(settleBase, { workableByDay: [6] })
+check('块精算：workableByDay 单日与默认模式逐位一致', [
+  s5SettleOne.workers,
+  s5SettleOne.output,
+  s5SettleOne.layer.jobs,
+  Number(s5SettleOne.layer.jobProgress.spiritual.toFixed(6)),
+  Number(s5SettleOne.layer.jobProgress.herbs.toFixed(6))
+], [
+  settle1.workers,
+  settle1.output,
+  settle1.layer.jobs,
+  Number(settle1.layer.jobProgress.spiritual.toFixed(6)),
+  Number(settle1.layer.jobProgress.herbs.toFixed(6))
+])
+const settleSevenLayer = emptyPopulationLayer()
+settleSevenLayer.version = 1
+settleSevenLayer.totalAlive = 7
+settleSevenLayer.cohorts = [
+  { branchNo: 1, generation: 2, gender: 'male', ages: { 20: 7 }, marriedAges: {}, phaseMean: 0 }
+]
+const s5Seven = settlePopulationJobsOf(settleSevenLayer, { workableByDay: [7, 7], rotation: 0 })
+const s5SevenSpir = accrueSpiritual([9.5 * EB1, 10 * EB1])
+check('块精算：workableByDay 逐日轮换余数岗位（7 人两日：庄头 2 → 账房 2）', [
+  s5Seven.workers,
+  s5Seven.layer.jobs.steward,
+  s5Seven.layer.jobs.accountant,
+  s5Seven.layer.jobs.farmer
+], [7, 1, 2, 1])
+check('块精算：现银逐日取整累加（round(300×EB1) + round(150×EB1)）', s5Seven.output.secular,
+  Math.round(300 * EB1) + Math.round(150 * EB1))
+check('块精算：灵石逐日进位（与逐日结算同口径）', [
+  s5Seven.output.spiritual,
+  Number(s5Seven.layer.jobProgress.spiritual.toFixed(6))
+], [s5SevenSpir.out, Number(s5SevenSpir.carry.toFixed(6))])
+const s5Grow = settlePopulationJobsOf(settleBase, { workableByDay: [3, 6], rotation: 0 })
+const s5GrowSpir = accrueSpiritual([5.5 * EB1, 9.5 * EB1])
+check('块精算：块内上工数逐日变化（3 人 → 6 人：末日岗位 / 现银 / 灵石 / 灵植）', [
+  s5Grow.workers,
+  s5Grow.layer.jobs.steward,
+  s5Grow.layer.jobs.farmer,
+  s5Grow.output.secular,
+  s5Grow.output.spiritual,
+  s5Grow.output.herbs
+], [
+  6,
+  1,
+  1,
+  Math.round(150 * EB1) * 2,
+  s5GrowSpir.out,
+  Math.floor(EB1 + 1e-9)
+])
+const s5Tail = settlePopulationJobsOf(settleBase, { workableByDay: [6, 3, 2], rotation: 0 })
+check('块精算：workers 取末日值 / jobs 为末日排岗（第 3 日 rotation=2：商队 + 矿场各 1）', [
+  s5Tail.workers,
+  s5Tail.layer.jobs.caravan,
+  s5Tail.layer.jobs.miner,
+  s5Tail.layer.jobs.steward,
+  s5Tail.layer.jobs.accountant
+], [2, 1, 1, 0, 0])
+const s5Fallback = settlePopulationJobsOf(settleBase, { workableByDay: [] })
+check('块精算：workableByDay 为空数组时退回默认模式（与逐日一次结算一致）', [
+  s5Fallback.workers,
+  s5Fallback.output
+], [settle1.workers, settle1.output])
+check('块精算：workableByDay 模式不改入参层（jobs 仍空 / 余数仍 0）', [
+  Object.keys(settleBase.jobs).length,
+  settleBase.jobProgress.spiritual,
+  settleBase.jobProgress.herbs
+], [0, 0, 0])
+
+// 3) 离线活跃索引 skipChild：人口层启用后孙辈凡人不再进索引
+const s5IdxChildren = [
+  newOffspring({ id: 's5_g1m', name: '桂甲', gender: 'male', generation: 1, hasRoot: false, birthTime: 0 }),
+  newOffspring({ id: 's5_g2r', name: '桂乙', gender: 'male', generation: 2, hasRoot: true, rootCount: 1, birthTime: 0 }),
+  newOffspring({ id: 's5_g2m', name: '桂丙', gender: 'male', generation: 2, hasRoot: false, birthTime: 0 }),
+  newOffspring({ id: 's5_g3f', name: '桂丁', gender: 'female', generation: 3, hasRoot: false, birthTime: 0 }),
+  newOffspring({ id: 's5_dead', name: '桂戊', gender: 'male', generation: 2, hasRoot: false, status: 'passed_away', birthTime: 0 })
+]
+const s5IdxAll = buildOffspringIndexOf(s5IdxChildren, 0)
+const s5IdxSkip = buildOffspringIndexOf(s5IdxChildren, 0, { skipChild: isPopulationCandidateOf })
+check('离线索引：skipChild 跳过孙辈凡人（全部 vs 跳过：存活 / 名字 / 寿终线）', [
+  [s5IdxAll.aliveCount, s5IdxAll.names.size, s5IdxAll.nameCount, s5IdxAll.mortalDeaths.length],
+  [s5IdxSkip.aliveCount, s5IdxSkip.names.size, s5IdxSkip.nameCount, s5IdxSkip.mortalDeaths.length],
+  s5IdxSkip.names.has('桂甲'),
+  s5IdxSkip.names.has('桂丙'),
+  s5IdxSkip.mortalDeaths.some(x => x.child.id === 's5_g2m')
+], [[4, 5, 5, 3], [2, 2, 2, 1], true, false, false])
+check('离线索引：mortalDeathAtsInBlock 初始为空数组（每块由寿终结算重置）', [
+  Array.isArray(s5IdxSkip.mortalDeathAtsInBlock),
+  s5IdxSkip.mortalDeathAtsInBlock.length
+], [true, 0])
+
+// 4) 块化路径：advanceOffspringPopulationLayer 用引擎逐日 workableByDay 精算岗位
+const makeBlockPopStore = () => {
+  const st = makeDailyStore({ population: engineLayer({ age: 60, married: true, males: 6, females: 0 }) })
+  st.currency = { secular: 0, spiritual: 0, strategic: 0 }
+  st.itemsGained = []
+  st.gainItemCount = function (item, units) {
+    this.itemsGained.push({ item, units })
+  }
+  return st
+}
+const s5Store = makeBlockPopStore()
+innerCourtActions.beginOfflineCourtIndex.call(s5Store, 0)
+check('块精算：人口层启用时 offlineCourtAliveCountOf = 索引存活 0 + 层存活 6',
+  innerCourtActions.offlineCourtAliveCountOf.call(s5Store), 6)
+const s5PopOut = innerCourtActions.advanceOffspringPopulationLayer.call(s5Store, 10 * DAY, 10, {
+  fromSeconds: 0,
+  rng: constRng(0.99),
+  deferSpiritual: true
+})
+const s5PopSpir = accrueSpiritual(new Array(10).fill(9.5 * EB1))
+check('块精算：离线块化按引擎逐日 workableByDay 结算人口层岗位（10 天）', [
+  s5PopOut.deferredSpiritual,
+  s5PopOut.aliveByDay,
+  s5PopOut.births,
+  s5PopOut.rooted,
+  s5PopOut.deaths,
+  s5PopOut.rootedBirthAts
+], [s5PopSpir.out, new Array(10).fill(6), 0, 0, 0, []])
+check('块精算：灵石延后不落袋 / 现银按日入账 / 灵植入包 / 流水', [
+  s5Store.currency.spiritual,
+  s5Store.currency.secular,
+  s5Store.offspring.population.jobs.steward,
+  s5Store.offspring.population.totalAlive,
+  s5Store.logs.some(line => line.includes('家族产业：6 人当值')),
+  s5Store.itemsGained.length > 0
+], [0, 10 * Math.round(150 * EB1), 1, 6, true, true])
+innerCourtActions.endOfflineCourtIndex.call(s5Store)
+
+const s5Online = makeBlockPopStore()
+const s5OnlineOut = innerCourtActions.advanceOffspringPopulationLayer.call(s5Online, 10 * DAY, 10, {
+  fromSeconds: 0,
+  rng: constRng(0.99),
+  deferSpiritual: true
+})
+check('块精算：无离线索引（在线）时不做人口岗位结算（行为不变）', [
+  s5OnlineOut.deferredSpiritual,
+  s5OnlineOut.aliveByDay.length,
+  s5Online.currency.secular,
+  s5Online.currency.spiritual,
+  Object.keys(s5Online.offspring.population.jobs).length
+], [0, 10, 0, 0, 0])
+
+const s5SkipStore = makeBlockPopStore()
+innerCourtActions.beginOfflineCourtIndex.call(s5SkipStore, 0)
+const s5SkipOut = innerCourtActions.advanceFamilyJobs.call(s5SkipStore, 10 * DAY, 10, {
+  fromSeconds: 0,
+  deferSpiritual: true,
+  skipPopulation: true
+})
+check('块精算：块化路径 advanceFamilyJobs 带 skipPopulation 不重复结算人口层', [
+  s5SkipOut.workers,
+  s5SkipOut.deferredSpiritual,
+  s5SkipStore.currency.secular,
+  Object.keys(s5SkipStore.offspring.population.jobs).length
+], [0, 0, 0, 0])
+innerCourtActions.endOfflineCourtIndex.call(s5SkipStore)
+
+const s5OffStore = makeDailyStore({ population: { version: 0, totalAlive: 0 } })
+const s5OffOut = innerCourtActions.advanceOffspringPopulationLayer.call(s5OffStore, 10 * DAY, 10, { fromSeconds: 0 })
+check('块精算：层未启用返回扩展零对象（含 aliveByDay / rootedBirthAts）', [
+  s5OffOut.births,
+  s5OffOut.rooted,
+  s5OffOut.deaths,
+  s5OffOut.married,
+  s5OffOut.deferredSpiritual,
+  s5OffOut.aliveByDay,
+  s5OffOut.rootedBirthAts
+], [0, 0, 0, 0, 0, [], []])
 
 // ================= 输出 =================
 if (LIST) {

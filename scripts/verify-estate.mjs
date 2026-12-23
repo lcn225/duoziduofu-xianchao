@@ -1387,6 +1387,80 @@ check('人口层：税收按月人口口径计入层内凡人（与传 1,000 同
 check('人口层：徭役按总人口 25%（村民 500 + 子嗣 1,000）',
   laborTotalOf(popEstate, popCount), Math.round((500 + 1000) * ESTATE_TUNING.laborRate))
 
+// ================= 十二、块内逐日人口分母（批次 21 第 5 节） =================
+// `offspringCountByDay`：税收 / 徭役的人口分母逐日取内宅日结后的存活总人口
+// （税收看征收当天的日初人口；徭役看当天全部在建项目的分配）
+const s5DayCounts = Array.from({ length: 31 }, (_, i) => 400 + i * 50)
+const s5BlockStore = makeBlockStore()
+Object.assign(s5BlockStore, estateActions)
+const s5BlockRun = s5BlockStore.advanceEstateBlock({
+  from: 0,
+  days: 31,
+  offspringCount: 0,
+  offspringCountByDay: s5DayCounts
+})
+const s5PerDayStore = makeBlockStore()
+Object.assign(s5PerDayStore, estateActions)
+for (let i = 1; i <= 31; i += 1) {
+  s5PerDayStore.estateOffspringCount = s5DayCounts[i - 1]
+  s5PerDayStore.advanceEstateDay(i * DAY)
+}
+check('逐日人口：31 天块化（offspringCountByDay）与逐日路径逐位一致',
+  snapshotOf(s5BlockStore), snapshotOf(s5PerDayStore))
+check('逐日人口：31 天全部结算', s5BlockRun.settled, 31)
+
+// 序列缺位的那天退回固定 offspringCount
+const s5ShortA = makeBlockStore()
+Object.assign(s5ShortA, estateActions)
+s5ShortA.advanceEstateBlock({
+  from: 0,
+  days: 3,
+  offspringCount: 800,
+  offspringCountByDay: [300, 1000]
+})
+const s5ShortB = makeBlockStore()
+Object.assign(s5ShortB, estateActions)
+s5ShortB.advanceEstateBlock({
+  from: 0,
+  days: 3,
+  offspringCount: 0,
+  offspringCountByDay: [300, 1000, 800]
+})
+check('逐日人口：序列缺位的那天退回固定 offspringCount',
+  snapshotOf(s5ShortA), snapshotOf(s5ShortB))
+
+// 徭役口径：村民 0、人口逐日 300 → 1,000 → 200 …（跨过 50% 门槛 ⇒ 在建项目进度逐日不同）
+const s5Scarce = () => {
+  const st = makeBlockStore()
+  st.estate = { ...st.estate, villagers: 0 }
+  return st
+}
+const s5ScarceCounts = [300, 1000, 200, 650, 950, 400]
+const s5ScarceBlock = s5Scarce()
+Object.assign(s5ScarceBlock, estateActions)
+s5ScarceBlock.advanceEstateBlock({
+  from: 0,
+  days: 6,
+  offspringCount: 0,
+  offspringCountByDay: s5ScarceCounts
+})
+const s5ScarcePerDay = s5Scarce()
+Object.assign(s5ScarcePerDay, estateActions)
+for (let i = 1; i <= 6; i += 1) {
+  s5ScarcePerDay.estateOffspringCount = s5ScarceCounts[i - 1]
+  s5ScarcePerDay.advanceEstateDay(i * DAY)
+}
+const s5ScarceFixed = s5Scarce()
+Object.assign(s5ScarceFixed, estateActions)
+s5ScarceFixed.advanceEstateBlock({ from: 0, days: 6, offspringCount: 0 })
+check('逐日人口：徭役紧缺时块化逐日人口与逐日路径逐位一致',
+  snapshotOf(s5ScarceBlock), snapshotOf(s5ScarcePerDay))
+check('逐日人口：逐日序列确实改变徭役进度（与固定 0 人口不同）', [
+  snapshotOf(s5ScarceFixed) !== snapshotOf(s5ScarceBlock),
+  Number(s5ScarceBlock.estate.builds.rookery?.progress ?? 0) > 0,
+  Number(s5ScarceFixed.estate.builds.rookery?.progress ?? 0)
+], [true, true, 0])
+
 // ================= 输出 =================
 if (LIST) {
   for (const label of labels) console.log(`[LIST] ${label}`)

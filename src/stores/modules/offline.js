@@ -676,12 +676,14 @@ export const actions = {
     }) || {}
     // 封地：块内逐日算、块首块末各写一次（起点对齐到块内第一个 00:00）
     if (OFFLINE_TUNING.estateBlock && typeof this.advanceEstateBlock === 'function') {
-      // C5：人口块首取一次 —— 内宅已按整块结算完，块内人口不变（与逐日读 getter 同值）。
-      // 没有活跃索引（在线/mock）时 getter 返回 null，封地自己退回全族 filter。
+      // C5：人口块首取一次做兜底；批次 21 第 5 节起内宅返回 `dailyPopulation`（块内每个 00:00
+      // 日结后的「个体层 + 人口层」存活数）→ 封地税收 / 徭役人口分母逐日精算。
+      // 没有活跃索引（在线/mock）时两者都没值，封地自己退回全族 filter。
       this.advanceEstateBlock({
         from,
         days: span,
-        offspringCount: this.offlineCourtAliveCountOf?.()
+        offspringCount: this.offlineCourtAliveCountOf?.(),
+        offspringCountByDay: Array.isArray(court.dailyPopulation) ? court.dailyPopulation : null
       })
     } else {
       // 回滚路径（开关关掉 / mock store 没有块入口）：与改前逐位一致

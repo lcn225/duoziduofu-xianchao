@@ -356,16 +356,20 @@ export const actions = {
    *   · 背包材料：阶段 D1 起由**离线材料账本**接管（`plugins/arts.js` 的
    *     `craftableCountOf` / `planMaterialsOf` 自动走账本索引），块内不再逐日全扫背包。
    *
-   * @param {{from?:number, days?:number, offspringCount?:number}} opts `from` = 块起点（秒），
+   * @param {{from?:number, days?:number, offspringCount?:number, offspringCountByDay?:number[]}} opts `from` = 块起点（秒），
    *   块内第一个 00:00 起算；`offspringCount` 由离线活跃索引给（P62 阶段 C），
-   *   不给就退回全族 filter（老路径 / 断言 / mock）
+   *   不给就退回全族 filter（老路径 / 断言 / mock）；
+   *   **`offspringCountByDay`（批次 21 第 5 节）**：块内每个 00:00 内宅日结后的存活总人口
+   *   （个体层 + 人口层，`advanceInnerCourtDay` 返回的 `dailyPopulation`）—— 给到时逐日取
+   *   当日人口做税收 / 徭役分母（精算），缺位 / 短数组日子退回 `offspringCount`。
    * @returns {{days:number, settled:number}} `settled` = 真正结算了几天（幂等跳过的不算）
    */
-  advanceEstateBlock({ from = 0, days = 0, offspringCount = null } = {}) {
+  advanceEstateBlock({ from = 0, days = 0, offspringCount = null, offspringCountByDay = null } = {}) {
     const span = Math.max(Math.floor(Number(days) || 0), 0)
     if (span <= 0) return { days: 0, settled: 0 }
-    // 人口块首算一次（P62 阶段 C，C5）：块内不会再有人口变化 —— 内宅已经按整块结算过，
-    //   封地块看到的存活数整块不变，与逐日读 getter 的值完全相同。
+    const dailyCounts = Array.isArray(offspringCountByDay) ? offspringCountByDay : null
+    // 人口块首算一次（P62 阶段 C，C5）：块内不再有人口变化 —— 第 5 节起人口层 + 凡人寿终
+    //   改为逐日给（`dailyCounts`）；这个固定值只做兜底（没有每日序列 / 某日缺位时）
     const fixedOffspringCount =
       offspringCount == null
         ? this.estateOffspringCount
@@ -394,11 +398,16 @@ export const actions = {
       // 只有判定为巡视日才读 S：`patrolHoursOfDay` 有 minHours 兜底，冻结时会返回旧日期的值
       const patrolled = patrolSettledInWindow(this.dayLoop, midnight - GAME_SECONDS_PER_DAY, midnight)
       const patrolHours = patrolled ? patrolHoursOfDay(this.dayLoop) : 0
+      // 第 5 节：块内逐日人口（内宅日结后的「个体层 + 人口层」）；缺位退回固定值
+      const dayCount =
+        dailyCounts && i < dailyCounts.length && Number.isFinite(Number(dailyCounts[i]))
+          ? Math.max(Math.floor(Number(dailyCounts[i])), 0)
+          : fixedOffspringCount
       const result = advanceEstateDayPure(e, {
         midnight,
         patrolHours,
         stones,
-        offspringCount: fixedOffspringCount,
+        offspringCount: dayCount,
         realmTier: this.realmTier,
         bagItems: this.items || [],
         autoRecipes,

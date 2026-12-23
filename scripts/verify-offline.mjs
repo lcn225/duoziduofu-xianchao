@@ -56,6 +56,8 @@ import {
 } from '../src/plugins/innerCourt.js'
 // P62 阶段 D（2026-11-13）：材料账本 + 日常循环块内批量
 import { offlineMaterialBagActive, takeOfflineMaterialUnits } from '../src/plugins/arts.js'
+// 批次 21 第 5 节（2026-12-23）：离线块精算 —— 人口层逐日 / 岗位延迟入账 / 封地逐日人口分母
+import { emptyPopulationLayer } from '../src/plugins/offspringPopulation.js'
 import { takeUnits, unitsOf } from '../src/plugins/stacks.js'
 import { createDayState } from '../src/plugins/dayLoop.js'
 import { actions as dayLoopActions } from '../src/stores/modules/dayLoop.js'
@@ -708,7 +710,7 @@ check('回滚开关：关掉后不再走块入口', offCalls.estateBlock.length,
 
 // ---------- P62 阶段 B（2026-11-13）：凡人四类产出落点 ----------
 // 灵石必须**在封地块结算之后**入账 ⇒ 本块挣的、下一块才花得出去（延迟账户同一口径）。
-const landingCalls = { innerOpts: null, estateSaw: [], estateCount: [] }
+const landingCalls = { innerOpts: null, estateSaw: [], estateCount: [], estateByDay: [] }
 const landingMock = {
   clockGameTime: 0,
   currency: { secular: 0, spiritual: 10, strategic: 0 },
@@ -718,9 +720,10 @@ const landingMock = {
     landingCalls.innerOpts = opts
     return { familyIncome: { spiritual: 70 } }
   },
-  advanceEstateBlock({ offspringCount } = {}) {
+  advanceEstateBlock({ offspringCount, offspringCountByDay } = {}) {
     landingCalls.estateSaw.push(this.currency.spiritual)
     landingCalls.estateCount.push(offspringCount)
+    landingCalls.estateByDay.push(offspringCountByDay)
     return { days: 3, settled: 3 }
   },
   advanceFactionReal: () => ({}),
@@ -908,6 +911,19 @@ check('阶段 C：封地块拿到活跃索引的人口（42）', landingCalls.es
   })
   check('阶段 C（store）：整块结算返回凡人灵石（0.5 × 5 天）', dayBlock.familyIncome.spiritual, 2)
   check('阶段 C（store）：整块结算里到点的人已判死', worker2.status, 'passed_away')
+  // 批次 21 第 5 节：块内每日存活总人口（块内寿终按真实死亡时刻扣减；末日 = 块末存活）
+  check(
+    '第 5 节（store）：整块结算返回逐日人口（第 6 天起 3 → 2）',
+    Array.isArray(dayBlock.dailyPopulation) ? dayBlock.dailyPopulation.join(',') : null,
+    '3,3,3,3,3,2,2,2,2,2'
+  )
+  check(
+    '第 5 节（store）：逐日人口末日 = 块末存活总数',
+    Array.isArray(dayBlock.dailyPopulation)
+      ? dayBlock.dailyPopulation[dayBlock.dailyPopulation.length - 1]
+      : null,
+    court.offlineCourtAliveCountOf()
+  )
   court.endOfflineCourtIndex()
 }
 
@@ -1758,6 +1774,125 @@ check('阶段 C：封地块拿到活跃索引的人口（42）', landingCalls.es
     plainOnline.offspringRawBonus < onlineBefore,
     true
   )
+}
+
+// ---------- 批次 21 第 5 节（2026-12-23）：离线块精算 ----------
+// 1) 封地块新增 `offspringCountByDay`：内宅给了逐日序列就传（税收 / 徭役分母逐日精算）；
+//    没给（旧返回 / mock）传 null，封地退回固定值
+{
+  check('第 5 节：内宅没返回逐日人口时 offspringCountByDay = null',
+    landingCalls.estateByDay[0], null)
+  const dailyCalls = { byDay: null, fixed: null }
+  const dailyMock = {
+    clockGameTime: 0,
+    currency: { secular: 0, spiritual: 0, strategic: 0 },
+    offlineCourtAliveCountOf: () => 34,
+    advanceInnerCourtDay: () => ({ familyIncome: { spiritual: 0 }, dailyPopulation: [30, 31, 32] }),
+    advanceEstateBlock({ offspringCount, offspringCountByDay } = {}) {
+      dailyCalls.byDay = offspringCountByDay
+      dailyCalls.fixed = offspringCount
+      return { days: 3, settled: 3 }
+    },
+    advanceFactionReal: () => ({}),
+    paySalaryUpTo: () => 0,
+    payWifeStipendsUpTo: () => ({}),
+    settleBathPool: () => null,
+    saveData() {}
+  }
+  Object.assign(dailyMock, offlineActions)
+  dailyMock.settleOfflineBlock({ from: 0, to: 3 * DAY, days: 3 })
+  check('第 5 节：封地块拿到内宅逐日人口序列（offspringCountByDay）',
+    dailyCalls.byDay && dailyCalls.byDay.join(','), '30,31,32')
+  check('第 5 节：固定人口兜底仍传（块末单一值）', dailyCalls.fixed, 34)
+}
+
+// 2) 真实内宅块结算（人口层启用）：岗位灵石与个体层同一延迟账户；逐日人口传给封地
+{
+  const makePopLayer6 = () => {
+    const layer = emptyPopulationLayer()
+    layer.version = 1
+    layer.cohorts = [
+      { branchNo: 1, generation: 2, gender: 'male', ages: { 60: 6 }, marriedAges: {}, phaseMean: 0 }
+    ]
+    layer.totalAlive = 6
+    return layer
+  }
+  const s5Court = {
+    clockGameTime: 0,
+    level: 1,
+    currency: { secular: 0, spiritual: 0, strategic: 0 },
+    items: [],
+    herbs: [],
+    pets: [],
+    bodyLevel: 0,
+    ownedFateItemIds: [],
+    practice: { qiArts: { known: {} }, fateItems: { known: {} } },
+    estate: { buildings: {} },
+    secretRealm: { run: null },
+    innerCourt: {
+      wives: [],
+      energy: { spentToday: 0 },
+      weekly: { version: 1, buckets: {}, seen: {} },
+      log: []
+    },
+    offspring: {
+      list: [],
+      population: makePopLayer6(),
+      gacha: { totalDraws: 0, pityNoRoot: 0 },
+      pendingBirthIds: [],
+      nextChildSeq: 100,
+      expeditionReport: null
+    },
+    saveData() {},
+    pushCourtLog() {},
+    recordCourtWeek() {},
+    ensureCourtWeekly() {},
+    grantLegacyTraitsOf() {
+      return 0
+    },
+    gainItem() {},
+    gainItemCount() {},
+    applyExplorationReward() {},
+    debugNoteStamina() {},
+    pauseClockForEvent() {}
+  }
+  Object.assign(s5Court, innerCourtActions)
+  for (const [key, fn] of Object.entries(innerCourtGetters)) {
+    Object.defineProperty(s5Court, key, { get: () => fn.call(s5Court), configurable: true })
+  }
+  Object.assign(s5Court, offlineActions)
+  const seen = { byDay: null, fixed: null, spiritualAtEstate: null }
+  s5Court.advanceEstateBlock = function ({ offspringCount, offspringCountByDay } = {}) {
+    seen.byDay = offspringCountByDay
+    seen.fixed = offspringCount
+    seen.spiritualAtEstate = this.currency.spiritual
+    return { days: 10, settled: 10 }
+  }
+  s5Court.advanceFactionReal = () => ({})
+  s5Court.paySalaryUpTo = () => 0
+  s5Court.payWifeStipendsUpTo = () => ({})
+  s5Court.settleBathPool = () => null
+
+  s5Court.beginOfflineCourtIndex(0)
+  s5Court.settleOfflineBlock({ from: 0, to: 10 * DAY, days: 10 })
+  // 6 人六岗各 1：每日灵石期望 = (0.5 + 5 + 2 + 2) × (1 + 6×0.1/21)，逐日进位
+  const perDaySpiritual = 9.5 * (1 + (6 * 0.1) / 21)
+  let carry = 0
+  let expectedSpiritual = 0
+  for (let i = 0; i < 10; i += 1) {
+    const total = carry + perDaySpiritual
+    const whole = Math.floor(total + 1e-9)
+    expectedSpiritual += whole
+    carry = Math.max(total - whole, 0)
+  }
+  check('第 5 节：块结算把逐日人口传给封地块（10 天 × 6 人）',
+    seen.byDay && seen.byDay.join(','), '6,6,6,6,6,6,6,6,6,6')
+  check('第 5 节：封地块结算时看不到本块人口层灵石', seen.spiritualAtEstate, 0)
+  check('第 5 节：封地块结算后补入人口层灵石（10 天逐日进位）',
+    s5Court.currency.spiritual, expectedSpiritual)
+  check('第 5 节：人口层岗位结算写入层（庄头 1 人）', s5Court.offspring.population.jobs.steward, 1)
+  check('第 5 节：固定人口兜底 = 块末总人口（索引 0 + 人口层 6）', seen.fixed, 6)
+  s5Court.endOfflineCourtIndex()
 }
 
 // ---------- 输出 ----------

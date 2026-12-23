@@ -8,6 +8,8 @@
  * 第 3 节（2026-12-23）：在线日结接入；`POPULATION_FOLD_ENABLED = true` 读档即折叠。
  * 第 4 节（2026-12-23）：轮盘 / 成就聚合——`counters` 存折叠出生的成就计数快照
  *   （与个体层计数器合并后判全族出生序号，轮盘抽数按档累计 `pendingByTier`）。
+ * 第 5 节（2026-12-23）：离线块精算——引擎按日返回 `aliveByDay` / `workableByDay`，
+ *   岗位结算按每日可上工数逐日排岗（`settlePopulationJobsOf` 的 `workableByDay` 模式）。
  *
  * 口径：
  *   · 触发 = 存活子嗣（个体层 + 人口层，不含村民 / 妻妾）> 800；单向（version=1 后不回退）。
@@ -578,7 +580,9 @@ const pruneLayerOf = layer => {
  *   deaths: number,
  *   married: number,
  *   gacha: { totalDraws:number, pityNoRoot:number },
- *   cappedDays: number
+ *   cappedDays: number,
+ *   aliveByDay: number[],
+ *   workableByDay: number[]
  * }}
  */
 export const advancePopulationLayer = (layerInput, opts = {}) => {
@@ -613,6 +617,13 @@ export const advancePopulationLayer = (layerInput, opts = {}) => {
   let deaths = 0
   let married = 0
   let cappedDays = 0
+  /**
+   * 第 5 节（离线块精算）：每天结束后的存活人口与可上工凡人数（与 `fromDay+1..toDay` 逐日对应）。
+   * `aliveByDay[i]` = 第 i+1 天 00:00 日结后的 `layer.totalAlive`；
+   * `workableByDay[i]` = 同日按 `populationWorkableCountOf` 算的可上工期望人数（岗位逐日排岗用）。
+   */
+  const aliveByDay = []
+  const workableByDay = []
 
   /** 按 at 升序插入队列条目 */
   const pushSorted = pushQueueEntry
@@ -824,10 +835,14 @@ export const advancePopulationLayer = (layerInput, opts = {}) => {
         count: 1
       })
     }
+
+    // 7) 第 5 节：当天日结后的存活人口与可上工凡人数（离线块精算 / 封地人口分母 / 岗位逐日排岗）
+    aliveByDay.push(layer.totalAlive)
+    workableByDay.push(populationWorkableCountOf(layer, { frac }))
   }
 
   pruneLayerOf(layer)
-  return { layer, births, deaths, married, gacha, cappedDays }
+  return { layer, births, deaths, married, gacha, cappedDays, aliveByDay, workableByDay }
 }
 
 /**
@@ -941,37 +956,72 @@ export const assignPopulationJobsOf = (
  * 灵石 / 灵植 / 法器带余数（`layer.jobProgress`，凑够 1 才入账，与逐人
  * `familyJobBlockOutputOf` 同口径），现银四舍五入到整数入账。
  *
+ * 两种模式：
+ *   · 默认（`workableByDay` 未传）：按层当前状态 × `days` 一次结算（在线逐日 / 断言）；
+ *   · **第 5 节离线块精算**（`workableByDay` 数组）：逐日按当天可上工数排岗、
+ *     `rotation` 逐日轮换、现银逐日取整（与在线逐日 `advanceFamilyJobs` 同口径）。
+ *     引擎 `advancePopulationLayer` 的 `workableByDay` 直接可传。
+ *
  * @returns {{ layer: object, workers: number, output: {secular:number,spiritual:number,herbs:number,forgeItems:number} }}
  */
 export const settlePopulationJobsOf = (layerInput, opts = {}) => {
-  const { days = 1, rotation = 0, jobs = TUNING.familyJobs.jobs } = opts
+  const { days = 1, rotation = 0, jobs = TUNING.familyJobs.jobs, workableByDay = null } = opts
   const layer = cloneLayerOf(layerInput)
   const span = Math.max(Math.floor(Number(days)) || 1, 1)
-  const workable = populationWorkableCountOf(layer)
-  const counts = assignPopulationJobsOf(workable, { rotation, jobs })
-  layer.jobs = counts
+  const jobList = jobs || []
   const output = { secular: 0, spiritual: 0, herbs: 0, forgeItems: 0 }
   let workers = 0
-  let secularRaw = 0
   const carry = layer.jobProgress
-  for (const job of jobs || []) {
-    const count = Number(counts[job.id]) || 0
-    if (count <= 0) continue
-    workers += count
-    const out = familyJobOutputOf(job)
-    const mult = 1 + familyJobExpectedBonusOf(job.id)
-    secularRaw += (Number(out.secular) || 0) * mult * count * span
-    carry.spiritual += (Number(out.spiritual) || 0) * mult * count * span
-    carry.herbs += (Number(out.herbs) || 0) * mult * count * span
-    carry.forgeItems += (Number(out.forgeItems) || 0) * mult * count * span
+  const creditCarry = () => {
+    for (const key of ['spiritual', 'herbs', 'forgeItems']) {
+      const raw = Number(carry[key]) || 0
+      const whole = Math.floor(raw + 1e-9)
+      output[key] += whole
+      carry[key] = Math.max(raw - whole, 0)
+    }
   }
+  const addDayOutput = (counts, multDays = 1) => {
+    let countSum = 0
+    let secularRaw = 0
+    for (const job of jobList) {
+      const count = Number(counts[job.id]) || 0
+      if (count <= 0) continue
+      countSum += count
+      const out = familyJobOutputOf(job)
+      const mult = 1 + familyJobExpectedBonusOf(job.id)
+      secularRaw += (Number(out.secular) || 0) * mult * count * multDays
+      carry.spiritual += (Number(out.spiritual) || 0) * mult * count * multDays
+      carry.herbs += (Number(out.herbs) || 0) * mult * count * multDays
+      carry.forgeItems += (Number(out.forgeItems) || 0) * mult * count * multDays
+    }
+    return { countSum, secularRaw }
+  }
+
+  // 第 5 节：离线块精算 —— 逐日按当天可上工数排岗（块内出生 / 寿终 / 满 10 岁自然反映）
+  if (Array.isArray(workableByDay) && workableByDay.length) {
+    const baseRotation = Math.floor(Number(rotation) || 0)
+    for (let i = 0; i < workableByDay.length; i += 1) {
+      const counts = assignPopulationJobsOf(workableByDay[i], {
+        rotation: baseRotation + i,
+        jobs: jobList
+      })
+      layer.jobs = counts
+      const { countSum, secularRaw } = addDayOutput(counts, 1)
+      workers = countSum
+      output.secular += Math.round(secularRaw)
+      creditCarry()
+    }
+    layer.jobProgress = carry
+    return { layer, workers, output }
+  }
+
+  const workable = populationWorkableCountOf(layer)
+  const counts = assignPopulationJobsOf(workable, { rotation, jobs: jobList })
+  layer.jobs = counts
+  const { countSum, secularRaw } = addDayOutput(counts, span)
+  workers = countSum
   output.secular = Math.round(secularRaw)
-  for (const key of ['spiritual', 'herbs', 'forgeItems']) {
-    const raw = Number(carry[key]) || 0
-    const whole = Math.floor(raw + 1e-9)
-    output[key] = whole
-    carry[key] = Math.max(raw - whole, 0)
-  }
+  creditCarry()
   layer.jobProgress = carry
   return { layer, workers, output }
 }
