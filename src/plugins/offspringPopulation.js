@@ -293,6 +293,46 @@ export const populationSummaryOf = layer => {
   return { total, byGeneration }
 }
 
+/**
+ * 人口层「列表汇总行」用的完整摘要（第 4 节 4-3）：
+ * 性别 / 已婚 / 已故 / 按代拆分，子嗣名册只列个体层，人口层只用这一行汇总。
+ * 与 `populationSummaryOf` 分开：后者只给 sim 校准与断言读 `{ total, byGeneration }`。
+ */
+export const populationListSummaryOf = layer => {
+  const byGeneration = {}
+  const deadByGeneration = {}
+  let alive = 0
+  let male = 0
+  let female = 0
+  let married = 0
+  for (const cohort of layer?.cohorts || []) {
+    const generation = Number(cohort?.generation) || 0
+    let count = 0
+    for (const n of Object.values(cohort?.ages || {})) count += Math.max(Number(n) || 0, 0)
+    if (!count) continue
+    alive += count
+    if (cohort?.gender === 'female') female += count
+    else {
+      male += count
+      for (const n of Object.values(cohort?.marriedAges || {})) {
+        married += Math.max(Number(n) || 0, 0)
+      }
+    }
+    byGeneration[generation] = (byGeneration[generation] || 0) + count
+  }
+  const deadByCohort =
+    layer?.deadByCohort && typeof layer.deadByCohort === 'object' ? layer.deadByCohort : {}
+  let dead = 0
+  for (const key of Object.keys(deadByCohort)) {
+    const generation = Number(String(key).split('|')[1]) || 0
+    const n = Math.max(Number(deadByCohort[key]) || 0, 0)
+    if (!n) continue
+    dead += n
+    deadByGeneration[generation] = (deadByGeneration[generation] || 0) + n
+  }
+  return { alive, male, female, married, dead, byGeneration, deadByGeneration }
+}
+
 // ================= 期望引擎（第 2 节，2026-12-23）=================
 
 /** 婚配年龄（岁）—— 与 `TUNING.growth.boundaries.mortal` 的「青年」边界 14 岁对齐 */

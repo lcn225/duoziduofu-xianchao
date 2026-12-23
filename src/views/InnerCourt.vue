@@ -538,14 +538,47 @@
                         显示已故（{{ deadCount }}）
                       </n-checkbox>
                       <n-text depth="3">
-                        共 {{ filteredRows.length }} 位 · 存活 {{ summary.offspring }} · 陨落 {{ summary.fallen }}
-                        · 已故 {{ summary.passedAwayOffspring }}
+                        名册 {{ filteredRows.length }} 位 · 全族存活 {{ summary.offspring }}（含人口层
+                        {{ populationSummary ? populationSummary.alive : 0 }}）· 陨落 {{ summary.fallen }}
+                        · 已故 {{ summary.passedAwayOffspring + summary.populationDead }}
                         · 人口 {{ summary.population }}/{{ summary.populationCap }} · 已婚 {{ summary.married }}
                       </n-text>
                     </n-space>
                   </div>
 
-                  <n-empty v-if="!filteredRows.length" description="尚无子嗣" />
+                  <!-- 批次 21 第 4 节 4-3：名册只列个体层（有灵根 + 子辈 + 物化父母）；
+                       孙辈起无灵根凡人折叠在人口层，用这一行汇总，不逐人占表格行。 -->
+                  <div v-if="populationSummary" class="population-row">
+                    <n-tag size="small" :bordered="false">人口层</n-tag>
+                    <n-text style="font-size: 12px">
+                      孙辈起无灵根凡人 <strong>{{ populationSummary.alive }}</strong> 人（男
+                      {{ populationSummary.male }} · 女 {{ populationSummary.female }}
+                      <template v-if="populationSummary.married">
+                        · 已婚 {{ populationSummary.married }}
+                      </template>
+                      ）
+                    </n-text>
+                    <n-text
+                      v-for="g in populationSummary.generations"
+                      :key="g.generation"
+                      depth="3"
+                      style="font-size: 12px"
+                    >
+                      {{ g.label }} {{ g.alive }}<template v-if="g.dead">（已故 {{ g.dead }}）</template>
+                    </n-text>
+                    <n-text depth="3" style="font-size: 12px">
+                      不逐人列名，已计入子嗣总数、家族工作与封地人口；族谱见「支脉 · 代」聚合节点。
+                    </n-text>
+                  </div>
+
+                  <n-empty
+                    v-if="!filteredRows.length"
+                    :description="
+                      populationSummary
+                        ? '没有符合条件的个体子嗣（孙辈起凡人见上方人口层汇总）'
+                        : '尚无子嗣'
+                    "
+                  />
 
                   <!-- 宽屏：密集表格（默认按出生时间倒序；可点表头排序） -->
                   <n-data-table
@@ -1172,6 +1205,8 @@
   )
 
   const summary = computed(() => playerStore.courtSummary)
+  // 批次 21 第 4 节 4-3：人口层名册汇总行（未启用返回 null，不渲染汇总行）
+  const populationSummary = computed(() => playerStore.populationLayerSummary)
   // B14-c #6：修炼位（50 + 木屋等级 × 25）。木屋等级从封地读，未建 = 0。
   const slotView = computed(() => playerStore.offspringCultivationSlotView)
   // B14-c #7：传功阁汇总（已收录 / 已学 / 平均 b−1）
@@ -1675,6 +1710,18 @@
     justify-content: space-between;
     gap: 12px;
     flex-wrap: wrap;
+  }
+
+  /* 人口层汇总行（批次 21 第 4 节 4-3）：名单只列个体层，这一行顶替被折叠的孙辈起凡人 */
+  .population-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 4px;
+    border: 1px dashed color-mix(in srgb, var(--n-text-color) 22%, transparent);
+    background: color-mix(in srgb, var(--n-text-color) 4%, transparent);
   }
 
   /* 名单用 grid 对齐成表，比一人一张卡片紧凑得多 —— 36 人也一屏扫得完。

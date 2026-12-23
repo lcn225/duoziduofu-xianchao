@@ -169,6 +169,7 @@ import {
   addOffspringBirthToPopulationLayer,
   isPopulationCandidateOf,
   populationAliveCountOf,
+  populationListSummaryOf,
   populationWorkableCountOf,
   assignPopulationJobsOf,
   settlePopulationJobsOf
@@ -226,6 +227,9 @@ const populationLayerActiveOf = store =>
 /** 人口层存活总数（未启用时恒 0） */
 const populationLayerAliveOf = store =>
   populationLayerActiveOf(store) ? populationAliveCountOf(store.offspring.population) : 0
+/** 各代称呼（与子嗣概况「各代存活」、家族树聚合节点共用同一套） */
+const GENERATION_LABELS = { 1: '子辈', 2: '孙辈', 3: '曾孙辈', 4: '玄孙辈' }
+const generationLabelOf = generation => GENERATION_LABELS[generation] || `第 ${generation} 代`
 
 /**
  * 子嗣**原始**加成的记忆化格子（P62 阶段 L，2026-11-15 · 《模块九》§3.18）。
@@ -470,25 +474,36 @@ export const getters = {
     })
   },
 
-  /** 内宅页顶部统计条一次取全 */
+  /** 内宅页顶部统计条一次取全（批次 21 第 4 节 4-3：人数 / 各代计入人口层，列表仍只列个体层） */
   courtSummary() {
     const wives = this.livingWives
     const living = this.livingOffspring
     const rooted = living.filter(c => c.hasRoot).length
     const males = living.filter(c => c.gender !== 'female')
+    // 人口层（孙辈起无灵根凡人）：存活按人数计入总数 / 各代 / 性别 / 已婚，列表不逐人列
+    const layer = populationLayerActiveOf(this)
+      ? populationListSummaryOf(this.offspring.population)
+      : null
+    const layerAlive = layer ? layer.alive : 0
     // 2026-10-20：按代汇总。原来只报「孙辈」，到曾孙辈就说不清了。
     const genCounts = new Map()
     for (const c of living) {
       const gen = Math.max(Math.floor(Number(c.generation)) || 1, 1)
       genCounts.set(gen, (genCounts.get(gen) || 0) + 1)
     }
-    const GEN_LABELS = { 1: '子辈', 2: '孙辈', 3: '曾孙辈', 4: '玄孙辈' }
+    if (layer) {
+      for (const [key, count] of Object.entries(layer.byGeneration)) {
+        const gen = Math.max(Math.floor(Number(key)) || 1, 1)
+        genCounts.set(gen, (genCounts.get(gen) || 0) + Math.max(Number(count) || 0, 0))
+      }
+    }
     const generations = [...genCounts.entries()]
+      .filter(([, count]) => count > 0)
       .sort((a, b) => a[0] - b[0])
       .map(([generation, count]) => ({
         generation,
         count,
-        label: GEN_LABELS[generation] || `第 ${generation} 代`
+        label: generationLabelOf(generation)
       }))
     return {
       total: wives.length,
@@ -503,21 +518,30 @@ export const getters = {
       pregnant: wives.filter(w => w.status === 'pregnant').length,
       recovering: wives.filter(w => w.status === 'recovering').length,
       passedAway: this.passedAwayWives.length,
-      offspring: living.length,
-      males: males.length,
-      females: living.length - males.length,
+      offspring: living.length + layerAlive,
+      males: males.length + (layer ? layer.male : 0),
+      females: living.length - males.length + (layer ? layer.female : 0),
       fallen: this.offspring.list.filter(c => c.status === 'fallen').length,
       passedAwayOffspring: this.offspring.list.filter(c => c.status === 'passed_away').length,
+      /** 人口层已故（折叠已故 + 引擎寿终；不逐人条目） */
+      populationDead: layer ? layer.dead : 0,
       rooted,
-      rootless: living.length - rooted,
+      rootless: living.length - rooted + layerAlive,
       /** 每代存活人数（子辈/孙辈/曾孙辈/玄孙辈…），UI 顶部逐个展示 */
       generations,
       /** 当前已传到第几代（只算活着的） */
       maxGeneration: generations.length ? generations[generations.length - 1].generation : 0,
       /** @deprecated 用 `generations` —— 只报孙辈会在曾孙辈出现后失真 */
-      grandchildren: living.filter(c => (c.generation || 1) > 1).length,
-      married: males.filter(c => !!c.spouse).length,
-      population: living.length,
+      grandchildren:
+        living.filter(c => (c.generation || 1) > 1).length +
+        (layer
+          ? Object.entries(layer.byGeneration).reduce(
+              (n, [gen, count]) => n + ((Number(gen) || 0) > 1 ? Number(count) || 0 : 0),
+              0
+            )
+          : 0),
+      married: males.filter(c => !!c.spouse).length + (layer ? layer.married : 0),
+      population: living.length + layerAlive,
       populationCap: this.offspringPopulationCap,
       atCap: this.offspringAtPopulationCap,
       bonus: this.offspringCultivationBonus,
@@ -771,6 +795,36 @@ export const getters = {
   /** 人口层存活凡人总数（未启用时 0） */
   populationLayerAlive() {
     return populationLayerAliveOf(this)
+  },
+  /**
+   * 人口层「名册汇总行」数据（批次 21 第 4 节 4-3）：未启用返回 null。
+   * 各代按「存活 + 已故」合并列出（代际称呼与子嗣概况一致）。
+   */
+  populationLayerSummary() {
+    if (!populationLayerActiveOf(this)) return null
+    const summary = populationListSummaryOf(this.offspring.population)
+    const gens = new Set([
+      ...Object.keys(summary.byGeneration).map(Number),
+      ...Object.keys(summary.deadByGeneration).map(Number)
+    ])
+    const generations = [...gens]
+      .filter(g => g > 0)
+      .sort((a, b) => a - b)
+      .map(generation => ({
+        generation,
+        label: generationLabelOf(generation),
+        alive: summary.byGeneration[generation] || 0,
+        dead: summary.deadByGeneration[generation] || 0
+      }))
+      .filter(g => g.alive > 0 || g.dead > 0)
+    return {
+      alive: summary.alive,
+      male: summary.male,
+      female: summary.female,
+      married: summary.married,
+      dead: summary.dead,
+      generations
+    }
   },
   /** 全族活着的子嗣数（人口上限的分子；个体层 + 人口层，陨落者腾出名额） */
   offspringPopulation() {

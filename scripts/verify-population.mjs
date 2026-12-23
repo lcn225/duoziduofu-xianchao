@@ -9,6 +9,8 @@
  *   期望词条加成产出 / 封地人口计数（税收徭役读计数由 verify-estate 覆盖）；读档开关已开启。
  * 第 4 节 4-1（2026-12-23）：轮盘 / 成就聚合 —— 层内计数快照 / 折叠出生判成就入 pendingByTier /
  *   个体层与折叠计数器合并。
+ * 第 4 节 4-3（2026-12-23）：子嗣名册汇总行 —— 人口层摘要（性别 / 已婚 / 已故 / 按代）/
+ *   courtSummary 计入人口层 / populationLayerSummary getter。
  *
  *   node scripts/verify-population.mjs           完整输出
  *   node scripts/verify-population.mjs --list    只列断言标题
@@ -51,6 +53,7 @@ import {
   populationCycleDaysOf,
   populationFertileBoundsOf,
   populationFertileWeightOf,
+  populationListSummaryOf,
   populationSummaryOf,
   populationWorkableCountOf,
   settlePopulationJobsOf,
@@ -1260,6 +1263,134 @@ noDeadKeyLayer.deathQueue = [
 ]
 const noDeadKeyTrace = runDays(noDeadKeyLayer, { days: 6, rng: constRng(0.99), cap: 0 })
 check('已故归属：老档 layer 无 deadByCohort 键时引擎照样记账（不崩）', layerAt(noDeadKeyTrace, 6).deadByCohort['1|2'], 1)
+
+// ================= 十一、子嗣名册汇总行（第 4 节 4-3）=================
+// 1) 人口层摘要（性别 / 已婚 / 已故 / 按代）
+// 折叠夹具：男 = 400 填充 + 已婚25 / 在孕30 / 休养30 / 12岁 + 代3 男童 = 405；女 = 400 + 20岁女 = 401
+check('汇总行：populationListSummaryOf 计数（存活 806 / 男 405 / 女 401 / 已婚 3 / 已故 1）', (() => {
+  const s = populationListSummaryOf(layer)
+  return [s.alive, s.male, s.female, s.married, s.dead]
+})(), [806, 405, 401, 3, 1])
+check('汇总行：populationListSummaryOf 按代存活与按代已故', (() => {
+  const s = populationListSummaryOf(layer)
+  return [s.byGeneration, s.deadByGeneration]
+})(), [{ 2: 805, 3: 1 }, { 2: 1 }])
+check('汇总行：空层全零（不崩）', (() => {
+  const s = populationListSummaryOf(emptyPopulationLayer())
+  return [s.alive, s.male, s.female, s.married, s.dead, s.byGeneration, s.deadByGeneration]
+})(), [0, 0, 0, 0, 0, {}, {}])
+check('汇总行：老档 layer 无 deadByCohort 键按 0 已故', (() => {
+  const noDead = { ...layer }
+  delete noDead.deadByCohort
+  const s = populationListSummaryOf(noDead)
+  return [s.dead, s.deadByGeneration, s.alive]
+})(), [0, {}, 806])
+
+// 2) courtSummary 计入人口层（个体层 + 人口层口径）
+const makeSummaryCtx = ({ list, population }) => {
+  const ctx = {
+    clockGameTime: NOW,
+    livingWives: [],
+    availableWives: [],
+    passedAwayWives: [],
+    offspring: { list, population },
+    offspringPopulationCap: 9999,
+    offspringCultivationBonus: 0,
+    offspringRawBonus: 0,
+    legacyTraitsRawBonus: 0,
+    offspringBonusCap: 1
+  }
+  Object.defineProperty(ctx, 'livingOffspring', {
+    get() {
+      return innerCourtGetters.livingOffspring.call(this)
+    }
+  })
+  Object.defineProperty(ctx, 'offspringPopulation', {
+    get() {
+      return innerCourtGetters.offspringPopulation.call(this)
+    }
+  })
+  Object.defineProperty(ctx, 'offspringAtPopulationCap', {
+    get() {
+      return innerCourtGetters.offspringAtPopulationCap.call(this)
+    }
+  })
+  return ctx
+}
+const activeSummary = innerCourtGetters.courtSummary.call(
+  makeSummaryCtx({ list: folded.kept, population: layer })
+)
+check('汇总行：courtSummary 子嗣总数 = 个体层 3 + 人口层 806', [
+  activeSummary.offspring,
+  activeSummary.population,
+  activeSummary.populationDead
+], [809, 809, 1])
+check('汇总行：courtSummary 男 / 女 / 有灵根 / 无灵根计入人口层', [
+  activeSummary.males,
+  activeSummary.females,
+  activeSummary.rooted,
+  activeSummary.rootless
+], [408, 401, 2, 807])
+check('汇总行：courtSummary 各代存活合并个体层与人口层（子辈 2 / 孙辈 806 / 曾孙辈 1）', [
+  activeSummary.generations.map(g => [g.generation, g.label, g.count]),
+  activeSummary.maxGeneration
+], [
+  [[1, '子辈', 2], [2, '孙辈', 806], [3, '曾孙辈', 1]],
+  3
+])
+check('汇总行：courtSummary 已婚计入人口层（个体层 0 + 人口层 3）', activeSummary.married, 3)
+
+const inactiveSummary = innerCourtGetters.courtSummary.call(
+  makeSummaryCtx({
+    list: [
+      newOffspring({ id: 'i1', gender: 'male', generation: 1, hasRoot: false }),
+      newOffspring({ id: 'i2', gender: 'female', generation: 1, hasRoot: true })
+    ],
+    population: { version: 0, totalAlive: 999 }
+  })
+)
+check('汇总行：人口层未启用时 courtSummary 与旧口径一致（不读 totalAlive）', [
+  inactiveSummary.offspring,
+  inactiveSummary.males,
+  inactiveSummary.females,
+  inactiveSummary.rootless,
+  inactiveSummary.populationDead,
+  inactiveSummary.generations.map(g => [g.generation, g.count])
+], [2, 1, 1, 1, 0, [[1, 2]]])
+
+// 3) getter populationLayerSummary（UI 汇总行数据 / 未启用返回 null / 代际称呼）
+const layerSummaryCtx = { offspring: { population: layer } }
+check('汇总行：populationLayerSummary 同名计数 + 带称呼的各代（存活 / 已故）', (() => {
+  const s = innerCourtGetters.populationLayerSummary.call(layerSummaryCtx)
+  return [
+    s.alive,
+    s.male,
+    s.female,
+    s.married,
+    s.dead,
+    s.generations.map(g => [g.generation, g.label, g.alive, g.dead])
+  ]
+})(), [
+  806,
+  405,
+  401,
+  3,
+  1,
+  [[2, '孙辈', 805, 1], [3, '曾孙辈', 1, 0]]
+])
+check('汇总行：populationLayerSummary 未启用返回 null', [
+  innerCourtGetters.populationLayerSummary.call({
+    offspring: { population: emptyPopulationLayer() }
+  }),
+  innerCourtGetters.populationLayerSummary.call({ offspring: {} })
+], [null, null])
+check('汇总行：populationLayerSummary 只有已故的代也列出（存活 0 / 已故 N）', (() => {
+  const onlyDead = emptyPopulationLayer()
+  onlyDead.version = 1
+  onlyDead.deadByCohort = { '1|2': 4 }
+  const s = innerCourtGetters.populationLayerSummary.call({ offspring: { population: onlyDead } })
+  return [s.alive, s.dead, s.generations.map(g => [g.generation, g.label, g.alive, g.dead])]
+})(), [0, 4, [[2, '孙辈', 0, 4]]])
 
 // ================= 输出 =================
 if (LIST) {
