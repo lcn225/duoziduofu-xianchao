@@ -639,15 +639,15 @@
                               <n-text>境界：{{ realmText(c) }}</n-text>
                               <n-text>灵根：{{ c.rootCount }} 系（{{ elementNames(c.roots) }}）</n-text>
                               <n-text>本命：{{ fateLabelOf(c) }}</n-text>
-                              <n-text>词条：{{ traitBriefTextOf(c) }}</n-text>
+                              <n-text>词条：{{ (c.traits || []).map(t => t.name).join('、') || '无' }}</n-text>
                               <n-text strong type="primary">单个加成 +{{ (c.bonus * 100).toFixed(1) }}%</n-text>
                             </template>
                             <n-text v-else depth="3">
                               {{ growthShortText(c) }} · {{ childStatusText(c) }} ·
                               无灵根，不提供修炼加成
                             </n-text>
-                            <n-text v-if="!c.hasRoot && hasAnyTraitOf(c)" depth="3">
-                              词条：{{ traitBriefTextOf(c) }}
+                            <n-text v-if="!c.hasRoot && (c.traits || []).length" depth="3">
+                              词条：{{ (c.traits || []).map(t => `${t.name}（${traitEffectLabelOf(t)}）`).join('、') }}
                             </n-text>
                             <n-text v-if="c.gender === 'male' && c.status !== 'fallen'" depth="3">
                               配偶：{{ c.spouse ? `${c.spouse.name}（${rankName(c.spouse.rank)} · ${rootCountName(c.spouse.rootCount)}）` : '未婚' }}
@@ -972,7 +972,6 @@
   } from '../plugins/innerCourt'
   import { MODES } from '../plugins/idleMode'
   import { STATUS_META, OFFSPRING_GENDER_META } from '../plugins/innerCourtData'
-  import { traitSetSummaryTextOf } from '../plugins/traitRoll'
   import { ELEMENTS } from '../plugins/wuxing'
   import { formatAmount } from '../plugins/currency'
   // 2026-10-22 P28.5：两套列定义搬到独立文件（P27 #3「列定义抽文件」）
@@ -1107,12 +1106,6 @@
 
   const STATUS = STATUS_META
   const genderOf = c => OFFSPRING_GENDER_META[c.gender] || OFFSPRING_GENDER_META.male
-  /** 词条列表卡一行：新制（traitSet）只报一级 + 条数（二级点名字在详情里展开）；老档按旧 traits */
-  const traitBriefTextOf = c => {
-    if (c?.traitSet) return traitSetSummaryTextOf(c.traitSet)
-    return (c?.traits || []).map(t => `${t.name}（${traitEffectLabelOf(t)}）`).join('、') || '无'
-  }
-  const hasAnyTraitOf = c => !!(c?.traitSet || (c?.traits || []).length)
 
   // 晚间由 dayLoop 在 18:00 下班后接管；`TUNING.night.eveningHour` 只给旧自动模式的守卫用
   // 2026-12-02：手动留宿已删除，晚间只按自动规则挑人（老档 nightMode 不再参与判定）
