@@ -26,6 +26,9 @@
           </n-button>
           <n-button type="error" @click="qq = true">官方群聊</n-button>
         </n-space>
+        <n-text depth="3" style="font-size: 12px">
+          浏览器无痕 / 隐私窗口关闭后会清空本地存档；需要保留请用「导出存档」备份，回到普通窗口再导入。
+        </n-text>
       </n-space>
     </n-card>
     <n-modal preset="dialog" title="玩家交流群" v-model:show="qq">
