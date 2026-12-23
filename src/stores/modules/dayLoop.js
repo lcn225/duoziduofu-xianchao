@@ -251,6 +251,10 @@ export const actions = {
     if (!toSeconds || toSeconds <= 0) return
     this.ensureDayLoop(toSeconds)
 
+    // #38 A 口径（2026-12-23）：缺料自动取消勾选并重建队列，必须在 stepDay 之前 ——
+    // 缺料那一艺不会进入本 tick 切片，不空转、不扣体力/精力、不给反哺；玩家手动换配方/补料。
+    this.stopShortageArtsOf?.({ offline })
+
     // 调试日志（P15.6）：离开镇守几天后回来时，ensureDayLoop 会建出新的一天；
     // 先把上一段（可能跨越多个工作日）结算成 partial，别让它混进新一天。
     this.debugCheckDay(this.dayLoop.workDayIndex)
@@ -588,14 +592,21 @@ export const actions = {
         out.bodyCultivationGained += bath?.gained || 0
       }
 
+      // #38 A 口径：离线同样按「缺料自动取消勾选」摘除，模板工时要跟着收窄，
+      // 否则已停摆的艺仍会按旧模板领反哺修为。
+      this.stopShortageArtsOf?.({ offline: true })
+      const selectedArts = new Set(this.arts?.selected || [])
+      const activeArtHours = Object.fromEntries(
+        Object.entries(template.artHours || {}).filter(([kind]) => selectedArts.has(kind))
+      )
       // ③ 百艺：k 天 × 每天工时一次推进（内部逐天结算进度与扣料）
-      for (const [kind, hours] of Object.entries(template.artHours || {})) {
+      for (const [kind, hours] of Object.entries(activeArtHours)) {
         const h = Number(hours) || 0
         if (h > 0) this.advanceArtDays?.(kind, { hoursPerDay: h, days: k })
       }
       // ③b 道法万物（反哺，2026-11-20）：按**模板的一天**算四艺合计反哺，再 × k。
       //   档位取块末值、每日 3 小时上限按单天计 —— 块粒度近似，属预期行为（同 P62 口径）。
-      const artFeedbackPerDay = this.artFeedbackPerDayOf?.(template.artHours) || 0
+      const artFeedbackPerDay = this.artFeedbackPerDayOf?.(activeArtHours) || 0
       if (artFeedbackPerDay > 0) {
         const gained = artFeedbackPerDay * k
         this.cultivate(gained, { countTime: false })
@@ -672,7 +683,11 @@ export const actions = {
         const bath = this.settleBodyRound({ offline: true })
         out.bodyCultivationGained += bath?.gained || 0
       }
+      // #38 A 口径：逐日重放版同样缺料即停，反哺只按仍勾选的艺算
+      this.stopShortageArtsOf?.({ offline: true })
+      const selectedArts = new Set(this.arts?.selected || [])
       for (const [kind, hours] of Object.entries(template.artHours || {})) {
+        if (!selectedArts.has(kind)) continue
         const h = Number(hours) || 0
         if (h <= 0) continue
         this.advanceArtRound(kind, { roundSeconds: h * 3600 })

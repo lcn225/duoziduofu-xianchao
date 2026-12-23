@@ -1021,6 +1021,11 @@ check('阶段 C：封地块拿到活跃索引的人口（42）', landingCalls.es
       runDayEvening(count) {
         this.evening = (this.evening || 0) + count
       },
+      // #38 A 口径：真 store 合并了 arts.stopShortageArtsOf；模板折算测试只验工时/反哺收窄
+      arts: { selected: ['forge'], shortageStops: [] },
+      stopShortageArtsOf() {
+        return []
+      },
       saveData() {}
     }
     // patch 最后打 —— 覆盖 action / getter 都要以测试口径为准
@@ -1065,6 +1070,27 @@ check('阶段 C：封地块拿到活跃索引的人口（42）', landingCalls.es
   check('阶段 D2：回滚开关 → 逐日版晚间一致', perDayStore.evening, batchStore.evening)
   check('阶段 D2：回滚开关 → 逐日版兽苑一致', perDayStore.gardenXp, batchStore.gardenXp)
   check('阶段 D2：回滚开关 → 逐日版功法熟练度一致（600 × 10）', perDayStore.practiceSeconds, batchStore.practiceSeconds)
+
+  // #38 A 口径：离线缺料自动摘除后，旧模板的百艺工时与反哺都不再进账
+  const starvedPatch = {
+    artFeedbackPerDayOf(hours) {
+      this.feedbackHours = hours
+      return Object.keys(hours || {}).length ? 10 : 0
+    },
+    stopShortageArtsOf() {
+      this.arts.selected = []
+      return [{ art: 'forge', recipeName: '素金戒指', shortageText: '金属 0/2' }]
+    }
+  }
+  const starvedBatch = makeTemplateStore(starvedPatch)
+  starvedBatch.applyOfflineDayTemplate(template, 5)
+  check('缺料停排：离线批量不再跑已摘除的百艺', starvedBatch.artDays || 0, 0)
+  check('缺料停排：离线批量反哺工时已收窄', Object.keys(starvedBatch.feedbackHours || {}).length, 0)
+  OFFLINE_TUNING.dayLoopBatch = false
+  const starvedPerDay = makeTemplateStore(starvedPatch)
+  starvedPerDay.applyOfflineDayTemplate(template, 5)
+  OFFLINE_TUNING.dayLoopBatch = savedDayLoopBatch
+  check('缺料停排：离线逐日版不再跑已摘除的百艺', starvedPerDay.artRoundCount || 0, 0)
 
   // 卡门槛（契合度不够）：修为封顶、天数照走、不突破
   const blockedStore = makeTemplateStore({ isBreakthroughBlocked: true, maxCultivation: 100 })

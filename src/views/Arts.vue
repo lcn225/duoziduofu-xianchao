@@ -8,6 +8,20 @@
         </n-text>
       </div>
       <div class="zone-body">
+        <!-- #38 A 口径：缺料自动取消勾选后的页内提示（不加导航红点） -->
+        <n-alert
+          v-if="shortageStops.length"
+          type="warning"
+          :bordered="false"
+          size="small"
+          style="margin-bottom: 12px"
+        >
+          <template #header>已停止排班（缺料）</template>
+          <div v-for="stop in shortageStops" :key="stop.art">
+            {{ ART_LABELS[stop.art] || stop.art }}「{{ stop.recipeName }}」缺
+            {{ stop.shortageText }} —— 请换配方或补料后重新勾选「小循环里加入…」。
+          </div>
+        </n-alert>
         <!-- 2026-11-19 零散 #7b：四艺总览卡删除 —— 炼丹 / 制符 / 炼阵 / 炼器 已经上移到
              导航第二行（未解锁带 🔒），这里再画一遍就是同一条信息说两次。 -->
         <n-tabs type="line" v-model:value="activeArt" class="art-tabs">
@@ -54,12 +68,15 @@
                 <n-text depth="3" style="font-size: 12px">排班配方</n-text>
                 <n-select
                   size="small"
-                  style="width: 260px"
+                  style="width: 360px"
                   :value="view.current?.id || null"
                   :options="view.options"
                   :disabled="!view.options.length"
                   @update:value="playerStore.setArtRecipe(view.art, $event)"
                 />
+                <n-checkbox :checked="readyOnly" @update:checked="readyOnly = $event">
+                  只看可做
+                </n-checkbox>
                 <template v-if="view.progress">
                   <n-progress
                     type="line"
@@ -94,15 +111,49 @@
                 </n-tag>
               </div>
 
+              <!-- #38 缺料就地给决策信息 + 一键换可做配方（不自动替玩家改） -->
+              <div v-if="view.activeDiag?.status === 'missing'" class="arts-shortage">
+                <n-alert type="warning" :bordered="false" size="small">
+                  <template #header>
+                    当前配方缺料：{{ view.activeDiag.shortageText }}
+                  </template>
+                  可换下方任一「可做」配方；或补料：坊市「兑换」用同阶同系三换二（按五系定向，非指定品类）、
+                  封地独立仓按阶按系取回、去对应五系偏置的探索图/秘境。
+                </n-alert>
+                <div class="arts-row" style="margin-top: 8px">
+                  <n-text depth="3" style="font-size: 12px">换配方</n-text>
+                  <template v-if="view.alternatives.length">
+                    <n-button
+                      v-for="alt in view.alternatives.slice(0, 3)"
+                      :key="alt.recipeId"
+                      size="tiny"
+                      tertiary
+                      @click="pickRecipe(view, alt.recipeId)"
+                    >
+                      {{ alt.recipe.name }}（T{{ alt.recipe.tier }}）
+                    </n-button>
+                  </template>
+                  <n-text v-else depth="3" style="font-size: 12px">
+                    本艺当前没有不缺料的已学配方
+                  </n-text>
+                </div>
+              </div>
+
               <!-- 配方图鉴 -->
               <div>
-                <n-text depth="3" style="font-size: 12px">配方图鉴</n-text>
+                <n-text depth="3" style="font-size: 12px">配方图鉴（点已学卡片即可设为排班）</n-text>
                 <div class="recipe-grid">
                   <div
                     v-for="entry in view.recipes"
                     :key="entry.recipe.id"
                     class="recipe-card"
-                    :class="{ on: entry.active, locked: entry.state !== 'known' }"
+                    :class="{
+                      on: entry.active,
+                      locked: entry.state !== 'known',
+                      short: entry.state === 'known' && entry.diag?.status === 'missing',
+                      pickable: entry.state === 'known'
+                    }"
+                    @click="pickRecipe(view, entry.recipe.id)"
                   >
                     <div class="recipe-head">
                       <span class="recipe-name">{{ entry.recipe.name }}</span>
@@ -139,7 +190,7 @@
                         <n-button
                           size="tiny"
                           quaternary
-                          @click="playerStore.setArtFocus(view.art, '')"
+                          @click.stop="playerStore.setArtFocus(view.art, '')"
                         >
                           取消在研
                         </n-button>
@@ -148,7 +199,7 @@
                         v-else
                         size="tiny"
                         tertiary
-                        @click="playerStore.setArtFocus(view.art, entry.recipe.id)"
+                        @click.stop="playerStore.setArtFocus(view.art, entry.recipe.id)"
                       >
                         设为在研
                       </n-button>
@@ -172,13 +223,15 @@
 </template>
 
 <script setup>
-  import { computed } from 'vue'
+  import { computed, ref } from 'vue'
   import { usePlayerStore } from '../stores/player'
   import { useUiStore } from '../stores/ui'
   import {
     ART_LABELS,
     ARTS,
     TUNING as ARTS_TUNING,
+    artRecipeOptionsOf,
+    diagnoseArtRecipesOf,
     effectTextOf,
     lockedBaseIdsOf,
     planMaterialsOf
@@ -205,8 +258,21 @@
   const outputTierOf = recipe =>
     recipe?.output?.kind === 'crafted' ? Number(recipe.tier) || 1 : (Number(recipe?.tier) || 1) + 1
 
+  /** #38：只看可做（四艺共用），切换后下拉即时收窄 */
+  const readyOnly = ref(false)
+  const shortageStops = computed(() => playerStore.arts?.shortageStops || [])
+
+  /** 点图鉴卡片或候选按钮，手动确认换配方（不替玩家自动改） */
+  const pickRecipe = (view, recipeId) => {
+    const entry = view.recipes.find(item => item.recipe.id === recipeId)
+    if (entry?.state === 'known') playerStore.setArtRecipe(view.art, recipeId)
+  }
+
   const stateLabelOf = entry => {
-    if (entry.state === 'known') return entry.active ? '已排班' : '可做'
+    if (entry.state === 'known') {
+      if (entry.diag?.status === 'missing') return `✗ 缺 ${entry.diag.shortageText}`
+      return entry.active ? '已排班' : '✓ 可做'
+    }
     if (entry.state === 'fragment') return `残页 ${entry.fragmentsHave}/${entry.fragmentsNeed}`
     if (entry.state === 'realm') return '境界未到'
     if (entry.state === 'skill') return `需 ${entry.skillLabel}（${entry.recipe.tier} 阶图纸）`
@@ -214,7 +280,13 @@
   }
 
   const stateTypeOf = entry =>
-    entry.state === 'known' ? 'success' : entry.state === 'fragment' ? 'warning' : 'default'
+    entry.state === 'known'
+      ? entry.diag?.status === 'missing'
+        ? 'warning'
+        : 'success'
+      : entry.state === 'fragment'
+        ? 'warning'
+        : 'default'
 
   const pctOf = entry =>
     entry.fragmentsNeed > 0
@@ -225,8 +297,20 @@
     const unlocked = playerStore.artUnlockedOf(art)
     const enabled = (playerStore.arts?.selected || []).includes(art)
     const skill = playerStore.proficiencyOf(art)
-    const recipes = playerStore.artRecipeViewOf(art)
+    const rawRecipes = playerStore.artRecipeViewOf(art)
     const current = playerStore.activeRecipeOf(art)
+    const diag = diagnoseArtRecipesOf(art, playerStore.items || [], {
+      knownRecipeIds: rawRecipes
+        .filter(entry => entry.state === 'known' && entry.realmOk)
+        .map(entry => entry.recipe.id),
+      realmTier: playerStore.realmTier || 'qi',
+      activeRecipeId: current?.id
+    })
+    const diagOf = new Map(diag.rows.map(row => [row.recipeId, row]))
+    const recipes = rawRecipes.map(entry => ({
+      ...entry,
+      diag: diagOf.get(entry.recipe.id) || null
+    }))
     const progress = current ? playerStore.recipeProgressOf(current, art) : null
     const plan = current
       ? planMaterialsOf(current, playerStore.items || [])
@@ -238,6 +322,10 @@
       : []
     const fragments = recipes.reduce((sum, entry) => sum + entry.fragmentsHave, 0)
     const crafted = Number(playerStore.arts?.crafted?.[art]) || 0
+    const allOptions = artRecipeOptionsOf(
+      diag,
+      row => `${row.recipe.name}（${row.recipe.rounds} 轮）`
+    )
     return {
       art,
       label: ART_LABELS[art] || art,
@@ -253,9 +341,11 @@
       current,
       progress,
       lockedNames,
-      options: recipes
-        .filter(entry => entry.state === 'known' && entry.realmOk)
-        .map(entry => ({ label: `${entry.recipe.name}（${entry.recipe.rounds} 轮）`, value: entry.recipe.id })),
+      activeDiag: diag.activeRow,
+      alternatives: diag.alternatives,
+      options: readyOnly.value
+        ? allOptions.filter(opt => opt.status === 'ready')
+        : allOptions,
       /** 某类材料缺多少（0 = 够） */
       missingFor: type => {
         const miss = (plan.missing || []).find(item => item.type === type)
@@ -300,8 +390,24 @@
     border-color: var(--ui-jade);
   }
 
+  .recipe-card.short {
+    border-color: var(--ui-gold);
+  }
+
+  .recipe-card.pickable {
+    cursor: pointer;
+  }
+
+  .recipe-card.pickable:hover {
+    border-color: var(--ui-line-strong);
+  }
+
   .recipe-card.locked {
     opacity: 0.72;
+  }
+
+  .arts-shortage {
+    margin-top: 2px;
   }
 
   .recipe-head {

@@ -391,6 +391,20 @@
                 </n-checkbox>
               </n-space>
 
+              <!-- #38 A 口径：缺料自动取消勾选后的页内提示（不加导航红点） -->
+              <n-alert
+                v-if="shortageStops.length"
+                type="warning"
+                :bordered="false"
+                size="small"
+              >
+                <template #header>已停止排班（缺料）</template>
+                <div v-for="stop in shortageStops" :key="stop.art">
+                  {{ ART_LABELS[stop.art] || stop.art }}「{{ stop.recipeName }}」缺
+                  {{ stop.shortageText }} —— 请换配方或补料后重新勾选排班。
+                </div>
+              </n-alert>
+
               <!-- 百艺（B11-a2）：四艺逐行。未解锁的只显示锁态，配置面在 /arts -->
               <div v-for="row in artRows" :key="row.art" class="art-row">
                 <!-- L12：不用 n-space —— naive-ui 给每个子节点包了硬编码 key:1 的 div，
@@ -413,7 +427,7 @@
                     {{ row.skill.next ? row.skill.need : '—' }}
                   </n-tag>
                   <n-tag
-                    v-if="row.missingText && row.enabled"
+                    v-if="row.missingText"
                     size="small"
                     type="warning"
                     :bordered="false"
@@ -431,14 +445,17 @@
                 </div>
                 <div v-if="row.unlocked && row.recipe" class="art-recipe-line">
                   <n-text depth="3" style="font-size: 12px">排班配方</n-text>
-                  <!-- #19（2026-12-01）：标签里带产物效果，220px 会截断，放宽到 340px -->
+                  <!-- #38：标签带缺料前缀与产物效果，放宽到 420px；✓ 可做排在前 -->
                   <n-select
                     size="small"
-                    style="width: 340px"
+                    style="width: 420px"
                     :value="row.recipeId"
                     :options="row.options"
                     @update:value="playerStore.setArtRecipe(row.art, $event)"
                   />
+                  <n-checkbox :checked="readyOnly" @update:checked="readyOnly = $event">
+                    只看可做
+                  </n-checkbox>
                   <n-progress
                     v-if="row.progress"
                     type="line"
@@ -449,6 +466,30 @@
                   <n-text v-if="row.progress" depth="3" style="font-size: 12px">
                     {{ Math.round(row.progress.ratio * 100) }}%
                   </n-text>
+                </div>
+                <!-- #38：缺料就地给决策信息与一键换配方，不替玩家自动改 -->
+                <div v-if="row.unlocked && row.shortageText" class="art-shortage-line">
+                  <n-text depth="3" style="font-size: 12px">
+                    缺料应对：换下方任一「可做」配方，或去坊市「兑换」同阶同系三换二 / 封地仓按阶按系取回 /
+                    对应五系偏置的探索图与秘境。
+                  </n-text>
+                  <div class="art-recipe-line">
+                    <n-text depth="3" style="font-size: 12px">换配方</n-text>
+                    <template v-if="row.alternatives.length">
+                      <n-button
+                        v-for="alt in row.alternatives.slice(0, 3)"
+                        :key="alt.recipeId"
+                        size="tiny"
+                        tertiary
+                        @click="playerStore.setArtRecipe(row.art, alt.recipeId)"
+                      >
+                        {{ alt.recipe.name }}（T{{ alt.recipe.tier }}）
+                      </n-button>
+                    </template>
+                    <n-text v-else depth="3" style="font-size: 12px">
+                      本艺当前没有不缺料的已学配方
+                    </n-text>
+                  </div>
                 </div>
               </div>
 
@@ -492,8 +533,9 @@
     ARTS,
     ART_LABELS,
     TUNING as ARTS_TUNING,
+    artRecipeOptionsOf,
+    diagnoseArtRecipesOf,
     effectTextOf,
-    planMaterialsOf,
     upgradedBaseOf
   } from '../plugins/arts.js'
   // #19（2026-12-01）：配方下拉里显示产物效果 —— 灵器要白板摘要，配料走这两张表
@@ -590,13 +632,32 @@
     return ''
   }
 
+  /** #38：只看可做（四艺共用，与百艺页同一把尺子） */
+  const readyOnly = ref(false)
+  const shortageStops = computed(() => playerStore.arts?.shortageStops || [])
+
   const artRows = computed(() => {
     const items = playerStore.items || []
     return ARTS.map(art => {
       const recipe = playerStore.activeRecipeOf(art)
-      const plan = recipe
-        ? planMaterialsOf(recipe, items)
-        : { ok: true, missing: [] }
+      // 与百艺页同口径：只诊断「已学 + 境界够 + 熟练度图纸门槛到」的配方
+      const usable = playerStore
+        .artRecipeViewOf(art)
+        .filter(entry => entry.state === 'known' && entry.realmOk)
+      const diag = diagnoseArtRecipesOf(art, items, {
+        knownRecipeIds: usable.map(entry => entry.recipe.id),
+        realmTier: playerStore.realmTier || 'qi',
+        activeRecipeId: recipe?.id
+      })
+      const allOptions = artRecipeOptionsOf(diag, row => {
+        const r = row.recipe
+        const summary = recipeOutputSummaryOf(r)
+        const head =
+          r.output?.kind === 'crafted'
+            ? `${r.name}（凡俗）`
+            : `${r.name}（产物 ${r.tier + 1} 阶）`
+        return summary ? `${head} · ${summary}` : head
+      })
       return {
         art,
         label: ART_LABELS[art] || art,
@@ -606,21 +667,11 @@
         recipe,
         recipeId: recipe?.id || null,
         progress: recipe ? playerStore.recipeProgressOf(recipe, art) : null,
-        missingText: (plan.missing || []).map(m => `${m.type} ${m.have}/${m.need}`).join('、'),
-        // 2026-12-02：只列**当前真能做**的配方（与百艺页同口径 `state === 'known'`）——
-        // 已学但图纸门槛没到的（如三阶未到大师）不再出现在下拉里，免得选了也做不动。
-        options: playerStore
-          .artRecipeViewOf(art)
-          .filter(entry => entry.state === 'known' && entry.realmOk)
-          .map(entry => {
-            const r = entry.recipe
-            const summary = recipeOutputSummaryOf(r)
-            const head =
-              r.output?.kind === 'crafted'
-                ? `${r.name}（凡俗）`
-                : `${r.name}（产物 ${r.tier + 1} 阶）`
-            return { label: summary ? `${head} · ${summary}` : head, value: r.id }
-          }),
+        missingText: diag.activeRow?.shortageText || '',
+        alternatives: diag.alternatives,
+        options: readyOnly.value
+          ? allOptions.filter(opt => opt.status === 'ready')
+          : allOptions,
         stamina: ARTS_TUNING.staminaPerHour[art] || 0,
         focus: ARTS_TUNING.focusPerDay[art] || 0
       }
@@ -980,6 +1031,12 @@
     align-items: center;
     gap: 8px;
     margin-top: 6px;
+  }
+
+  .art-shortage-line {
+    margin-top: 6px;
+    padding-left: 10px;
+    border-left: 2px solid var(--ui-gold);
   }
 
   .patrol-hint {

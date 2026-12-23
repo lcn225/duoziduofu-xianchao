@@ -121,7 +121,12 @@ export const state = () => ({
     /** 在研硬保底：`art → 连续没落中在研的次数`（10 ⇒ 第 11 次必出） */
     focusPity: {},
     /** 制作心得进度：`art → 距上一张残页的完成批数`（20 批 = 1 张） */
-    craftInsight: {}
+    craftInsight: {},
+    /**
+     * #38 A 口径：最近一次「缺料自动停止排班」的记录 `[{ art, recipeName, shortageText }]`。
+     * 只给页内提示用，玩家换配方 / 补料后重新勾选即清；不参与任何产出计算。
+     */
+    shortageStops: []
   }
 })
 
@@ -869,6 +874,8 @@ export const actions = {
     if (!recipeAvailableAtOf(recipe, this.realmTier || 'qi')) return false
     if (!this.arts.activeRecipe) this.arts.activeRecipe = {}
     this.arts.activeRecipe[art] = recipeId
+    // 换配方后该艺的「已停止排班」提示失效
+    this.arts.shortageStops = (this.arts.shortageStops || []).filter(s => s.art !== art)
     this.saveData()
     return true
   },
@@ -886,6 +893,44 @@ export const actions = {
    * 勾选 / 取消一个百艺。
    * 只允许勾**有已学配方**的艺 —— 没有配方时勾上等于空转。
    */
+  /**
+   * #38 A 口径（2026-12-23）：缺料自动停止进入小循环 = 取消勾选 + 同步队列 + 存档。
+   *
+   * 由 `dayLoop.advanceDayLoop` 在 `stepDay` **之前**调用，因此缺料那一艺不会进入本 tick 的
+   * 切片：不跑 45 分钟、不扣体力/精力、不推进度、不给「道法万物」反哺；已攒的配方进度保留。
+   * `planMaterialsOf` 在离线材料账本激活时自动改读账本，在线 / 离线同一把尺子。
+   * @returns {Array<{art:string, recipeId:string, recipeName:string, shortageText:string}>} 本次被停的艺
+   */
+  stopShortageArtsOf({ offline = false } = {}) {
+    const selected = this.arts?.selected || []
+    if (!selected.length) return []
+    const stopped = []
+    for (const art of selected) {
+      const recipe = this.activeRecipeOf(art)
+      if (!recipe) continue
+      const plan = planMaterialsOf(recipe, this.items || [])
+      if (plan.ok) continue
+      const shortageText = (plan.missing || [])
+        .map(m => `${m.type} ${m.have}/${m.need}`)
+        .join('、')
+      stopped.push({ art, recipeId: recipe.id, recipeName: recipe.name, shortageText })
+    }
+    if (!stopped.length) return []
+    const stopSet = new Set(stopped.map(s => s.art))
+    this.arts.selected = ARTS.filter(a => selected.includes(a) && !stopSet.has(a))
+    this.arts.shortageStops = stopped
+    this.setDayArtsSelected(this.arts.selected)
+    if (!offline) {
+      for (const s of stopped) {
+        this.pushDayLog?.(
+          `已停止排班：${ART_LABELS[s.art] || s.art}（${s.recipeName}）缺 ${s.shortageText}，请换配方或补料`
+        )
+      }
+      this.saveData({ force: true })
+    }
+    return stopped
+  },
+
   setArtEnabled(art, enabled) {
     if (!ARTS.includes(art)) return
     if (!this.artUnlockedOf(art)) return
@@ -907,6 +952,10 @@ export const actions = {
     else set.delete(art)
     // 保持固定顺序，避免 UI 与队列随点击顺序抖动
     this.arts.selected = ARTS.filter(a => set.has(a))
+    // 玩家手动重新勾选（或自行取消）后，该艺的停止提示就过时了
+    if (this.arts.shortageStops) {
+      this.arts.shortageStops = this.arts.shortageStops.filter(s => s.art !== art)
+    }
 
     // 当天即生效：重建 dayLoop 的队列（见 dayLoop.js 的同名 action）
     this.setDayArtsSelected(this.arts.selected)

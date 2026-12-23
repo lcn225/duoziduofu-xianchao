@@ -51,6 +51,8 @@ import {
   offlineMaterialBagItems,
   takeOfflineMaterialUnits,
   lockedBaseIdsOf,
+  diagnoseArtRecipesOf,
+  artRecipeOptionsOf,
   upgradedBaseOf,
   buildRecipeOutput,
   buildCraftedItem,
@@ -113,8 +115,16 @@ const makeStore = (patch = {}) => {
     arts: base.arts,
     items: [],
     saved: 0,
-    saveData() {
+    savedForce: 0,
+    saveData(opts = {}) {
       this.saved += 1
+      if (opts.force) this.savedForce += 1
+    },
+    setDayArtsSelected(arts = []) {
+      this.dayArtsSelected = [...arts]
+    },
+    pushDayLog(text) {
+      this.dayLogs = [...(this.dayLogs || []), text]
     },
     gainItem(item) {
       if (!this.items) this.items = []
@@ -990,7 +1000,96 @@ gatedBatchRecipe.skill = 0
 check('D2：熟练度不够 → 0 次出货', gatedBatchOut.completions, 0)
 check('D2：熟练度不够 → 不涨进度', gatedBatch.arts.progress.forge_huiguang, undefined)
 
-// ================= 十二、静态扫描：纯函数层不碰 Vue/Pinia =================
+// ================= 十二、#38 缺料诊断（2026-12-23） =================
+const diagKnown = ['su_jin_ring', 'forge_huiguang', 'forge_lingteng', 'forge_xuanbing_2']
+const diagOpts = { knownRecipeIds: diagKnown, realmTier: 'qi' }
+const diagShort = diagnoseArtRecipesOf('forge', bagShort, {
+  ...diagOpts,
+  activeRecipeId: 'forge_huiguang'
+})
+const diagFull = diagnoseArtRecipesOf('forge', bagFull, {
+  ...diagOpts,
+  activeRecipeId: 'forge_huiguang'
+})
+const diagRowOf = (diag, id) => diag.rows.find(row => row.recipeId === id)
+
+check('缺料诊断：只列已学且境界够的配方', diagShort.rows.length, 3)
+check('缺料诊断：练气段不列二阶配方', diagShort.rows.some(r => r.recipeId === 'forge_xuanbing_2'), false)
+check('缺料诊断：空背包全为 missing', diagnoseArtRecipesOf('forge', [], diagOpts).rows.every(r => r.status === 'missing'), true)
+check('缺料诊断：缺料明细带 short', diagRowOf(diagShort, 'su_jin_ring').missing[0], {
+  type: '金属',
+  need: 2,
+  have: 1,
+  short: 1
+})
+check('缺料诊断：缺料文案格式', diagRowOf(diagShort, 'su_jin_ring').shortageText, '金属 1/2')
+check('缺料诊断：料齐为 ready、带配方锁品种', diagRowOf(diagFull, 'forge_huiguang').status, 'ready')
+check(
+  '缺料诊断：配方锁品种与 lockedBaseIdsOf 一致',
+  diagRowOf(diagFull, 'forge_huiguang').lockedBaseIds.sort(),
+  lockedBaseIdsOf(recipeById('forge_huiguang'), bagFull).sort()
+)
+check('缺料诊断：分组计数', [diagShort.readyRows.length, diagShort.missingRows.length], [1, 2])
+check('缺料诊断：activeRow 命中当前排班', diagShort.activeRow?.recipeId, 'forge_huiguang')
+check('缺料诊断：缺料时给可立刻切换的候选', diagShort.alternatives.map(r => r.recipeId), ['forge_lingteng'])
+check('缺料诊断：当前可做时不给替代候选', diagFull.alternatives, [])
+check('缺料诊断：未传当前配方时无替代候选', diagnoseArtRecipesOf('forge', bagShort, diagOpts).alternatives, [])
+check(
+  '缺料诊断：与 planMaterialsOf 口径逐条一致',
+  diagShort.rows.every(row => (row.status === 'ready') === planMaterialsOf(row.recipe, bagShort).ok),
+  true
+)
+const optsOfShort = artRecipeOptionsOf(diagShort, row => row.recipe.name)
+check('缺料选项：可做排在最前', optsOfShort[0].status, 'ready')
+check('缺料选项：可做带 ✓ 前缀', optsOfShort[0].label.startsWith('✓ '), true)
+check('缺料选项：缺料带 ✗ 与缺料明细', optsOfShort[1].label, '✗ 缺 金属 1/2 · 素金戒指')
+check('缺料选项：保留 value 与 status', optsOfShort.map(o => [o.value, o.status]), [
+  ['forge_lingteng', 'ready'],
+  ['su_jin_ring', 'missing'],
+  ['forge_huiguang', 'missing']
+])
+check('缺料选项：自定义 labelOf 生效', artRecipeOptionsOf(diagShort, row => `T${row.recipe.tier}`)[0].label, '✓ T1')
+
+// ================= 十三、#38 A 口径：缺料自动取消勾选（2026-12-23） =================
+const makeStopStore = items => {
+  const s = makeStore()
+  s.arts.selected = ['forge']
+  s.arts.knownRecipes = [recipeMix.id]
+  s.arts.activeRecipe = { forge: recipeMix.id }
+  s.items = items
+  return s
+}
+const stopStore = makeStopStore(bagShort)
+const stopped = stopStore.stopShortageArtsOf()
+check('缺料停排：返回被停条目与缺料明细', stopped.map(s => [s.art, s.recipeId, s.shortageText]), [
+  ['forge', recipeMix.id, '金属 1/2']
+])
+check('缺料停排：自动取消勾选', stopStore.arts.selected, [])
+check('缺料停排：同步日循环队列', stopStore.dayArtsSelected, [])
+check('缺料停排：写页内停止提示', stopStore.arts.shortageStops.map(s => s.art), ['forge'])
+check('缺料停排：在线立刻落盘', stopStore.savedForce, 1)
+check('缺料停排：写日循环流水', /已停止排班/.test(stopStore.dayLogs?.[0] || ''), true)
+
+const stopOk = makeStopStore(bagFull)
+check('缺料停排：料齐不取消勾选', stopOk.stopShortageArtsOf(), [])
+check('缺料停排：料齐不写提示', stopOk.arts.shortageStops, [])
+
+const stopOffline = makeStopStore(bagShort)
+stopOffline.stopShortageArtsOf({ offline: true })
+check('缺料停排：离线不 force 落盘', stopOffline.savedForce, 0)
+check('缺料停排：离线不写在线流水', stopOffline.dayLogs || [], [])
+
+const clearedByRecipe = makeStopStore(bagShort)
+clearedByRecipe.arts.shortageStops = [{ art: 'forge', recipeName: '测试', shortageText: '金属 0/2' }]
+clearedByRecipe.setArtRecipe('forge', recipeMix.id)
+check('提示清理：换配方清掉该艺停止提示', clearedByRecipe.arts.shortageStops, [])
+
+const clearedByEnable = makeStopStore(bagShort)
+clearedByEnable.arts.shortageStops = [{ art: 'forge', recipeName: '测试', shortageText: '金属 0/2' }]
+clearedByEnable.setArtEnabled('forge', true)
+check('提示清理：重新勾选清掉该艺停止提示', clearedByEnable.arts.shortageStops, [])
+
+// ================= 十四、静态扫描：纯函数层不碰 Vue/Pinia =================
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'

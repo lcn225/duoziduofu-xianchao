@@ -1449,6 +1449,75 @@ export const lockedBaseIdsOf = (recipe, items = []) => {
 }
 
 /**
+ * #38 缺料诊断（2026-12-23）：一次算清某艺所有可用配方的可做性。
+ *
+ * 纯函数；与 `planMaterialsOf` 共用同一套扣料口径（按 type、阶 ≤ 配方阶、先低阶后高阶），
+ * 供百艺页 / 小循环排班 / 缺料自动停止共用，避免各页面各算一套。
+ *
+ * @param {string} art 四艺之一
+ * @param {Array} items 背包物品（堆叠条目带 count）
+ * @param {{knownRecipeIds?:string[], realmTier?:string, activeRecipeId?:string}} opts
+ * @returns {{rows:Array, readyRows:Array, missingRows:Array, activeRow:Object|null, alternatives:Array}}
+ *   row = { recipe, recipeId, status:'ready'|'missing', missing:[{type,need,have,short}],
+ *           shortageText, lockedBaseIds }
+ *   alternatives 仅在 activeRow 缺料时给出：当前库存可直接开工的候选，
+ *   按「产物阶位接近当前配方 → 同阶优先」排，供玩家手动确认更换（不自动替玩家换）。
+ */
+export const diagnoseArtRecipesOf = (art, items = [], opts = {}) => {
+  const known = Array.isArray(opts.knownRecipeIds) ? new Set(opts.knownRecipeIds) : null
+  const realmTier = opts.realmTier || 'qi'
+  const rows = recipesOfArt(art)
+    .filter(recipe => recipeAvailableAtOf(recipe, realmTier) && (!known || known.has(recipe.id)))
+    .map(recipe => {
+      const plan = planMaterialsOf(recipe, items)
+      const missing = (plan.missing || []).map(m => ({
+        type: m.type,
+        need: m.need,
+        have: m.have,
+        short: Math.max(0, m.need - m.have)
+      }))
+      return {
+        recipe,
+        recipeId: recipe.id,
+        status: missing.length ? 'missing' : 'ready',
+        missing,
+        shortageText: missing.map(m => `${m.type} ${m.have}/${m.need}`).join('、'),
+        lockedBaseIds: [...new Set(plan.plan.map(entry => entry.baseId).filter(Boolean))]
+      }
+    })
+  const readyRows = rows.filter(row => row.status === 'ready')
+  const missingRows = rows.filter(row => row.status === 'missing')
+  const activeRow = rows.find(row => row.recipeId === opts.activeRecipeId) || null
+  const targetTier = activeRow ? Number(activeRow.recipe.tier) || 0 : 0
+  const alternatives =
+    activeRow && activeRow.status === 'missing'
+      ? [...readyRows].sort((a, b) => {
+          const ta = Number(a.recipe.tier) || 0
+          const tb = Number(b.recipe.tier) || 0
+          return Math.abs(ta - targetTier) - Math.abs(tb - targetTier) || ta - tb
+        })
+      : []
+  return { rows, readyRows, missingRows, activeRow, alternatives }
+}
+
+/**
+ * #38 把诊断结果转成两处配方下拉共用的选项：可做在前、缺料在后，并带状态前缀。
+ * 纯展示，不改配方语义；`labelOf` 由页面决定要不要附产物效果摘要。
+ */
+export const artRecipeOptionsOf = (diagnosis, labelOf = row => row.recipe.name) =>
+  [...(diagnosis?.rows || [])]
+    .sort((a, b) => (a.status === 'ready' ? 0 : 1) - (b.status === 'ready' ? 0 : 1))
+    .map(row => ({
+      label:
+        row.status === 'ready'
+          ? `✓ ${labelOf(row)}`
+          : `✗ 缺 ${row.shortageText} · ${labelOf(row)}`,
+      value: row.recipeId,
+      status: row.status,
+      shortageText: row.shortageText
+    }))
+
+/**
  * 背包里的料**够做几份**这条配方（B11-b 乡间自动用）。
  *
  * 与 `planMaterialsOf` 同一套匹配口径（按 `type`、阶 ≤ 配方阶），
