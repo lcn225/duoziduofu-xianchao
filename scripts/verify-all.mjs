@@ -25,6 +25,8 @@ const SCRIPTS = [
   'verify-faction.mjs',
   'verify-danlun.mjs',
   'verify-arts.mjs',
+  // 2026-12-23：金丹周引擎 B17-b W1（周常量 / 计划 / 周界 / 分配 / 修炼秒数）
+  'verify-weekloop.mjs',
   // 2026-11-24：气运轮盘（《模块二》§6.0.2 · 产出表 R74）
   'verify-lottery.mjs',
   // 2026-12-23：子嗣人口层（批次 21 · 《模块二》§7.4.1）
