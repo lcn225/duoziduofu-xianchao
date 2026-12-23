@@ -18,6 +18,27 @@
         （金木水火土 + 兽 + 器）。
       </n-alert>
 
+      <!-- 2026-12-24：导航「功法·同参」红点的页内指引（点名书名 + 消除方法） -->
+      <n-alert v-if="pendingUniversalArts.length" type="warning" show-icon class="universal-guide">
+        <b>导航「功法·同参」的红点来自{{ pendingUniversalNames }}</b>：通用心法不参与「取最高」，
+        只按阶数 × 等级另加全局契合（多本叠加封顶 +5%），没练满就会一直亮红点。
+        <br />
+        消除方法：在下方「功法」列表把它设为<strong>主修</strong>或<strong>备选</strong> →
+        回「镇守」让练功积累熟练度 → 练到各自满级后红点自动消失
+        （{{ pendingUniversalDetail }}）。
+        <template #action>
+          <n-button
+            v-if="pendingUniversalBackupTarget"
+            size="small"
+            type="primary"
+            @click="onQuickUniversalBackup"
+          >
+            一键设为备选
+          </n-button>
+          <n-button v-else size="small" @click="router.push('/')">去镇守练功 →</n-button>
+        </template>
+      </n-alert>
+
       <section class="zone">
         <div class="zone-head">
           <span class="zone-title">当前境界</span>
@@ -452,6 +473,43 @@
       </div>
     </n-modal>
 
+    <!-- 通用心法红点说明（2026-12-24）：拿到通用心法后首次进本页弹一次，可关、不暂停时钟 -->
+    <n-modal
+      :show="universalIntroOpen"
+      preset="card"
+      title="通用心法 · 红点说明"
+      :closable="true"
+      :mask-closable="true"
+      :close-on-esc="true"
+      :style="{ maxWidth: '92vw', width: '460px' }"
+      @update:show="universalIntroOpen = $event"
+    >
+      <div class="universal-intro">
+        <p>你已习得{{ universalKnownNames }}。导航「功法·同参」上的红点，就是提示它还没练满。</p>
+        <p>
+          通用心法不参与「取最高」，而是按<strong>阶数 × 等级</strong>另加全局契合
+          （多本叠加封顶 +5%），所以很容易被漏掉。
+        </p>
+        <p>
+          <strong>怎么消除红点：</strong>在下方「修行配置 → 功法」里把它设为<strong>主修</strong>或<strong>备选</strong>，
+          再回「镇守」让练功积累熟练度，练到各自满级后红点自动消失。{{ universalCostHint }}
+        </p>
+        <p class="hint">本说明只弹一次，时钟不会暂停。</p>
+      </div>
+      <template #footer>
+        <n-space justify="end">
+          <n-button @click="universalIntroOpen = false">知道了</n-button>
+          <n-button
+            v-if="pendingUniversalBackupTarget"
+            type="primary"
+            @click="onQuickUniversalBackup(); universalIntroOpen = false"
+          >
+            设为备选并关闭
+          </n-button>
+        </n-space>
+      </template>
+    </n-modal>
+
     <!-- 词条 v2 · M3：桂冈词条面板（抢夺来的二级列表 + 通道汇总） -->
     <GangTraitsPanel v-model:show="showGangTraits" />
   </n-layout>
@@ -459,7 +517,7 @@
 
 <script setup>
   import { usePlayerStore } from '../stores/player'
-  import { ref, computed } from 'vue'
+  import { ref, computed, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import { NIcon } from 'naive-ui'
   import { BookOutline } from '@vicons/ionicons5'
@@ -494,6 +552,7 @@
   import { getRealmName } from '../plugins/realm'
   import { secondsPerGameHourOf } from '../plugins/gameClock'
   import { formatRealCountdown } from '../plugins/dayDate'
+  import { HINT_UNIVERSAL_ART } from '../plugins/uiHints'
 
   const playerStore = usePlayerStore()
   const router = useRouter()
@@ -689,6 +748,58 @@
   /** 满级通用心法变暗（排序已沉底，这里再给一层视觉提示） */
   const qiArtItemClassOf = item =>
     item.category === '心法' && isUniversalArt(item) && item.maxed ? 'is-maxed-universal' : null
+
+  // ---------- 通用心法红点指引（2026-12-24）----------
+  // 红点判据在 practice.hasUnmaxedUniversalQiArt：已习得通用心法有未满级就亮。
+  // 这里只做页内解释与一次性引导弹窗，不动判据与数值。
+  const universalArts = computed(() =>
+    QI_ARTS.filter(art => isUniversalArt(art) && playerStore.practice.qiArts.known[art.id]).map(art => {
+      const maxLevel = artGradeOf(art).maxLevel
+      const level = qiArtLevelOf(playerStore.practice.qiArts.known[art.id], art)
+      return { art, level, maxLevel, maxed: level >= maxLevel }
+    })
+  )
+  const pendingUniversalArts = computed(() => universalArts.value.filter(u => !u.maxed))
+  const bookNamesOf = rows => rows.map(({ art }) => `《${art.name}》`).join('、')
+  const pendingUniversalNames = computed(() => bookNamesOf(pendingUniversalArts.value))
+  const universalKnownNames = computed(() => bookNamesOf(universalArts.value))
+  const pendingUniversalDetail = computed(() =>
+    pendingUniversalArts.value.map(({ art, level, maxLevel }) => `《${art.name}》${level}/${maxLevel} 层`).join('；')
+  )
+  const universalCostHint = computed(() =>
+    universalArts.value
+      .map(({ art, maxLevel }) => {
+        const hours = Math.round(qiArtCumulativeHoursOf(maxLevel))
+        return `《${art.name}》练满 ${maxLevel} 层累计需 ${hours.toLocaleString('zh-CN')} 游戏小时`
+      })
+      .join('；') + '，可以慢慢练。'
+  )
+  /** 一键设备选的目标：第一本未满级、且既不是主修也不是备选的通用心法 */
+  const pendingUniversalBackupTarget = computed(() => {
+    const active = playerStore.practice.qiArts.active
+    const backup = playerStore.practice.qiArts.backup
+    return pendingUniversalArts.value.find(({ art }) => art.id !== active && art.id !== backup)?.art || null
+  })
+  const onQuickUniversalBackup = () => {
+    const art = pendingUniversalBackupTarget.value
+    if (!art) return
+    const r = playerStore.setQiArtBackup(art.id)
+    showMessage(r.success ? 'success' : 'error', r.message)
+  }
+  /**
+   * 首次已习得通用心法后进入本页弹一次（可关、不暂停时钟）：
+   * 等 `sessionHydrated` 避免读档前默认 state 误判；已看标记走 `ui.hintsSeen`。
+   */
+  const universalIntroOpen = ref(false)
+  watch(
+    () => [playerStore.sessionHydrated, universalArts.value.length, playerStore.hasSeenHint(HINT_UNIVERSAL_ART)],
+    ([hydrated, count, seen]) => {
+      if (!hydrated || !count || seen || universalIntroOpen.value) return
+      playerStore.markHintSeen(HINT_UNIVERSAL_ART)
+      universalIntroOpen.value = true
+    },
+    { immediate: true }
+  )
 
   // ---------- 非心法加成（P56-c）----------
   /** 四属性实际加成（已套软上限） */
@@ -928,6 +1039,20 @@
     /* V1.2 验收线：辅助字号 ≥13px */
     opacity: 0.75;
     font-size: 13px;
+  }
+
+  /* 通用心法红点指引条 */
+  .universal-guide {
+    margin-bottom: 12px;
+  }
+
+  .universal-intro p {
+    margin: 0 0 10px;
+    line-height: 1.6;
+  }
+
+  .universal-intro p:last-child {
+    margin-bottom: 0;
   }
 
   /* #47 炼体引导：紧跟外功进度条，窄屏自动换行 */

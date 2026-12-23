@@ -16,5 +16,11 @@
 export const HINT_FACTION_VAULT = 'factionVaultIntro'
 /** 封地建设（洪晃）：首次进入建设页 */
 export const HINT_ESTATE_BUILD = 'estateBuildIntro'
+/**
+ * 通用心法红点说明：拿到《黄庭经》/《通明经》后首次进「功法·同参」弹一次。
+ * **刻意不进 HINT_KEYS**：这批玩家（含老档）已经持有通用心法却被红点困住，
+ * 正是本次要解释的对象；老档静默置已看会让他们永远看不到说明。
+ */
+export const HINT_UNIVERSAL_ART = 'universalArtIntro'
 
 export const HINT_KEYS = [HINT_FACTION_VAULT, HINT_ESTATE_BUILD]
