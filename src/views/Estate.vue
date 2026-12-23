@@ -231,14 +231,28 @@
                 size="small"
                 type="primary"
                 :disabled="!Math.floor(view.storage.herb || 0)"
-                @click="doWithdrawHerb"
+                @click="doWithdrawHerb()"
               >
                 取回灵植 ×{{ view.storageWithdraw.unitsPerClick }}
+              </n-button>
+              <n-button
+                size="small"
+                :disabled="!Math.floor(view.storage.herb || 0)"
+                @click="doWithdrawHerb(100)"
+              >
+                取回灵植 ×100
+              </n-button>
+              <n-button
+                size="small"
+                :disabled="!Math.floor(view.storage.herb || 0)"
+                @click="doWithdrawHerbAll"
+              >
+                全部取出
               </n-button>
               <span class="hint">
                 取回的是<strong>本段阶 · 五系按缺口</strong>的灵植（成色随底材固定，当前
                 {{ view.storageWithdraw.tier }} 阶），进背包后可投入药浴池 / 炼丹；
-                仓里不足就取现有量。丹炉照旧直接吃仓，不受影响。
+                ×100 与全部取出同样「仓里不足就取现有量」。丹炉照旧直接吃仓，不受影响。
               </span>
             </div>
             <span class="hint">
@@ -798,10 +812,15 @@
   }
 
   /** 封地仓 → 背包（2026-11-11 路线 4）：只灵植有背包形态 */
-  const doWithdrawHerb = () => {
-    const result = playerStore.withdrawEstateStorage('herb')
+  const doWithdrawHerb = (units) => {
+    const result = playerStore.withdrawEstateStorage('herb', units)
     if (!result.ok) message.warning(result.reason)
     else message.success(`取回 ${result.count} 件灵植（${result.tier} 阶）`)
+  }
+
+  /** 全部取出：按仓里现有灵植件数一次取完（不足 / 为 0 由底层的校验兜底） */
+  const doWithdrawHerbAll = () => {
+    doWithdrawHerb(Math.floor(view.value.storage.herb || 0))
   }
 
   const doEmptyPool = () => {
