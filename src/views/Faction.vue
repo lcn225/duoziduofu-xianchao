@@ -40,7 +40,7 @@
         <!-- 2026-12-05：飞鹰门拆三段二级页签（任务 / 飞鹰阁 / 内政）。
              页签已上移到导航第二行（MainNav），页内这条只负责切面板，nav 藏掉。
              未解锁时只显示上面的解锁清单（MainNav 第二行不渲染）。 -->
-        <n-tabs v-else v-model:value="tab" type="line" class="faction-tabs">
+        <n-tabs v-if="unlocked" v-model:value="tab" type="line" class="faction-tabs">
           <n-tab-pane name="task" tab="任务">
           <!-- ============ 2. 任务货架 ============ -->
           <section class="zone">
