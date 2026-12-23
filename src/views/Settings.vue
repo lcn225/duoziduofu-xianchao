@@ -9,6 +9,8 @@
         </n-input-group>
         <n-alert title="必看说明" type="warning">
           本游戏为开源项目，如果您在任何地方通过付费方式购买了本游戏，请及时退款并投诉举报。
+          <br />
+          基于 <a href="https://github.com/setube/vue-idle-xiuxian" target="_blank" rel="noopener">setube/vue-idle-xiuxian</a>（MIT）二次开发。
         </n-alert>
         <n-space>
           <n-button type="warning" @click="handleReincarnation">转世重修</n-button>
@@ -16,8 +18,8 @@
           <n-upload :show-file-list="false" @change="handleImportSave">
             <n-button>导入存档</n-button>
           </n-upload>
-          <n-button target="_blank" href="https://github.com/setube/vue-idle-xiuxian" tag="a" type="primary">
-            开源地址
+          <n-button target="_blank" href="https://github.com/lcn225/duoziduofu-xianchao" tag="a" type="primary">
+            源码
           </n-button>
           <n-button target="_blank" href="https://github.com/lcn225/duoziduofu-xianchao/issues" tag="a" type="default">
             反馈建议
