@@ -7,6 +7,8 @@
  *   随机舍入无偏 / 迁移 pending 一次性事件。
  * 第 3 节（2026-12-23）：在线日结接入 —— 繁育 / 寿终 / 上限 / 灵根物化 / 家族工作自动排岗 /
  *   期望词条加成产出 / 封地人口计数（税收徭役读计数由 verify-estate 覆盖）；读档开关已开启。
+ * 第 4 节 4-1（2026-12-23）：轮盘 / 成就聚合 —— 层内计数快照 / 折叠出生判成就入 pendingByTier /
+ *   个体层与折叠计数器合并。
  *
  *   node scripts/verify-population.mjs           完整输出
  *   node scripts/verify-population.mjs --list    只列断言标题
@@ -25,6 +27,13 @@ import {
   recoveryDaysOf
 } from '../src/plugins/innerCourt.js'
 import { buildInitialOffspring, newOffspring } from '../src/plugins/innerCourtData.js'
+import {
+  birthCountersSnapshotOf,
+  buildBirthCountersOf,
+  emptyBirthCountersSnapshotOf
+} from '../src/plugins/offspringAchievements.js'
+import { lotteryPendingByTierCountOf } from '../src/plugins/lottery.js'
+import { actions as lotteryActions } from '../src/stores/modules/lottery.js'
 import {
   POPULATION_FOLD_ENABLED,
   POPULATION_LAYER_MIN_GENERATION,
@@ -679,6 +688,11 @@ const makeDailyStore = ({
     name: '桂冈',
     shrineRootChanceBonus: 0,
     offspringPopulationCap: cap,
+    lottery: {
+      pendingByTier: { gray: 0, white: 0, green: 0, blue: 0, purple: 0 },
+      pulled: 0,
+      recent: []
+    },
     offspring: {
       list,
       population: population || emptyPopulationLayer(),
@@ -697,6 +711,8 @@ const makeDailyStore = ({
     offspringBirthRankOf: () => 1,
     noteOffspringBirthAchievements: () => {}
   }
+  ctx.appendLotteryDrawsOf = lotteryActions.appendLotteryDrawsOf
+  ctx.recordFoldedBirthsLotteryOf = lotteryActions.recordFoldedBirthsLotteryOf
   ctx.materializePopulationRootBirth = innerCourtActions.materializePopulationRootBirth
   ctx.deliverGrandchild = innerCourtActions.deliverGrandchild
   return ctx
@@ -1058,6 +1074,169 @@ check('getter：家族工作汇总计入人口层（可安排 / 当值 / 六岗�
   Number((9.5 * EB1).toFixed(2)),
   true
 ])
+
+// ================= 九、轮盘 / 成就聚合（第 4 节） =================
+// 1) 层自带可序列化的成就计数快照（与 innerCourtData 字面量同形）
+const emptySnapshot = emptyBirthCountersSnapshotOf()
+check('成就：空层带计数快照（born/rooted 0 / 标志 false / motherBirths 可序列化对象）', [
+  JSON.stringify(emptyPopulationLayer().counters) === JSON.stringify(emptySnapshot),
+  JSON.stringify(buildInitialOffspring().population.counters) === JSON.stringify(emptySnapshot),
+  Array.isArray(emptySnapshot.motherBirths)
+], [true, true, false])
+
+// 2) 折叠把被折叠条目（含已故）的计数接进快照 —— 读档后全族出生序号不倒退
+const extraFolded = newOffspring({
+  id: 'fold_extra',
+  gender: 'male',
+  generation: 2,
+  branchNo: 1,
+  birthTime: ageBirth(10),
+  hasRoot: false
+})
+const foldCounters = foldOffspringIntoPopulation([...filler(), extraFolded], NOW)
+const foldSnapshot = foldCounters.population.counters
+check('折叠：计数快照接住全部被折叠条目（801 条全折 / born 801 / JSON 往返一致）', [
+  foldCounters.triggered,
+  foldCounters.removedCount,
+  foldSnapshot.born,
+  foldSnapshot.rooted,
+  JSON.stringify(JSON.parse(JSON.stringify(foldSnapshot))) === JSON.stringify(foldSnapshot)
+], [true, 801, 801, 0, true])
+const foldWithRoot = foldOffspringIntoPopulation(
+  [
+    ...filler(),
+    extraFolded,
+    newOffspring({
+      id: 'fold_root',
+      gender: 'male',
+      generation: 3,
+      branchNo: 2,
+      birthTime: ageBirth(20),
+      hasRoot: true,
+      rootCount: 2,
+      traits: [{ id: 't', grade: 'normal' }]
+    })
+  ],
+  NOW
+)
+check('折叠：有灵根条目不进快照（born 仍 801 / rooted 0）', [
+  foldWithRoot.kept.length,
+  foldWithRoot.population.counters.born,
+  foldWithRoot.population.counters.rooted
+], [1, 801, 0])
+
+// 3) store 迁移后计数快照落层；引擎 / 克隆不改快照
+check('迁移：store 折叠后层内计数快照 born = 801', [
+  onStore.offspring.population.counters.born,
+  onStore.offspring.population.counters.rooted
+], [801, 0])
+const layerWithCounters = {
+  ...engineLayer({ age: 14, males: 2, females: 2 }),
+  counters: { ...emptySnapshot, born: 801, rooted: 5, anyTrait: true, motherBirths: { w1: 3 } }
+}
+const counterEngine = advancePopulationLayer(layerWithCounters, {
+  fromSeconds: 0,
+  toSeconds: 30 * DAY,
+  populationCap: 100000,
+  gacha: { totalDraws: 1000, pityNoRoot: 0 },
+  rng: constRng(0.99)
+})
+check('引擎：推进 / 克隆保留计数快照（值相等、非同一对象、入参未被改）', [
+  counterEngine.layer.counters.born,
+  counterEngine.layer.counters.rooted,
+  counterEngine.layer.counters.anyTrait,
+  counterEngine.layer.counters.motherBirths.w1,
+  counterEngine.layer.counters !== layerWithCounters.counters,
+  layerWithCounters.counters.born
+], [801, 5, true, 3, true, 801])
+
+// 4) 全族计数器 = 个体层计数器 + 人口层折叠快照
+const mergeCtx = {
+  offspring: {
+    list: [
+      newOffspring({
+        id: 'mc1',
+        name: '桂天赐',
+        gender: 'male',
+        generation: 1,
+        branchNo: 1,
+        hasRoot: true,
+        rootCount: 3,
+        traits: [{ id: 't1', grade: 'normal' }],
+        motherId: 'w1'
+      })
+    ],
+    population: {
+      counters: {
+        ...emptySnapshot,
+        born: 800,
+        rooted: 2,
+        anyTrait: true,
+        anyLegendTrait: true,
+        motherBirths: { w2: 4 }
+      }
+    }
+  }
+}
+const mergedCounters = innerCourtActions.birthAchievementCountersOf.call(mergeCtx)
+check('成就：全族计数器合并（个体 1 + 折叠 800 = 801 / 标志取或 / 同母计数并集）', [
+  mergedCounters.born,
+  mergedCounters.rooted,
+  mergedCounters.anyTripleRoot,
+  mergedCounters.anyTrait,
+  mergedCounters.anyLegendTrait,
+  mergedCounters.motherBirths.get('w1'),
+  mergedCounters.motherBirths.get('w2')
+], [801, 3, true, true, true, 1, 4])
+const noSnapshotCtx = { offspring: { list: mergeCtx.offspring.list, population: { counters: emptyBirthCountersSnapshotOf() } } }
+check('成就：快照无出生时退回个体层计数器（born 1）', innerCourtActions.birthAchievementCountersOf.call(noSnapshotCtx).born, 1)
+
+// 5) 在线：人口层引擎折叠出生判成就 + 入 pendingByTier + 汇总最近诞生
+check('日结：引擎折叠出生计入人口层计数快照 / 轮盘待抽 / 汇总行', [
+  pendingOnlyStore.offspring.population.counters.born,
+  pendingOnlyStore.lottery.recent.length,
+  pendingOnlyStore.lottery.recent[0]?.folded,
+  pendingOnlyStore.lottery.recent[0]?.displayName,
+  pendingOnlyStore.lottery.recent[0]?.count,
+  lotteryPendingByTierCountOf(pendingOnlyStore.lottery.pendingByTier),
+  pendingOnlyStore.lottery.recent[0]?.draws >= 1 &&
+    lotteryPendingByTierCountOf(pendingOnlyStore.lottery.pendingByTier) ===
+      pendingOnlyStore.lottery.recent[0]?.draws
+], [1, 1, true, '孙辈凡人', 1, pendingOnlyStore.lottery.recent[0]?.draws, true])
+
+// 6) 个体层 deliverGrandchild 折叠分支同样判成就 / 记计数 / 入轮盘
+check('日结：deliverGrandchild 折叠出生（计数 +1 / 轮盘 1 抽起 / 汇总行）', [
+  foldBirthLayer.counters.born,
+  foldBirthStore.lottery.recent.length,
+  foldBirthStore.lottery.recent[0]?.folded,
+  foldBirthStore.lottery.recent[0]?.displayName,
+  foldBirthStore.lottery.recent[0]?.draws >= 1 &&
+    lotteryPendingByTierCountOf(foldBirthStore.lottery.pendingByTier) ===
+      foldBirthStore.lottery.recent[0]?.draws
+], [1, 1, true, '孙辈凡人', true])
+
+// 7) 折叠出生触发计数类成就（第 10 个出生）→ 每胎 1 抽 + 成就加抽 = 2 抽（灰 + 白）
+const tenthLayer = emptyPopulationLayer()
+tenthLayer.version = 1
+tenthLayer.counters = { ...birthCountersSnapshotOf(buildBirthCountersOf([])), born: 9, anyTrait: true }
+tenthLayer.cohorts = []
+const tenthStore = makeDailyStore({ population: tenthLayer })
+const tenthSon = newOffspring({
+  id: 's_tenth',
+  name: '桂大郎',
+  gender: 'male',
+  generation: 1,
+  branchNo: 1,
+  hasRoot: false,
+  spouse: { name: '王氏', kind: 'mortal', rank: 1, rootCount: 0, roots: [], birthTime: -10 * 365 * DAY }
+})
+const tenthOut = innerCourtActions.deliverGrandchild.call(tenthStore, tenthSon, 5 * DAY, constRng(0.99))
+check('日结：折叠出生达成第 10 个成就 = 2 抽（灰 + 白各 1）', [
+  tenthOut?.folded,
+  tenthStore.offspring.population.counters.born,
+  tenthStore.lottery.recent[0]?.achievements,
+  tenthStore.lottery.pendingByTier
+], [true, 10, ['tenth_child'], { gray: 1, white: 1, green: 0, blue: 0, purple: 0 }])
 
 // ================= 输出 =================
 if (LIST) {

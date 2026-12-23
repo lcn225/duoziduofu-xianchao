@@ -246,8 +246,9 @@ export const rollLotteryDrawOf = (tier, rng = Math.random) =>
   tier === 'gray' ? rollGrayEntry(rng) : rollTierEntryOf(tier, rng)
 
 /**
- * 把队列 `{tier,count,at}` 展开成逐抽列表（按出生时间升序）。
- * UI 的「≤5 次按出生时间逐条播」读它。
+ * 队列 `{tier,count,at}` 展开成逐抽列表（**旧档 / 迁移用**）。
+ * 2026-12-23（批次 21 第 4 节）起在线队列改为按档累计 `pendingByTier`，
+ * 本函数只服务老档迁移与既有断言，别在新路径上调用。
  */
 export const expandLotteryQueueOf = queue =>
   (Array.isArray(queue) ? queue : []).flatMap(segment => {
@@ -258,7 +259,7 @@ export const expandLotteryQueueOf = queue =>
     return Array.from({ length: count }, () => ({ tier: segment.tier, at }))
   })
 
-/** 待抽总次数（只算已知档位，与 `lotteryQueueSummaryOf` 同口径） */
+/** 待抽总次数（旧队列形状，仅迁移 / 断言用；在线总次数走 `lotteryPendingByTierCountOf`） */
 export const lotteryPendingCountOf = queue =>
   (Array.isArray(queue) ? queue : []).reduce(
     (sum, segment) =>
@@ -268,7 +269,7 @@ export const lotteryPendingCountOf = queue =>
     0
   )
 
-/** 按档位汇总待抽次数（UI 总览用） */
+/** 按档位汇总待抽次数（旧队列形状，仅迁移 / 断言用） */
 export const lotteryQueueSummaryOf = queue => {
   const summary = Object.fromEntries(LOTTERY_TIERS.map(tier => [tier, 0]))
   for (const segment of Array.isArray(queue) ? queue : []) {
@@ -287,6 +288,82 @@ export const lotteryQueueSummaryOf = queue => {
  */
 export const rollLotteryQueueOf = (queue, rng = Math.random) => {
   const draws = expandLotteryQueueOf(queue)
+  const entries = []
+  for (const draw of draws) {
+    const entry = rollLotteryDrawOf(draw.tier, rng)
+    if (entry) entries.push({ ...entry, at: draw.at })
+  }
+  return { entries, draws: draws.length }
+}
+
+// ================= 按档累计 pendingByTier（批次 21 第 4 节，2026-12-23） =================
+//
+// 《模块二》§6.0.2.3 / §7.4.1：孙辈凡人进人口层后出生按期望成批产生，不能再一胎一条队列。
+// 待抽只存五档计数 `{ gray, white, green, blue, purple }`；
+// 每胎仍 1 抽灰 + 每达成一个成就 +1 抽抬一档（紫封顶），档位按**出生前**的成就计数器判。
+
+/** 空的按档累计待抽表（五档全 0） */
+export const emptyPendingByTierOf = () => ({ gray: 0, white: 0, green: 0, blue: 0, purple: 0 })
+
+/** 归一到五档非负整数（未知档 / 脏值丢弃，不默认成灰档） */
+export const normalizePendingByTierOf = pending => {
+  const src = pending && typeof pending === 'object' && !Array.isArray(pending) ? pending : {}
+  const out = emptyPendingByTierOf()
+  for (const tier of LOTTERY_TIERS) out[tier] = Math.max(Math.floor(Number(src[tier]) || 0), 0)
+  return out
+}
+
+/** 一次出生（`draws` 抽）按「第 1 抽灰、逐抽抬档、紫封顶」折成五档增量 */
+export const lotteryTierCountsOfDrawsOf = drawCount => {
+  const n = Math.max(Math.floor(Number(drawCount) || 0), 0)
+  const out = emptyPendingByTierOf()
+  for (let i = 0; i < n; i += 1) out[lotteryTierOfIndex(i)] += 1
+  return out
+}
+
+/** 两份按档计数相加（返回新对象） */
+export const mergePendingByTierOf = (pending, increment) => {
+  const a = normalizePendingByTierOf(pending)
+  const b = normalizePendingByTierOf(increment)
+  const out = emptyPendingByTierOf()
+  for (const tier of LOTTERY_TIERS) out[tier] = a[tier] + b[tier]
+  return out
+}
+
+/** 按档累计待抽总次数 */
+export const lotteryPendingByTierCountOf = pending => {
+  const p = normalizePendingByTierOf(pending)
+  let total = 0
+  for (const tier of LOTTERY_TIERS) total += p[tier]
+  return total
+}
+
+/** 按档累计汇总（UI 总览；返回完整五档形状） */
+export const lotteryPendingByTierSummaryOf = pending => normalizePendingByTierOf(pending)
+
+/** 老档队列 `[{tier,count,at}]` → 按档累计（迁移用；同档求和、未知档丢弃） */
+export const pendingByTierOfLegacyQueue = queue => {
+  const out = emptyPendingByTierOf()
+  for (const segment of Array.isArray(queue) ? queue : []) {
+    if (!LOTTERY_TIERS.includes(segment?.tier)) continue
+    out[segment.tier] += Math.max(Math.floor(Number(segment?.count) || 0), 0)
+  }
+  return out
+}
+
+/** 按档累计展开成逐抽列表（灰 → 紫升序；`at` 恒 0 —— 按档累计不再保留出生时刻） */
+export const expandPendingByTierOf = pending => {
+  const p = normalizePendingByTierOf(pending)
+  const out = []
+  for (const tier of LOTTERY_TIERS) {
+    for (let i = 0; i < p[tier]; i += 1) out.push({ tier, at: 0 })
+  }
+  return out
+}
+
+/** 一次「拉杆」：把按档累计的待抽全部抽掉（纯函数，不落账） */
+export const rollLotteryPendingByTierOf = (pending, rng = Math.random) => {
+  const draws = expandPendingByTierOf(pending)
   const entries = []
   for (const draw of draws) {
     const entry = rollLotteryDrawOf(draw.tier, rng)

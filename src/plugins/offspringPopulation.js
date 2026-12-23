@@ -6,6 +6,8 @@
  *     折叠为「(支脉, 代, 性别) × 周岁」计数 + 寿终到期队列 + 孕/休养到期队列。
  * 第 2 节（2026-12-23）：期望引擎 `advancePopulationLayer`（校准通过）。
  * 第 3 节（2026-12-23）：在线日结接入；`POPULATION_FOLD_ENABLED = true` 读档即折叠。
+ * 第 4 节（2026-12-23）：轮盘 / 成就聚合——`counters` 存折叠出生的成就计数快照
+ *   （与个体层计数器合并后判全族出生序号，轮盘抽数按档累计 `pendingByTier`）。
  *
  * 口径：
  *   · 触发 = 存活子嗣（个体层 + 人口层，不含村民 / 妻妾）> 800；单向（version=1 后不回退）。
@@ -31,6 +33,11 @@ import {
   familyJobAgeLimitsOf
 } from './innerCourt.js'
 import { OFFSPRING_EQUIP_SLOTS } from './offspringEquipment.js'
+import {
+  buildBirthCountersOf,
+  birthCountersSnapshotOf,
+  emptyBirthCountersSnapshotOf
+} from './offspringAchievements.js'
 
 /** 人口层存档版本：0 = 未启用，1 = 已启用（已折叠 / 已进入人口层） */
 export const POPULATION_LAYER_VERSION = 1
@@ -74,7 +81,13 @@ export const emptyPopulationLayer = () => ({
   /** 人口层岗位人数：{ [jobId]: count }（第 3 节接管；迁移时清空，每日按人数重排） */
   jobs: {},
   /** 人口层岗位产出的余数记账（账房 0.5 灵石/天等；凑够 1 才入账） */
-  jobProgress: { spiritual: 0, herbs: 0, forgeItems: 0 }
+  jobProgress: { spiritual: 0, herbs: 0, forgeItems: 0 },
+  /**
+   * 折叠出生的成就计数快照（第 4 节，可序列化形状 = `birthCountersSnapshotOf`）：
+   * 折叠掉的凡人不再有个体条目，出生序号 / 词条等全族计数靠它持久化；
+   * 判定时的总计数器 = 个体层计数器 + 本快照（`mergeBirthCountersOf`）。
+   */
+  counters: emptyBirthCountersSnapshotOf()
 })
 
 /** 是否属于人口层折叠对象：代码代 >= 2 且无灵根 */
@@ -134,6 +147,7 @@ export const foldOffspringIntoPopulation = (
   const pending = []
   const marryMap = new Map()
   const kept = []
+  const foldedChildren = []
   const removedIds = []
   const returnedItems = []
   let totalAlive = 0
@@ -144,6 +158,7 @@ export const foldOffspringIntoPopulation = (
       kept.push(child)
       continue
     }
+    foldedChildren.push(child)
     removedIds.push(child.id)
 
     // 无灵根可穿凡品装备：折叠时退回背包，不随凡人进人口层
@@ -230,6 +245,9 @@ export const foldOffspringIntoPopulation = (
   layer.deathQueue = [...deathMap.values()].sort((a, b) => a.at - b.at)
   layer.pending = pending.sort((a, b) => a.at - b.at)
   layer.marryQueue = [...marryMap.values()].sort((a, b) => a.at - b.at)
+  // 第 4 节：折叠出生（含已故）的成就计数快照 —— 折叠前这些条目本来计在个体层计数器里，
+  // 折完必须原样接过来，否则全族出生序号会倒退
+  layer.counters = birthCountersSnapshotOf(buildBirthCountersOf(foldedChildren))
 
   return {
     triggered: true,
@@ -343,7 +361,8 @@ const cloneLayerOf = layerInput => {
       spiritual: Number(src.jobProgress?.spiritual) || 0,
       herbs: Number(src.jobProgress?.herbs) || 0,
       forgeItems: Number(src.jobProgress?.forgeItems) || 0
-    }
+    },
+    counters: birthCountersSnapshotOf(src.counters || emptyBirthCountersSnapshotOf())
   }
 }
 

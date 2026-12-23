@@ -130,8 +130,18 @@ import {
 // 气运轮盘（2026-11-24）：在线路径用按 list 增量缓存的出生成就计数器
 import {
   buildBirthCountersOf,
-  absorbBirthCountersOf
+  absorbBirthCountersOf,
+  evaluateOffspringAchievementsOf,
+  emptyBirthCountersSnapshotOf,
+  hydrateBirthCountersOf,
+  mergeBirthCountersOf,
+  birthCountersSnapshotHasBirthsOf
 } from '../../plugins/offspringAchievements.js'
+import {
+  emptyPendingByTierOf,
+  lotteryDrawCountOf,
+  lotteryTierCountsOfDrawsOf
+} from '../../plugins/lottery.js'
 // B6：游戏月序号与月俸共用同一个「30 游戏天 = 1 月」口径
 import { monthIndexOf } from '../../plugins/salary.js'
 import {
@@ -272,6 +282,50 @@ const birthCountersForListOf = list => {
   }
   birthCounterCache.size = items.length
   return birthCounterCache.counters
+}
+
+/**
+ * 全族出生成就计数器（批次 21 第 4 节）= 个体层计数器 + 人口层折叠快照。
+ *
+ * 折叠掉的凡人不再是 `offspring.list` 的条目，它们的出生计数落在
+ * `offspring.population.counters`（可序列化快照）；判定任意一次出生前都把两边合并。
+ * 两边互不相交（折叠时条目已从 list 移出），所以直接相加即可。
+ */
+const mergedBirthCountersOf = store => {
+  const base = offlineCourtIndex
+    ? offlineCourtIndex.achievementCounters
+    : birthCountersForListOf(store.offspring?.list)
+  const snapshot = store.offspring?.population?.counters
+  if (!birthCountersSnapshotHasBirthsOf(snapshot)) return base
+  return mergeBirthCountersOf(base, hydrateBirthCountersOf(snapshot))
+}
+
+/** 人口层折叠出生 → 判定成就用的最小档案（无灵根、无生母、无本命） */
+const foldedBirthSubjectOf = roll => ({
+  hasRoot: false,
+  rootCount: 0,
+  traits: Array.isArray(roll?.traits) ? roll.traits : [],
+  fates: [],
+  fate: null,
+  motherId: ''
+})
+
+/**
+ * 一卷折叠出生（无灵根孙辈凡人）的成就判定 + 计数吸收（批次 21 第 4 节）。
+ * 先按「本次出生之前」合并计数判定，再把本次出生并入人口层计数快照。
+ * 返回 `{ ids, draws }`；抽数由调用方通过轮盘模块入账（`recordFoldedBirthsLotteryOf`）。
+ */
+const recordFoldedBirthOfStore = (store, roll) => {
+  const subject = foldedBirthSubjectOf(roll)
+  const ids = evaluateOffspringAchievementsOf(subject, mergedBirthCountersOf(store))
+  const population = store.offspring?.population
+  if (population && typeof population === 'object') {
+    if (!population.counters || typeof population.counters !== 'object') {
+      population.counters = emptyBirthCountersSnapshotOf()
+    }
+    absorbBirthCountersOf(population.counters, subject)
+  }
+  return { ids, draws: lotteryDrawCountOf(ids.length) }
 }
 
 /** 新生进索引：人口 +1；有灵根进修士桶，凡人进事件线（新生儿寿元远在块末之后，直接追加即可） */
@@ -1339,8 +1393,7 @@ export const actions = {
    * ⚠ 必须早于 `noteOffspringBornInIndex` 调用（出生挂点已保证）。
    */
   birthAchievementCountersOf() {
-    if (offlineCourtIndex) return offlineCourtIndex.achievementCounters
-    return birthCountersForListOf(this.offspring?.list)
+    return mergedBirthCountersOf(this)
   },
 
   /**
@@ -1595,8 +1648,9 @@ export const actions = {
    * **人口层在线日结推进**（批次 21 第 3 节，《模块二》§7.4.1）—— 由 `advanceInnerCourtDay` 调用。
    *
    * 一层一天：寿终 → 在孕/休养到期 → 年龄推进 → 婚配 → 受孕 → 出生。
-   * · 无灵根出生：引擎直接计入人口层 cohort（不建个体条目）；
-   * · 灵根出生：引擎返回 `births`，这里调 `materializePopulationRootBirth` 物化进个体层；
+   * · 无灵根出生：引擎直接计入人口层 cohort（不建个体条目）；第 4 节起同时判成就、
+   *   计入人口层计数快照，抽数按出生顺序累计（每胎 1 抽 + 成就加抽）进轮盘 `pendingByTier`；
+   * · 灵根出生：引擎返回 `births`，这里按出生顺序调 `materializePopulationRootBirth` 物化进个体层；
    * · gacha 与个体层共用（`offspring.gacha`，按**全部出生**累计，含无灵根）；
    * · 人口上限 = 全族上限 − 个体层存活数（上限只拦新受孕 / 新婚配，在途照常出生）；
    * · 不自己 saveData()：上层 `advanceInnerCourtDay` 统一落盘。
@@ -1628,9 +1682,35 @@ export const actions = {
     off.gacha = { ...gachaIn, totalDraws: res.gacha.totalDraws, pityNoRoot: res.gacha.pityNoRoot }
 
     let rooted = 0
+    // 第 4 节：按出生时间顺序逐笔处理——无灵根折叠出生判成就并计入人口层计数快照，
+    // 灵根出生物化（其成就判定要看到同一段里排在它前面的折叠出生计数）。
+    // 折叠出生的抽数合并成一条「最近诞生」汇总行，由轮盘模块累计到 pendingByTier。
+    let foldedCount = 0
+    let foldedDraws = 0
+    const foldedIds = new Set()
+    // ⚠ 每胎分别折算档位再相加（不能把总抽数当成一胎的抽数）：
+    //   2 胎各 2 抽 = 灰 2 白 2，若按 4 抽一胎折会多送绿/蓝
+    const foldedTiers = emptyPendingByTierOf()
     for (const birth of res.births) {
-      if (!birth.hasRoot) continue
-      if (this.materializePopulationRootBirth(birth, rng)) rooted += 1
+      if (birth.hasRoot) {
+        if (this.materializePopulationRootBirth(birth, rng)) rooted += 1
+        continue
+      }
+      const folded = recordFoldedBirthOfStore(this, birth.roll)
+      foldedCount += 1
+      foldedDraws += folded.draws
+      const inc = lotteryTierCountsOfDrawsOf(folded.draws)
+      for (const tier of Object.keys(foldedTiers)) foldedTiers[tier] += inc[tier]
+      for (const id of folded.ids) foldedIds.add(id)
+    }
+    if (foldedCount) {
+      this.recordFoldedBirthsLotteryOf?.({
+        count: foldedCount,
+        draws: foldedDraws,
+        tiers: foldedTiers,
+        ids: [...foldedIds],
+        at: now
+      })
     }
     const totalBorn = res.births.length
     if (totalBorn) {
@@ -2675,11 +2755,20 @@ export const actions = {
 
     // 批次 21 第 3 节：人口层启用后，孙辈起无灵根凡人直接记进人口层
     // （不建个体条目、不取名、不占 nextChildSeq）。已怀的胎照常出生，不受人口上限影响。
+    // 第 4 节：折叠出生仍走成就判定（计数并入人口层快照）与轮盘抽数（1 抽 + 成就加抽）。
     if (populationLayerActiveOf(this) && isPopulationCandidateOf({ generation, hasRoot: roll.hasRoot })) {
       off.population = addOffspringBirthToPopulationLayer(off.population, {
         branchNo,
         generation,
         gender,
+        at: gameTime
+      })
+      const folded = recordFoldedBirthOfStore(this, roll)
+      this.recordFoldedBirthsLotteryOf?.({
+        count: 1,
+        draws: folded.draws,
+        tiers: lotteryTierCountsOfDrawsOf(folded.draws),
+        ids: folded.ids,
         at: gameTime
       })
       this.recordCourtWeek({ grandchildren: 1 }, gameTime)

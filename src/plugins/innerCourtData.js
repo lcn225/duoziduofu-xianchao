@@ -15,7 +15,7 @@ export const RANK_NAMES = {
   1: '通房丫鬟',
   2: '一等丫鬟',
   3: '三等侍妾',
-  4: '四等如夫人',
+  4: '四等侍妾',
   5: '五等夫人',
   6: '六等正妻',
   7: '七等夫人',
@@ -999,6 +999,22 @@ export const buildInitialOffspring = () => ({
     deathQueue: [],
     pending: [],
     jobs: {},
-    jobProgress: { spiritual: 0, herbs: 0, forgeItems: 0 }
+    jobProgress: { spiritual: 0, herbs: 0, forgeItems: 0 },
+    /**
+     * 折叠出生的成就计数快照（批次 21 第 4 节）：字面量同上，必须与
+     * `offspringAchievements.emptyBirthCountersSnapshotOf()` 同形。
+     */
+    counters: {
+      born: 0,
+      rooted: 0,
+      anyDoubleRoot: false,
+      anyTripleRoot: false,
+      anyTrait: false,
+      anyDualTrait: false,
+      anyLegendTrait: false,
+      anyBeastFate: false,
+      anyPlantFate: false,
+      motherBirths: {}
+    }
   }
 })

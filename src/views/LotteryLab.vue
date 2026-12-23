@@ -42,18 +42,18 @@
               >
                 {{ LOTTERY_TIER_META[item].name }}
               </n-tag>
-              <n-button size="small" type="primary" @click="appendBirth">加进队列</n-button>
+              <n-button size="small" type="primary" @click="appendBirth">加进累计</n-button>
             </div>
 
             <div class="lab-row">
-              <span class="lab-label">队列</span>
-              <span class="lab-hint">待抽 {{ queuePending }} 次</span>
-              <n-tag v-if="!queue.length" size="small" :bordered="false">空</n-tag>
+              <span class="lab-label">待抽</span>
+              <span class="lab-hint">待抽 {{ queuePending }} 次（按档累计）</span>
+              <n-tag v-if="!queuePending" size="small" :bordered="false">空</n-tag>
               <n-tag v-for="row in queueSummaryRows" :key="row.tier" size="small" :class="row.tone">
                 {{ row.name }} ×{{ row.count }}
               </n-tag>
               <n-button size="small" type="primary" @click="pullQueue">拉杆</n-button>
-              <n-button size="small" @click="queue = []">清空队列</n-button>
+              <n-button size="small" @click="clearQueue">清空待抽</n-button>
             </div>
           </div>
         </div>
@@ -141,12 +141,15 @@
   import {
     LOTTERY_TIERS,
     LOTTERY_TIER_META,
+    emptyPendingByTierOf,
     lotteryDrawCountOf,
-    lotteryPendingCountOf,
-    lotteryQueueSummaryOf,
+    lotteryPendingByTierCountOf,
+    lotteryPendingByTierSummaryOf,
+    lotteryTierCountsOfDrawsOf,
     lotteryTierOfIndex,
+    mergePendingByTierOf,
     rollLotteryDrawOf,
-    rollLotteryQueueOf
+    rollLotteryPendingByTierOf
   } from '../plugins/lottery.js'
   import { OFFSPRING_ACHIEVEMENTS } from '../plugins/offspringAchievements.js'
   import { itemColorClassOf } from '../plugins/tiers.js'
@@ -179,11 +182,11 @@
     rng = makeRng(seed.value)
   }
 
-  // ---------- 单抽 / 队列 ----------
+  // ---------- 单抽 / 按档累计 ----------
   const tier = ref('white')
   const times = ref(10)
   const achievements = ref(1)
-  const queue = ref([])
+  const pendingByTier = ref(emptyPendingByTierOf())
   const results = ref([])
 
   const previewTiers = computed(() => {
@@ -191,9 +194,9 @@
     return Array.from({ length: count }, (_, index) => lotteryTierOfIndex(index))
   })
 
-  const queuePending = computed(() => lotteryPendingCountOf(queue.value))
+  const queuePending = computed(() => lotteryPendingByTierCountOf(pendingByTier.value))
   const queueSummaryRows = computed(() => {
-    const summary = lotteryQueueSummaryOf(queue.value)
+    const summary = lotteryPendingByTierSummaryOf(pendingByTier.value)
     return LOTTERY_TIERS.map(item => ({
       tier: item,
       name: LOTTERY_TIER_META[item].name,
@@ -214,21 +217,22 @@
   }
 
   const appendBirth = () => {
-    const at = Date.now()
     const count = lotteryDrawCountOf(achievements.value)
-    for (let i = 0; i < count; i += 1) {
-      const nextTier = lotteryTierOfIndex(i)
-      const last = queue.value[queue.value.length - 1]
-      if (last && last.tier === nextTier && last.at === at) last.count += 1
-      else queue.value.push({ tier: nextTier, count: 1, at })
-    }
+    pendingByTier.value = mergePendingByTierOf(
+      pendingByTier.value,
+      lotteryTierCountsOfDrawsOf(count)
+    )
+  }
+
+  const clearQueue = () => {
+    pendingByTier.value = emptyPendingByTierOf()
   }
 
   const pullQueue = () => {
     if (!queuePending.value) return
-    const rolled = rollLotteryQueueOf(queue.value, rng)
+    const rolled = rollLotteryPendingByTierOf(pendingByTier.value, rng)
     results.value = rolled.entries
-    queue.value = []
+    pendingByTier.value = emptyPendingByTierOf()
   }
 
   // ---------- 结果格子（按 名称 + 阶 + 成色 合并） ----------

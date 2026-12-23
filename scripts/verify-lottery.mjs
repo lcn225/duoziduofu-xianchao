@@ -6,8 +6,8 @@
 //   · 白起档权重（灵器 55 / 丹药 25 / 符箓 10 / 灵材 10）与成色截取
 //   · 丹药 / 符箓走百艺配方模板（物品池里没有这两个 category）
 //   · 20 条子嗣成就的配置完整性 + 按类判定（首位 / 计数 / 灵根 / 词条 / 同胞 / 本命）
-//   · 队列（档位, 次数, 出生时刻）追加 / 合并 / 汇总
-//   · store 拉杆：落账、清队列、≤5 逐条播 / >5 汇总
+//   · 队列（旧档档位, 次数, 出生时刻）追加 / 合并 / 汇总 + **按档累计 `pendingByTier`（批次 21 第 4 节）**
+//   · store 拉杆：落账、清待抽、≤5 逐条播 / >5 汇总；老档 queue 迁移；折叠出生合并汇总行
 //   · 静态扫描：纯函数层不 import Vue / Pinia / store
 //
 //   node scripts/verify-lottery.mjs           完整输出
@@ -22,12 +22,21 @@ import {
   LOTTERY_TIERS,
   LOTTERY_TIER_META,
   LOTTERY_TUNING,
+  emptyPendingByTierOf,
   expandLotteryQueueOf,
+  expandPendingByTierOf,
   lotteryDrawCountOf,
+  lotteryPendingByTierCountOf,
+  lotteryPendingByTierSummaryOf,
   lotteryPendingCountOf,
   lotteryQueueSummaryOf,
+  lotteryTierCountsOfDrawsOf,
   lotteryTierOfIndex,
+  mergePendingByTierOf,
+  normalizePendingByTierOf,
+  pendingByTierOfLegacyQueue,
   rollGrayEntry,
+  rollLotteryPendingByTierOf,
   rollLotteryQueueOf,
   rollQualityOfTier,
   rollTierEntryOf
@@ -240,6 +249,77 @@ check('队列：拉杆抽数 = 队列总数', rolled.draws, 6)
 check('队列：拉杆条目数 = 抽数', rolled.entries.length, 6)
 check('队列：条目保留出生时刻', rolled.entries.map(e => e.at), [100, 100, 100, 200, 200, 200])
 
+// ---------- 按档累计 pendingByTier（批次 21 第 4 节） ----------
+check('按档累计：初始全 0', emptyPendingByTierOf(), { gray: 0, white: 0, green: 0, blue: 0, purple: 0 })
+check('按档累计：1 抽 = 灰 1', lotteryTierCountsOfDrawsOf(1), { gray: 1, white: 0, green: 0, blue: 0, purple: 0 })
+check('按档累计：3 抽 = 灰白绿各 1', lotteryTierCountsOfDrawsOf(3), {
+  gray: 1,
+  white: 1,
+  green: 1,
+  blue: 0,
+  purple: 0
+})
+check('按档累计：6 抽 = 灰白绿蓝各 1 + 紫 2', lotteryTierCountsOfDrawsOf(6), {
+  gray: 1,
+  white: 1,
+  green: 1,
+  blue: 1,
+  purple: 2
+})
+check('按档累计：0 / 负数抽不涨档', [lotteryTierCountsOfDrawsOf(0), lotteryTierCountsOfDrawsOf(-3)], [
+  emptyPendingByTierOf(),
+  emptyPendingByTierOf()
+])
+check('按档累计：旧队列折算（同档求和 / 未知档丢弃）', pendingByTierOfLegacyQueue([
+  ...queue,
+  { tier: 'rainbow', count: 9, at: 0 }
+]), { gray: 2, white: 1, green: 0, blue: 0, purple: 3 })
+check('按档累计：旧队列展开顺序 = 出生时间（仍按段）', expandLotteryQueueOf(queue).map(d => `${d.tier}@${d.at}`), [
+  'gray@100',
+  'gray@100',
+  'white@100',
+  'purple@200',
+  'purple@200',
+  'purple@200'
+])
+const pending = { gray: 2, white: 1, purple: 3 }
+check('按档累计：待抽总数', lotteryPendingByTierCountOf(pending), 6)
+check('按档累计：汇总形状（含 0 档）', lotteryPendingByTierSummaryOf(pending), {
+  gray: 2,
+  white: 1,
+  green: 0,
+  blue: 0,
+  purple: 3
+})
+check('按档累计：脏值归一（负数 / 字符串 / 未知键丢弃）', normalizePendingByTierOf({
+  gray: -2,
+  white: '3',
+  green: 1.9,
+  rainbow: 100
+}), { gray: 0, white: 3, green: 1, blue: 0, purple: 0 })
+check('按档累计：合并相加不改入参', [
+  mergePendingByTierOf({ gray: 1 }, { gray: 2, purple: 1 }),
+  lotteryPendingByTierCountOf(mergePendingByTierOf({ gray: 1 }, { gray: 2, purple: 1 }))
+], [{ gray: 3, white: 0, green: 0, blue: 0, purple: 1 }, 4])
+check('按档累计：展开逐抽（灰 → 紫升序 / 无时刻）', expandPendingByTierOf(pending).map(d => `${d.tier}@${d.at}`), [
+  'gray@0',
+  'gray@0',
+  'white@0',
+  'purple@0',
+  'purple@0',
+  'purple@0'
+])
+const rolledPending = rollLotteryPendingByTierOf(pending, rngSeq([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]))
+check('按档累计：拉杆抽数 / 条目数', [rolledPending.draws, rolledPending.entries.length], [6, 6])
+check('按档累计：逐条档位顺序', rolledPending.entries.map(e => e.tier), [
+  'gray',
+  'gray',
+  'white',
+  'purple',
+  'purple',
+  'purple'
+])
+
 // ================= 五、子嗣成就配置 =================
 check('成就：共 20 条', OFFSPRING_ACHIEVEMENTS.length, 20)
 check('成就：id 唯一', new Set(OFFSPRING_ACHIEVEMENTS.map(a => a.id)).size, 20)
@@ -386,11 +466,11 @@ check('计数器：布尔位累积', [
 const absorbed = absorbBirthCountersOf(buildBirthCountersOf([]), off({ hasRoot: true, motherId: 'w9' }))
 check('计数器：absorb 单个子嗣', [absorbed.born, absorbed.rooted, absorbed.motherBirths.get('w9')], [1, 1, 1])
 
-// ================= 六、store 队列 / 拉杆 =================
+// ================= 六、store 按档累计 / 拉杆 =================
 const makeStore = (patch = {}) =>
   Object.assign(
     {
-      lottery: { queue: [], pulled: 0, recent: [] },
+      lottery: { pendingByTier: emptyPendingByTierOf(), pulled: 0, recent: [] },
       currency: { secular: 0, spiritual: 0, strategic: 0 },
       offspringList: [],
       gained: [],
@@ -414,42 +494,65 @@ const makeStore = (patch = {}) =>
   )
 
 const queueStore = makeStore()
-queueStore.appendLotteryDrawsOf(1, 10)
-check('store：1 抽 → 只有灰档', queueStore.lottery.queue.map(s => `${s.tier}x${s.count}`), ['grayx1'])
-queueStore.appendLotteryDrawsOf(2, 20)
-check('store：2 抽 → 灰 + 白', queueStore.lottery.queue.map(s => `${s.tier}x${s.count}`), [
-  'grayx1',
-  'grayx1',
-  'whitex1'
-])
-queueStore.lottery.queue = []
-queueStore.appendLotteryDrawsOf(6, 30)
-check('store：6 抽 → 五档 + 紫合并成一段', queueStore.lottery.queue.map(s => `${s.tier}x${s.count}`), [
-  'grayx1',
-  'whitex1',
-  'greenx1',
-  'bluex1',
-  'purplex2'
-])
-check('store：待抽总数', lotteryPendingCountOf(queueStore.lottery.queue), 6)
+queueStore.appendLotteryDrawsOf(1)
+check('store：1 抽 → 灰 1', queueStore.lottery.pendingByTier, {
+  gray: 1,
+  white: 0,
+  green: 0,
+  blue: 0,
+  purple: 0
+})
+queueStore.appendLotteryDrawsOf(2)
+check('store：再 2 抽 → 灰 2 + 白 1（累计不覆盖）', queueStore.lottery.pendingByTier, {
+  gray: 2,
+  white: 1,
+  green: 0,
+  blue: 0,
+  purple: 0
+})
+queueStore.lottery.pendingByTier = emptyPendingByTierOf()
+queueStore.appendLotteryDrawsOf(6)
+check('store：6 抽 → 五档各 1 + 紫 2', queueStore.lottery.pendingByTier, {
+  gray: 1,
+  white: 1,
+  green: 1,
+  blue: 1,
+  purple: 2
+})
+check('store：待抽总数', lotteryPendingByTierCountOf(queueStore.lottery.pendingByTier), 6)
 
 const birthStore = makeStore()
 const firstChild = off({ traits: [{ grade: 'normal' }], motherId: 'w1' })
 birthStore.noteOffspringBirthAchievements(firstChild, 100)
 check('store：出生挂点写入 achievementIds', firstChild.achievementIds, ['first_child', 'first_trait'])
-check('store：首个出生（2 成就 = 3 抽）= 灰 + 白 + 绿', birthStore.lottery.queue.map(s => `${s.tier}x${s.count}@${s.at}`), [
-  'grayx1@100',
-  'whitex1@100',
-  'greenx1@100'
-])
+check('store：首个出生（2 成就 = 3 抽）= 灰白绿各 1', birthStore.lottery.pendingByTier, {
+  gray: 1,
+  white: 1,
+  green: 1,
+  blue: 0,
+  purple: 0
+})
 check('store：最近诞生记一条', birthStore.lottery.recent.length, 1)
 check('store：最近诞生带成就 id', birthStore.lottery.recent[0].achievements, ['first_child', 'first_trait'])
 check('store：最近诞生带抽数', birthStore.lottery.recent[0].draws, 3)
 birthStore.offspringList.push(off({ id: 'born1' }))
 const second = birthStore.noteOffspringBirthAchievements(off({ id: 'born2' }), 200)
 check('store：第二次出生只达成「复数子嗣」= 2 抽', [second.ids, second.draws], [['second_child'], 2])
+check('store：第二次出生累计到灰 2 / 白 2 / 绿 1', birthStore.lottery.pendingByTier, {
+  gray: 2,
+  white: 2,
+  green: 1,
+  blue: 0,
+  purple: 0
+})
 
-const pullStore = makeStore({ lottery: { queue: [{ tier: 'gray', count: 3, at: 1 }], pulled: 0, recent: [] } })
+const pullStore = makeStore({
+  lottery: {
+    pendingByTier: { gray: 3, white: 0, green: 0, blue: 0, purple: 0 },
+    pulled: 0,
+    recent: []
+  }
+})
 // 注入确定性序列：灰档每抽 2 个 rng（大类 → 条目），0.1 全部落在奢侈品池
 const pulled = pullStore.pullLottery(rngSeq([0.1]))
 check('store：拉杆 ≤5 → animated', [pulled.ok, pulled.draws, pulled.animated], [true, 3, true])
@@ -458,15 +561,83 @@ check('store：灰档全部折现（3 × 30 大子）', pullStore.currencyGained
   ['secular', 30],
   ['secular', 30]
 ])
-check('store：拉杆后清空队列', pullStore.lottery.queue.length, 0)
+check('store：拉杆后累计清空', lotteryPendingByTierCountOf(pullStore.lottery.pendingByTier), 0)
 check('store：累计已抽次数', pullStore.lottery.pulled, 3)
 check('store：拉杆落盘', pullStore.saves, 1)
 const emptyPull = pullStore.pullLottery()
-check('store：空队列拉杆返回 ok:false', emptyPull.ok, false)
+check('store：空表拉杆返回 ok:false', emptyPull.ok, false)
 
-const bigStore = makeStore({ lottery: { queue: [{ tier: 'gray', count: 6, at: 1 }], pulled: 0, recent: [] } })
+const bigStore = makeStore({
+  lottery: {
+    pendingByTier: { gray: 6, white: 0, green: 0, blue: 0, purple: 0 },
+    pulled: 0,
+    recent: []
+  }
+})
 const bigPull = bigStore.pullLottery(rngSeq([0.1]))
 check('store：>5 抽 → 跳过动画（animated:false）', [bigPull.draws, bigPull.animated], [6, false])
+
+// ---------- 老档迁移：queue → pendingByTier（幂等） ----------
+const legacyStore = makeStore({
+  lottery: {
+    queue: [
+      { tier: 'gray', count: 2, at: 100 },
+      { tier: 'white', count: 1, at: 100 },
+      { tier: 'purple', count: 3, at: 200 }
+    ],
+    pulled: 5,
+    recent: []
+  }
+})
+check('迁移：老档 queue 折算进 pendingByTier（同档求和）', [
+  legacyStore.migrateLotteryQueueToPendingByTier(),
+  legacyStore.lottery.pendingByTier,
+  Object.prototype.hasOwnProperty.call(legacyStore.lottery, 'queue'),
+  legacyStore.lottery.pulled
+], [true, { gray: 2, white: 1, green: 0, blue: 0, purple: 3 }, false, 5])
+check('迁移：二次调用幂等（返回 false）', legacyStore.migrateLotteryQueueToPendingByTier(), false)
+check('迁移：新档（无 queue 键）返回 false', makeStore().migrateLotteryQueueToPendingByTier(), false)
+
+const legacyPullStore = makeStore({
+  lottery: { queue: [{ tier: 'gray', count: 2, at: 1 }], pulled: 0, recent: [] }
+})
+const legacyPull = legacyPullStore.pullLottery(rngSeq([0.1]))
+check('迁移：未迁先拉杆也能读旧队列（兜底折算）', [
+  legacyPull.ok,
+  legacyPull.draws,
+  lotteryPendingByTierCountOf(legacyPullStore.lottery.pendingByTier),
+  Object.prototype.hasOwnProperty.call(legacyPullStore.lottery, 'queue')
+], [true, 2, 0, false])
+
+// ---------- 人口层折叠出生的轮盘入账（第 4 节） ----------
+const foldedStore = makeStore()
+foldedStore.recordFoldedBirthsLotteryOf({
+  count: 3,
+  ids: ['thousandth_child', 'tenth_child', 'thousandth_child'],
+  draws: 6,
+  // 逐胎折算后相加：3 胎各 2 抽（灰 + 白）
+  tiers: { gray: 3, white: 3, green: 0, blue: 0, purple: 0 },
+  at: 500
+})
+check('折叠出生：逐胎折算的档位累计到 pendingByTier', [
+  foldedStore.lottery.pendingByTier,
+  lotteryPendingByTierCountOf(foldedStore.lottery.pendingByTier)
+], [{ gray: 3, white: 3, green: 0, blue: 0, purple: 0 }, 6])
+check('折叠出生：最近诞生合并成一条汇总行', [
+  foldedStore.lottery.recent[0].displayName,
+  foldedStore.lottery.recent[0].folded,
+  foldedStore.lottery.recent[0].count,
+  foldedStore.lottery.recent[0].achievements,
+  foldedStore.lottery.recent[0].draws,
+  foldedStore.lottery.recent[0].at
+], ['孙辈凡人 ×3', true, 3, ['thousandth_child', 'tenth_child'], 6, 500])
+foldedStore.recordFoldedBirthsLotteryOf({ count: 1, ids: [], draws: 1, at: 600 })
+check('折叠出生：单人显示不带 ×N / 漏传 tiers 按单胎折算 / 0 人不入账', [
+  foldedStore.lottery.recent[0].displayName,
+  foldedStore.lottery.pendingByTier,
+  foldedStore.recordFoldedBirthsLotteryOf({ count: 0, draws: 9, at: 700 }),
+  lotteryPendingByTierCountOf(foldedStore.lottery.pendingByTier)
+], ['孙辈凡人', { gray: 4, white: 3, green: 0, blue: 0, purple: 0 }, 0, 7])
 
 // ================= 六之三、老虎机映射（2026-11-29 上线） =================
 // 转轴 / 槽位 / 图标都写在 `plugins/slotMachine.js`（纯配置层），界面只消费。

@@ -96,7 +96,19 @@ export const buildBirthCountersOf = (list = []) => {
   return counters
 }
 
-/** 把一个已落盘的子嗣并入计数器（在线缓存 / 离线索引共用） */
+/** 同母计数 +1：`motherBirths` 可以是 Map（在线 / 离线计数器）或普通对象（人口层可序列化快照） */
+const bumpMotherBirthsOf = (motherBirths, motherId) => {
+  if (!motherBirths || !motherId) return
+  if (motherBirths instanceof Map) {
+    motherBirths.set(motherId, (motherBirths.get(motherId) || 0) + 1)
+    return
+  }
+  if (typeof motherBirths === 'object') {
+    motherBirths[motherId] = (Number(motherBirths[motherId]) || 0) + 1
+  }
+}
+
+/** 把一个已落盘的子嗣并入计数器（在线缓存 / 离线索引 / 人口层快照共用） */
 export const absorbBirthCountersOf = (counters, child) => {
   if (!counters || !child) return counters
   counters.born += 1
@@ -111,11 +123,110 @@ export const absorbBirthCountersOf = (counters, child) => {
   const fateCategories = fateCategoriesOf(child)
   if (fateCategories.has('灵兽')) counters.anyBeastFate = true
   if (fateCategories.has('灵植')) counters.anyPlantFate = true
-  if (child.motherId) {
-    counters.motherBirths.set(child.motherId, (counters.motherBirths.get(child.motherId) || 0) + 1)
-  }
+  if (child.motherId) bumpMotherBirthsOf(counters.motherBirths, child.motherId)
   return counters
 }
+
+/**
+ * 成就计数器「可序列化快照」（批次 21 第 4 节 · 人口层折叠出生）。
+ *
+ * `buildBirthCountersOf` 的 `motherBirths` 是 Map，不能直接进存档；人口层折叠掉的
+ * 出生不再有个体条目（也不进 `offspring.list`），它们的计数必须单独持久化，
+ * 否则读档后全族出生序号会倒退、`thousandth_child` 之类永远不再触发。
+ * 落点：`offspring.population.counters`（形状 = 本函数返回值）。
+ */
+export const emptyBirthCountersSnapshotOf = () => ({
+  born: 0,
+  rooted: 0,
+  anyDoubleRoot: false,
+  anyTripleRoot: false,
+  anyTrait: false,
+  anyDualTrait: false,
+  anyLegendTrait: false,
+  anyBeastFate: false,
+  anyPlantFate: false,
+  motherBirths: {}
+})
+
+/** 计数器（Map 版或快照版）→ 可序列化快照（新对象，不改入参） */
+export const birthCountersSnapshotOf = counters => {
+  const c = counters && typeof counters === 'object' ? counters : {}
+  return {
+    born: Math.max(Math.floor(Number(c.born) || 0), 0),
+    rooted: Math.max(Math.floor(Number(c.rooted) || 0), 0),
+    anyDoubleRoot: !!c.anyDoubleRoot,
+    anyTripleRoot: !!c.anyTripleRoot,
+    anyTrait: !!c.anyTrait,
+    anyDualTrait: !!c.anyDualTrait,
+    anyLegendTrait: !!c.anyLegendTrait,
+    anyBeastFate: !!c.anyBeastFate,
+    anyPlantFate: !!c.anyPlantFate,
+    motherBirths:
+      c.motherBirths instanceof Map
+        ? Object.fromEntries(c.motherBirths)
+        : { ...(c.motherBirths && typeof c.motherBirths === 'object' ? c.motherBirths : {}) }
+  }
+}
+
+/** 快照 → 计数器（`motherBirths` 还原成 Map，形状与 `buildBirthCountersOf` 一致） */
+export const hydrateBirthCountersOf = snapshot => {
+  const base = emptyBirthCountersSnapshotOf()
+  const s = snapshot && typeof snapshot === 'object' ? snapshot : {}
+  const raw = s.motherBirths && typeof s.motherBirths === 'object' ? s.motherBirths : {}
+  const motherBirths = new Map()
+  for (const [id, n] of Object.entries(raw)) {
+    const count = Math.max(Math.floor(Number(n) || 0), 0)
+    if (count > 0) motherBirths.set(id, count)
+  }
+  return {
+    born: Math.max(Math.floor(Number(s.born) || 0), 0),
+    rooted: Math.max(Math.floor(Number(s.rooted) || 0), 0),
+    anyDoubleRoot: !!(s.anyDoubleRoot ?? base.anyDoubleRoot),
+    anyTripleRoot: !!(s.anyTripleRoot ?? base.anyTripleRoot),
+    anyTrait: !!(s.anyTrait ?? base.anyTrait),
+    anyDualTrait: !!(s.anyDualTrait ?? base.anyDualTrait),
+    anyLegendTrait: !!(s.anyLegendTrait ?? base.anyLegendTrait),
+    anyBeastFate: !!(s.anyBeastFate ?? base.anyBeastFate),
+    anyPlantFate: !!(s.anyPlantFate ?? base.anyPlantFate),
+    motherBirths
+  }
+}
+
+/**
+ * 合并两份互不相交的出生计数（个体层计数器 + 人口层折叠快照）。
+ * 布尔位取或、计数相加、同母计数逐键相加；返回新的 Map 版计数器，不改入参。
+ */
+export const mergeBirthCountersOf = (a, b) => {
+  const left = a && typeof a === 'object' ? a : buildBirthCountersOf([])
+  const right = b && typeof b === 'object' ? b : buildBirthCountersOf([])
+  const motherBirths = new Map()
+  for (const src of [left, right]) {
+    const mb = src.motherBirths
+    if (mb instanceof Map) {
+      for (const [id, n] of mb) motherBirths.set(id, (motherBirths.get(id) || 0) + (Number(n) || 0))
+    } else if (mb && typeof mb === 'object') {
+      for (const [id, n] of Object.entries(mb)) {
+        motherBirths.set(id, (motherBirths.get(id) || 0) + (Number(n) || 0))
+      }
+    }
+  }
+  return {
+    born: (Number(left.born) || 0) + (Number(right.born) || 0),
+    rooted: (Number(left.rooted) || 0) + (Number(right.rooted) || 0),
+    anyDoubleRoot: !!(left.anyDoubleRoot || right.anyDoubleRoot),
+    anyTripleRoot: !!(left.anyTripleRoot || right.anyTripleRoot),
+    anyTrait: !!(left.anyTrait || right.anyTrait),
+    anyDualTrait: !!(left.anyDualTrait || right.anyDualTrait),
+    anyLegendTrait: !!(left.anyLegendTrait || right.anyLegendTrait),
+    anyBeastFate: !!(left.anyBeastFate || right.anyBeastFate),
+    anyPlantFate: !!(left.anyPlantFate || right.anyPlantFate),
+    motherBirths
+  }
+}
+
+/** 快照里是否已有出生计数（全 0 = 尚未折叠过 / 尚未有折叠出生） */
+export const birthCountersSnapshotHasBirthsOf = snapshot =>
+  Number(snapshot?.born) > 0
 
 /** 首位 / 计数类：出生序号 → 成就 id */
 const BORN_ORDINAL_ACHIEVEMENTS = {
