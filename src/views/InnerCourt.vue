@@ -693,7 +693,9 @@
                     默认只展开到第一代，点 ▾ 看孙辈以下。
                     <br />
                     女儿一律作「已外嫁」，只留节点、不展开；儿媳不上树，孙辈行旁注
-                    <code>[母：xxx]</code>。想看完整大树可点【导出族谱】，用族谱生成器打开。
+                    <code>[母：xxx]</code>。家族人丁多了以后，孙辈起的无灵根凡人不再逐个建条目，
+                    树上按「支脉 · 代」聚合显示人数（男 / 女 / 已故）；有灵根的后代照常逐个上树，
+                    他们的凡人父亲显示为「桂氏凡人」虚拟节点。想看完整大树可点【导出族谱】，用族谱生成器打开。
                   </n-alert>
 
                   <FamilyTree :tree="familyTree" @open-detail="openDetail" />
@@ -1163,7 +1165,9 @@
       playerName: '桂冈',
       playerRealm: playerStore.realm,
       wives: playerStore.wives,
-      offspring: playerStore.offspring?.list || []
+      offspring: playerStore.offspring?.list || [],
+      // 批次 21 第 4 节 4-2：人口层 → 支脉 × 代聚合节点（未启用时 version 0 / 空 cohorts，不生成节点）
+      population: playerStore.offspring?.population || null
     })
   )
 

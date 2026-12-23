@@ -58,6 +58,11 @@ export const emptyPopulationLayer = () => ({
   totalAlive: 0,
   /** 折叠时已故的条目数（不逐人留记录） */
   totalDead: 0,
+  /**
+   * 按 `支脉|代` 累计的已故人数（家族树聚合节点「已故 X 人」，第 4 节 4-2）：
+   * 折叠时已故的候选 + 引擎寿终到期都计在这里；老档 layer 无此键时按 0 处理。
+   */
+  deadByCohort: {},
   /** 岁内偏移（0..364）：每过 1 天 +1，满 365 岁平移一层年龄桶 */
   ageDays: 0,
   /** 受孕的随机舍入余量（可为负 = 提前支用），保证长期出生数无偏 */
@@ -177,6 +182,9 @@ export const foldOffspringIntoPopulation = (
 
     if (!isAliveOffspringOf(child)) {
       totalDead += 1
+      // 第 4 节 4-2：已故者只计数，但要能归属到「支脉 × 代」聚合节点的「已故 X 人」
+      const dkey = `${branchNo}|${generation}`
+      layer.deadByCohort[dkey] = (layer.deadByCohort[dkey] || 0) + 1
       continue
     }
 
@@ -341,6 +349,7 @@ const cloneLayerOf = layerInput => {
     version: Number(src.version) || 0,
     totalAlive: Math.max(Number(src.totalAlive) || 0, 0),
     totalDead: Math.max(Number(src.totalDead) || 0, 0),
+    deadByCohort: { ...(src.deadByCohort || {}) },
     ageDays,
     birthCarry: rawCarry,
     cohorts: (Array.isArray(src.cohorts) ? src.cohorts : []).map(c => ({
@@ -621,6 +630,9 @@ export const advancePopulationLayer = (layerInput, opts = {}) => {
       layer.totalAlive = Math.max(layer.totalAlive - n, 0)
       layer.totalDead += n
       deaths += n
+      // 第 4 节 4-2：寿终按「支脉 × 代」归属，供家族树聚合节点显示已故数
+      const dkey = `${Number(item.branchNo) || 0}|${Number(item.generation) || 1}`
+      layer.deadByCohort[dkey] = (layer.deadByCohort[dkey] || 0) + n
     }
 
     // 2) 年龄推进（满 365 天跨年平移）——必须早于当日出生，出生才落在 0 岁桶

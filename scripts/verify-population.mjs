@@ -1238,6 +1238,29 @@ check('日结：折叠出生达成第 10 个成就 = 2 抽（灰 + 白各 1）',
   tenthStore.lottery.pendingByTier
 ], [true, 10, ['tenth_child'], { gray: 1, white: 1, green: 0, blue: 0, purple: 0 }])
 
+// ================= 十、家族树聚合：已故按支脉 × 代归属（第 4 节 4-2）=================
+check('已故归属：emptyPopulationLayer.deadByCohort = {}', emptyPopulationLayer().deadByCohort, {})
+check('已故归属：新档 population.deadByCohort 同形', buildInitialOffspring().population.deadByCohort, {})
+check('已故归属：折叠时已故条目计入 deadByCohort（支脉 1 · 代 2 → 1）', layer.deadByCohort, { '1|2': 1 })
+check('已故归属：引擎寿终到期计入 deadByCohort（支脉 1 · 代 2 → 1）', layerAt(t4, 5 * 365).deadByCohort, { '1|2': 1 })
+const deadCarryLayer = emptyPopulationLayer()
+deadCarryLayer.deadByCohort = { '1|2': 3, '2|3': 1 }
+const deadCarryOut = addOffspringBirthToPopulationLayer(deadCarryLayer, {
+  branchNo: 1,
+  generation: 2,
+  gender: 'male',
+  at: 0
+})
+check('已故归属：单笔出生入层保留已有 deadByCohort', deadCarryOut.deadByCohort, { '1|2': 3, '2|3': 1 })
+check('已故归属：入层不改入参 deadByCohort', deadCarryLayer.deadByCohort, { '1|2': 3, '2|3': 1 })
+const noDeadKeyLayer = engineLayer()
+delete noDeadKeyLayer.deadByCohort
+noDeadKeyLayer.deathQueue = [
+  { at: 5 * DAY, age: 5, branchNo: 1, generation: 2, gender: 'male', count: 1 }
+]
+const noDeadKeyTrace = runDays(noDeadKeyLayer, { days: 6, rng: constRng(0.99), cap: 0 })
+check('已故归属：老档 layer 无 deadByCohort 键时引擎照样记账（不崩）', layerAt(noDeadKeyTrace, 6).deadByCohort['1|2'], 1)
+
 // ================= 输出 =================
 if (LIST) {
   for (const label of labels) console.log(`[LIST] ${label}`)

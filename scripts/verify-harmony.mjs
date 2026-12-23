@@ -331,7 +331,12 @@ import {
   CHILD_CATEGORY_ORDER
 } from '../src/plugins/locations.js'
 // 家族树 v2（《模块二》§15.6.1，P28.6 2026-10-23）
-import { buildFamilyTree, flattenFamilyTree, familyTreeToExport } from '../src/plugins/familyTree.js'
+import {
+  buildFamilyTree,
+  flattenFamilyTree,
+  familyTreeToExport,
+  generationLabelOf
+} from '../src/plugins/familyTree.js'
 
 let failures = 0
 let skipped = 0
@@ -2802,6 +2807,142 @@ check('★导出带本命明细（外部图边框用）', exSon.fates[0]?.tier, 
 check('  导出本命不带物品池内部字段', Object.keys(exSon.fates[0]).join(','), 'name,tier')
 check('  导出留生成时间戳', typeof exported.exportedAt, 'string')
 check('  导出的侍妾带位阶与亲生数', exported.root.children.find(c => c.type === 'wife')?.rank, 3)
+
+// ---------- 8e2. 家族树 v2 · 人口层聚合节点 / 虚拟父母（批次 21 第 4 节 4-2，2026-12-23） ----------
+//   孙辈起无灵根凡人折叠进人口层 → 树上按「支脉 × 代」聚合显示人数；
+//   灵根出生物化时生父 `a_<seq>` 不在个体层 → 合成虚拟凡人父亲，挂同支脉同代聚合节点下。
+const popSon = { ...sonA, id: 'c_p1', name: '桂房祖', branchNo: 1, birthTime: 10 }
+const popRootedChild = {
+  id: 'c_pv1',
+  name: '桂灵根',
+  gender: 'male',
+  generation: 3,
+  branchNo: 1,
+  fatherId: 'a_0001',
+  fatherName: '桂氏凡人',
+  motherId: '',
+  motherName: '张氏',
+  motherRankAtBirth: 1,
+  hasRoot: true,
+  realmLevel: 3,
+  rootCount: 1,
+  roots: ['fire'],
+  fates: [],
+  status: 'alive',
+  birthTime: 100
+}
+const popLayer = {
+  version: 1,
+  totalAlive: 7,
+  totalDead: 4,
+  deadByCohort: { '1|2': 4 },
+  cohorts: [
+    { branchNo: 1, generation: 2, gender: 'male', ages: { 5: 2, 6: 1 }, marriedAges: {} },
+    { branchNo: 1, generation: 2, gender: 'female', ages: { 4: 3 }, marriedAges: {} },
+    { branchNo: 1, generation: 3, gender: 'male', ages: { 0: 1 }, marriedAges: {} }
+  ]
+}
+const popTree = buildFamilyTree({
+  playerName: '桂冈',
+  playerRealm: '练气八层',
+  wives: [wifeA, wifeB],
+  offspring: [popSon, popRootedChild],
+  population: popLayer
+})
+const findNodeById = (node, id) => {
+  if (!node) return null
+  if (node.id === id) return node
+  for (const child of node.children || []) {
+    const hit = findNodeById(child, id)
+    if (hit) return hit
+  }
+  return null
+}
+const agg12 = findNodeById(popTree, 'agg_1_2')
+const agg13 = findNodeById(popTree, 'agg_1_3')
+const virtualNode = findNodeById(popTree, 'virtual_a_0001')
+const popSonNode = findNodeById(popTree, 'c_p1')
+check('★聚合节点：支脉 1 · 孙辈（长房 · 孙辈 · 男 3 / 女 3 / 已故 4）', [
+  agg12?.type,
+  agg12?.name,
+  agg12?.male,
+  agg12?.female,
+  agg12?.aliveCount,
+  agg12?.dead
+].join('/'), 'aggregate/长房 · 孙辈/3/3/6/4')
+check('★聚合节点：挂在本房房祖（第一代）名下', popSonNode?.children.some(c => c.id === 'agg_1_2'), true)
+check('★聚合节点：下一代聚合节点挂上一代下（第 3 代挂第 2 代）', agg12?.children.some(c => c.id === 'agg_1_3'), true)
+check('  聚合节点：第 3 代人数（男 1 / 女 0 / 已故 0）', [agg13?.male, agg13?.female, agg13?.aliveCount, agg13?.dead].join('/'), '1/0/1/0')
+check('★虚拟父母：不在表的生父合成虚拟节点（桂氏凡人 / 第 2 代 / 支脉 1）', [
+  virtualNode?.type,
+  virtualNode?.name,
+  virtualNode?.generation,
+  virtualNode?.branchNo
+].join('/'), 'virtual/桂氏凡人/2/1')
+check('★虚拟父母：挂在同支脉同代的聚合节点下', agg12?.children.some(c => c.id === 'virtual_a_0001'), true)
+check('★虚拟父母：灵根子嗣挂在虚拟父亲下（不进兜底）', [
+  virtualNode?.children.some(c => c.id === 'c_pv1'),
+  !!findNodeById(popTree, '__lost__')
+].join('/'), 'true/false')
+check('  虚拟父母不计入侍妾亲生数', findNodeById(popTree, 'w_1')?.childCount, 1)
+check('  代际称呼：2 孙辈 / 3 曾孙辈 / 99 第99代', [
+  generationLabelOf(2),
+  generationLabelOf(3),
+  generationLabelOf(99)
+].join('/'), '孙辈/曾孙辈/第99代')
+const popRows = flattenFamilyTree(popTree, () => false)
+check('  全展开行数 = 桂冈 + 2 侍妾 + 房祖 + 聚合×2 + 虚拟父亲 + 灵根子嗣', popRows.length, 8)
+check('  灵根子嗣挂在虚拟父亲下（深度 5）', popRows.find(r => r.node.id === 'c_pv1')?.depth, 5)
+
+// 无聚合节点时：虚拟父母退房祖，无房祖退兜底
+const orphanVirtualChild = {
+  ...popRootedChild,
+  id: 'c_pv2',
+  name: '桂无房',
+  branchNo: 7,
+  fatherId: 'a_0002'
+}
+const noAggTree = buildFamilyTree({
+  playerName: '桂冈',
+  wives: [wifeA],
+  offspring: [{ ...popSon, id: 'c_p_other', branchNo: 1 }, orphanVirtualChild],
+  population: null
+})
+check('  无聚合节点且无房祖：虚拟父母与灵根子嗣进兜底节点', [
+  findNodeById(noAggTree, 'virtual_a_0002')?.type,
+  findNodeById(noAggTree, '__lost__')?.children.some(c => c.id === 'virtual_a_0002'),
+  !!findNodeById(noAggTree, 'agg_1_2')
+].join('/'), 'virtual/true/false')
+const fallbackTree = buildFamilyTree({
+  playerName: '桂冈',
+  wives: [wifeA],
+  offspring: [
+    { ...popSon, id: 'c_p_branch', branchNo: 1 },
+    { ...popRootedChild, id: 'c_pv3', branchNo: 1, fatherId: 'a_0003' }
+  ],
+  population: { version: 1, cohorts: [], deadByCohort: {} }
+})
+check('  无同代聚合节点时虚拟父母挂房祖（支脉 1 第一代）', [
+  !!findNodeById(fallbackTree, 'agg_1_2'),
+  findNodeById(fallbackTree, 'c_p_branch')?.children.some(c => c.id === 'virtual_a_0003')
+].join('/'), 'false/true')
+
+const popExported = familyTreeToExport(popTree)
+const exAgg = findByName(popExported.root, '长房 · 孙辈')
+const exVirtual = findByName(popExported.root, '桂氏凡人')
+check('★导出：聚合节点带人数（male/female/aliveCount/dead）', [
+  exAgg?.type,
+  exAgg?.male,
+  exAgg?.female,
+  exAgg?.aliveCount,
+  exAgg?.dead
+].join('/'), 'aggregate/3/3/6/4')
+check('★导出：虚拟父亲标 virtual 且带代与支脉', [
+  exVirtual?.type,
+  exVirtual?.virtual,
+  exVirtual?.generation,
+  exVirtual?.branchNo
+].join('/'), 'virtual/true/2/1')
 
 // ---------- 8e. 境界表 30 级（2026-10-30：每大境界 10 层，「结丹」改「金丹」） ----------
 check('★境界总级数 = 30', getRealmLength(), 30)

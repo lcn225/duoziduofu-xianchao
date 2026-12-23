@@ -990,6 +990,8 @@ export const buildInitialOffspring = () => ({
     version: 0,
     totalAlive: 0,
     totalDead: 0,
+    /** 按 `支脉|代` 累计的已故人数（第 4 节 4-2 家族树聚合节点用） */
+    deadByCohort: {},
     ageDays: 0,
     birthCarry: 0,
     pregnancies: [],

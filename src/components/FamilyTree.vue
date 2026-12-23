@@ -5,7 +5,10 @@
         <n-button size="small" secondary @click="expandAll">全部展开</n-button>
         <n-button size="small" secondary @click="collapseToDefault">收起孙辈</n-button>
         <n-text depth="3" style="font-size: 12px">
-          共 {{ stats.total }} 人（在世 {{ stats.alive }} · 陨落 {{ stats.fallen }}）
+          共 {{ stats.total }} 人（在世 {{ stats.alive }} · 陨落 {{ stats.fallen }}<template
+            v-if="stats.deceased"
+          > · 已故 {{ stats.deceased }}</template
+          >）
         </n-text>
         <n-button size="small" type="primary" @click="exportJson">导出族谱</n-button>
       </n-space>
@@ -18,7 +21,12 @@
         v-for="row in rows"
         :key="row.node.id"
         class="tree-row"
-        :class="{ 'tree-row--dead': !row.node.alive, 'tree-row--root': row.depth === 0 }"
+        :class="{
+          'tree-row--dead': !row.node.alive,
+          'tree-row--root': row.depth === 0,
+          'tree-row--aggregate': row.node.type === 'aggregate',
+          'tree-row--virtual': row.node.type === 'virtual'
+        }"
         :style="{ paddingLeft: row.depth * 16 + 'px' }"
       >
         <button
@@ -73,6 +81,23 @@
             [母：{{ row.node.motherName }}]
           </n-text>
         </template>
+
+        <!-- 人口层聚合节点：支脉 × 代，只显示人数（孙辈起无灵根凡人折叠在人口层里） -->
+        <template v-else-if="row.node.type === 'aggregate'">
+          <n-text depth="3" style="font-size: 12px">
+            男 {{ row.node.male }} · 女 {{ row.node.female }}
+          </n-text>
+          <n-text v-if="row.node.dead" depth="3" style="font-size: 12px">
+            · 已故 {{ row.node.dead }} 人
+          </n-text>
+        </template>
+
+        <!-- 虚拟凡人父亲：人口层物化的灵根出生物化时合成的展示节点，不计人口 -->
+        <template v-else-if="row.node.type === 'virtual'">
+          <n-text depth="3" style="font-size: 12px">
+            {{ generationLabel(row.node.generation) }} · 凡人
+          </n-text>
+        </template>
       </div>
     </div>
   </div>
@@ -81,7 +106,7 @@
 <script setup>
   import { computed, ref, watch } from 'vue'
   import { useMessage } from 'naive-ui'
-  import { familyTreeToExport, flattenFamilyTree } from '../plugins/familyTree.js'
+  import { familyTreeToExport, flattenFamilyTree, generationLabelOf } from '../plugins/familyTree.js'
   import { rootCountName, rankName, offspringDisplayNameOf } from '../plugins/innerCourt.js'
 
   const props = defineProps({
@@ -102,8 +127,14 @@
   const defaultCollapsedIds = () => {
     const ids = new Set()
     const walk = node => {
-      // 第一代挂在侍妾下，它们自己展开了才会露出孙辈 —— 所以默认收起的正是子嗣层
-      if (node?.type === 'offspring' && node.children?.length) ids.add(node.id)
+      // 第一代挂在侍妾下，它们自己展开了才会露出孙辈 —— 所以默认收起的正是子嗣层；
+      // 聚合节点（支脉 × 代）同样默认收起，避免展开房祖后一路铺到最深的代
+      if (
+        (node?.type === 'offspring' || node?.type === 'aggregate') &&
+        node.children?.length
+      ) {
+        ids.add(node.id)
+      }
       for (const child of node?.children || []) walk(child)
     }
     walk(props.tree)
@@ -137,21 +168,31 @@
     collapsedIds.value = defaultCollapsedIds()
   }
 
-  /** 统计只看子嗣（侍妾和兜底节点不算人） */
+  /**
+   * 统计：个体层子嗣 + 人口层聚合节点。
+   * 虚拟凡人父亲是展示节点（合成出来的，不落实体），不计入人数。
+   * 已故 = 个体层寿终（非陨落的已故）+ 聚合节点已故；陨落单列（英烈祠）。
+   */
   const stats = computed(() => {
     let total = 0
     let alive = 0
     let fallen = 0
+    let deceased = 0
     const walk = node => {
       if (node?.type === 'offspring') {
         total += 1
         if (node.alive) alive += 1
         else if (node.status === 'fallen') fallen += 1
+        else deceased += 1
+      } else if (node?.type === 'aggregate') {
+        total += node.aliveCount + node.dead
+        alive += node.aliveCount
+        deceased += node.dead
       }
       for (const child of node?.children || []) walk(child)
     }
     walk(props.tree)
-    return { total, alive, fallen }
+    return { total, alive, fallen, deceased }
   })
 
   /**
@@ -163,6 +204,8 @@
     if (!node) return ''
     if (node.type === 'player') return '🏠'
     if (node.type === 'lost') return '⋯'
+    if (node.type === 'aggregate') return '👪'
+    if (node.type === 'virtual') return '·'
     if (node.type === 'wife') return node.alive ? '' : '逝'
     if (node.marriedOut) return '💍'
     if (!node.alive) return '逝'
@@ -223,6 +266,15 @@
   /* 已故 / 陨落：整行变灰，子嗣分支照样保留（§15.6.1） */
   .tree-row--dead {
     opacity: 0.45;
+  }
+
+  /* 人口层聚合节点（支脉 × 代）比个体行稍粗；虚拟凡人父亲是合成展示节点，淡一点 */
+  .tree-row--aggregate {
+    font-weight: 600;
+  }
+
+  .tree-row--virtual {
+    opacity: 0.68;
   }
 
   .tree-toggle {
