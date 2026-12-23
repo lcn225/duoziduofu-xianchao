@@ -29,6 +29,8 @@ const SCRIPTS = [
   'verify-weekloop.mjs',
   // 2026-11-24：气运轮盘（《模块二》§6.0.2 · 产出表 R74）
   'verify-lottery.mjs',
+  // 2026-12-23：词条系统 v2（Step 5 · M1：数据表 / 抽取 / 软上限纯函数）
+  'verify-trait-system.mjs',
   // 2026-12-23：子嗣人口层（批次 21 · 《模块二》§7.4.1）
   'verify-population.mjs',
   // 2026-11-27：练气期月报（《模块解锁方针》§四 · 待办 #3）

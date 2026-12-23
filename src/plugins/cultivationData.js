@@ -621,6 +621,15 @@ export const buildInitialPractice = () => ({
    * 2026-10-30 公式先行）。所以 P60 填数之前，返还进来的也是 0，属预期。
    */
   legacyTraits: [],
+  /**
+   * 词条 v2 · 桂冈抢夺侧（M3，2026-12-23 拍板）：从在世子嗣身上夺来的二级词条列表。
+   * 元素形状 `{ uid, id, name, kind:'useful'|'filler', channel, target, value,
+   *   fromChildId, fromChildName, fromPrimaryId, fromPrimaryName, robbedAt }`。
+   * `fromChildId` 允许 `'aggregate'` 占位（批次 21 孙辈层预留）。
+   * 与 `legacyTraits`（旧制返还）并存：旧的保留生效、不再新增；新的走 v2 通道汇总。
+   * 不升 `SAVE_VERSION`：老档缺字段由 deepMerge 默认补 `[]`。
+   */
+  robbedTraits: [],
   activePath: 'inner',
   scatterCount: 0
 })

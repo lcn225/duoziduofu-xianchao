@@ -860,7 +860,20 @@ export const newOffspring = (overrides = {}) => ({
   fates: [],
   /** 兼容旧档/旧 UI：第一件本命（= fates[0]） */
   fate: null,
+  /** 旧制（v1）词条数组：老档子嗣专用，渲染 / 加成仍读它；新出生子嗣为 [] 只写 `traitSet` */
   traits: [],
+  /**
+   * 词条 v2（2026-12-23 拍板：新字段）：
+   * `{ v:2, quality:'gray'|'white'|'green'|'blue'|'purple'|'gold', primary:{id,name},
+   *    secondaries:[{ id, name, kind:'useful'|'filler', ... }] }`；无词条为 null。
+   * `null` = 没有新制词条（老档子嗣恒为 null，按旧 `traits` 渲染 / 结算）。
+   */
+  traitSet: null,
+  /**
+   * 词条 v2 · M3（2026-12-23）：该子嗣的词条是否已被桂冈夺过（每子嗣限夺 1 条）。
+   * 老档子嗣无此字段 = 未夺（falsy 即可）；新出生显式写 `false`。
+   */
+  traitsRobbed: false,
   /**
    * 出生瞬间达成的子嗣成就 id（《模块二》§6.0.2.1，气运轮盘的抽数来源）。
    * 只存 id，不存对象；老档存量子嗣没有这个字段 = 没判定过，**不回溯补发**。

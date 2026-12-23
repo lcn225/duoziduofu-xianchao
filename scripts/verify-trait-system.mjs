@@ -1,0 +1,875 @@
+// 词条系统 v2 · 数据表 + 抽取/结算纯函数断言（2026-12-23，Step 5 · M1）
+//
+// 覆盖：
+//   · 数据表：64 一级 / 157 有用二级 / 凑数 191 条（64 一级 × 固定 3 条 = 192 槽） / 17 tag / 品质六档 / 通道数值（cap / m / 单位 / 方向）
+//   · 核心配对：64 条 core 均存在、全对桂冈可用（gang / both）、48 条去重复用
+//   · tag 容量：17 个池全部 ≥ 10（支撑「核心 1 + 抽 5 = 6」）
+//   · 抽取：1/10 过门、品质 40/30/15/10/4/1、有用 1~6、凑数随一级固定 3 条、核心必出、按主 tag 抽不重复
+//   · 统计校核：2 万次抽样的过门率 ≈ 0.1、期望有用 ≈ 0.211 条/子嗣、凑数 0.300 条
+//   · 结算：统一软上限 `cap × (1 − e^(−raw/cap))` 的 20/40/60 条锚点、按境界 cap、减向、岗位 3 条封顶、专精取最高
+//   · 静态扫描：两个纯函数模块不 import Vue / Pinia / store；数据表零 import
+//
+//   node scripts/verify-trait-system.mjs              完整输出
+//   node scripts/verify-trait-system.mjs --list       只列断言标题
+//   VERIFY_FILTER=软上限 node scripts/verify-trait-system.mjs --quiet
+
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+  FILLER_BY_ID,
+  PRIMARY_BY_ID,
+  PRIMARY_TRAITS,
+  QUALITY_BANDS,
+  QUALITY_BAND_BY_KEY,
+  SECONDARY_FILLER,
+  SECONDARY_USEFUL,
+  TRAIT_CHANNELS,
+  TRAIT_ROLL_V2,
+  TRAIT_TAGS,
+  USEFUL_BY_ID,
+  USEFUL_BY_TAG
+} from '../src/plugins/traitSystemData.js'
+import {
+  TRAIT_REALM_KEYS,
+  applyTraitSoftCapOf,
+  buildRobbedTraitRecordOf,
+  effectiveTraitBonusOf,
+  isFillerSecondaryOf,
+  isPrimaryTraitOf,
+  isUsefulSecondaryOf,
+  markSecondaryRobbedOf,
+  normalizeRobbedTraitsOf,
+  qualityBandOf,
+  robbedEffectTextOf,
+  robbedTraitsViewOf,
+  rollPrimaryTraitOf,
+  rollQualityBandOf,
+  rollTraitPackageV2,
+  summarizeGangRobbedTraitsOf,
+  summarizeTraitBonusesOf,
+  traitChannelCapOf,
+  traitChannelValueTextOf,
+  traitSetCountsOf,
+  traitSetSummaryTextOf,
+  traitSetViewOf,
+  traitSecondaryEffectTextOf,
+  expectedJobSecondaryCountOf,
+  usefulJobEntryOf,
+  validateRobTraitOf
+} from '../src/plugins/traitRoll.js'
+import {
+  assignFamilyJobsOf,
+  familyJobBonusOf,
+  familyJobExpectedBonusOf,
+  preferredFamilyJobIdOf,
+  rollOffspring,
+  rollTraitList,
+  rollWashedProfileOf
+} from '../src/plugins/innerCourt.js'
+import { TRAIT_CATALOG, newOffspring } from '../src/plugins/innerCourtData.js'
+import { buildInitialPractice } from '../src/plugins/cultivationData.js'
+import {
+  buildBirthCountersOf,
+  evaluateOffspringAchievementsOf
+} from '../src/plugins/offspringAchievements.js'
+import { formatFallText } from '../src/plugins/notice.js'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+let failures = 0
+let skipped = 0
+const results = []
+const labels = []
+const FILTER = (process.env.VERIFY_FILTER || '').toLowerCase()
+const LIST = process.argv.includes('--list')
+
+const eq = (a, b) => {
+  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) < 1e-6
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((v, i) => eq(v, b[i]))
+  }
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    const ak = Object.keys(a)
+    const bk = Object.keys(b)
+    return ak.length === bk.length && ak.every(key => eq(a[key], b[key]))
+  }
+  return a === b
+}
+const check = (label, actual, expected) => {
+  if (FILTER && !label.toLowerCase().includes(FILTER)) {
+    skipped += 1
+    return
+  }
+  labels.push(label)
+  if (LIST) return
+  const ok = eq(actual, expected)
+  if (!ok) failures += 1
+  results.push({ ok, label, actual, expected })
+}
+
+/** 固定序列 rng（用完后一直返回最后一个） */
+const rngSeq = list => {
+  let i = 0
+  return () => {
+    const value = i < list.length ? list[i] : list[list.length - 1]
+    i += 1
+    return value
+  }
+}
+/** 线性同余伪随机（统计校核用，固定种子可复现） */
+const lcg = seed => {
+  let s = seed >>> 0
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0
+    return s / 4294967296
+  }
+}
+/** 比例 → 百分数保留 1 位（7.87 → 7.9） */
+const p1 = v => Math.round(v * 1000) / 10
+/** 比例 → 整数百分数（0.3625 → 36） */
+const p0 = v => Math.round(v * 100)
+
+// ================= 一、数据表规模 =================
+check('数据：17 个 tag', TRAIT_TAGS.length, 17)
+check('数据：tag 无重复', new Set(TRAIT_TAGS).size, 17)
+check('数据：一级 64 条', PRIMARY_TRAITS.length, 64)
+check('数据：有用二级 157 条', SECONDARY_USEFUL.length, 157)
+check('数据：凑数 191 条（64 一级 × 3 = 192 槽，其中 自制 −10 复用 1 次）', SECONDARY_FILLER.length, 191)
+check('数据：一级 id 唯一', new Set(PRIMARY_TRAITS.map(t => t.id)).size, 64)
+check('数据：二级 id 唯一', new Set(SECONDARY_USEFUL.map(t => t.id)).size, 157)
+check('数据：凑数 id 唯一', new Set(SECONDARY_FILLER.map(t => t.id)).size, 191)
+check('数据：三张表 id 互不冲突', new Set([...PRIMARY_TRAITS, ...SECONDARY_USEFUL, ...SECONDARY_FILLER].map(t => t.id)).size, 64 + 157 + 191)
+check('数据：一级来源 旧53 / 原作3 / 补8', [
+  PRIMARY_TRAITS.filter(t => t.source === 'legacy').length,
+  PRIMARY_TRAITS.filter(t => t.source === 'original').length,
+  PRIMARY_TRAITS.filter(t => t.source === 'new').length
+], [53, 3, 8])
+check('数据：id 命名空间 p_ / u_ / k_', [
+  PRIMARY_TRAITS.every(t => t.id.startsWith('p_')),
+  SECONDARY_USEFUL.every(t => t.id.startsWith('u_')),
+  SECONDARY_FILLER.every(t => t.id.startsWith('k_'))
+], [true, true, true])
+check('数据：一级名无重复', new Set(PRIMARY_TRAITS.map(t => t.name)).size, 64)
+check('数据：有用二级名无重复', new Set(SECONDARY_USEFUL.map(t => t.name)).size, 157)
+check('数据：凑数名无重复', new Set(SECONDARY_FILLER.map(t => t.name)).size, 191)
+const allNames = [...PRIMARY_TRAITS, ...SECONDARY_USEFUL, ...SECONDARY_FILLER].map(t => t.name)
+check('数据：三表 412 个名字全局无重复', new Set(allNames).size, 64 + 157 + 191)
+
+// ---- 属性式凑数（2026-12-23 纠偏：属性 ± 数值（注脚），随一级固定 3 条） ----
+check('凑数：每条都是「属性 + 数值 + 注脚」，name = 属性 ± 数值（注脚）', SECONDARY_FILLER.every(f => {
+  const n = Math.abs(f.value)
+  const sign = f.value > 0 ? '+' : '−'
+  return typeof f.stat === 'string' && f.stat.length > 0 &&
+    typeof f.note === 'string' && f.note.length > 0 &&
+    f.name === `${f.stat} ${sign}${n}（${f.note}）`
+}), true)
+check('凑数：数值档只用 ±10 / ±20 / ±50', [...new Set(SECONDARY_FILLER.map(f => Math.abs(f.value)))].sort((a, b) => a - b), [10, 20, 50])
+check('凑数：每级固定绑定 3 条（64 × 3 = 192 槽）', PRIMARY_TRAITS.map(p => p.fillers.length), Array(64).fill(3))
+check('凑数：绑定 id 全部在池内、每级 3 条互不重复', PRIMARY_TRAITS.every(p => p.fillers.every(id => !!FILLER_BY_ID[id]) && new Set(p.fillers).size === 3), true)
+check('凑数：192 槽去重后 191 条（自制 −10 在 性瘾 / 盗窃癖 复用）', new Set(PRIMARY_TRAITS.flatMap(p => p.fillers)).size, 191)
+check('凑数：语义贴合样例（持之以恒 → 耐心 +10 / 专注 +10 / 毅力 +10）', PRIMARY_TRAITS.find(p => p.name === '持之以恒').fillers.map(id => FILLER_BY_ID[id].name), ['耐心 +10（此人颇有耐心）', '专注 +10（此人做事专注）', '毅力 +10（此人持之以恒）'])
+check('凑数：原作三条照录（超雄 → 暴躁 +50 / 自制 −20 / 专注 −20；性瘾 → 自制 −10 / 贪婪 +10；盗窃癖 → 偷盗倾向 +10 / 被侦测范围 −10 / 自制 −10）', [
+  PRIMARY_TRAITS.find(p => p.name === '超雄').fillers.map(id => FILLER_BY_ID[id].name),
+  PRIMARY_TRAITS.find(p => p.name === '性瘾').fillers.map(id => FILLER_BY_ID[id].name),
+  PRIMARY_TRAITS.find(p => p.name === '盗窃癖').fillers.map(id => FILLER_BY_ID[id].name)
+], [
+  ['暴躁 +50（有严重暴力倾向）', '自制 −20（自制力较低）', '专注 −20（专注能力较低）'],
+  ['自制 −10（此人缺乏自制力）', '贪婪 +10（此人颇为贪婪）', '专注 −10（此人常走神）'],
+  ['偷盗倾向 +10（天生的小偷）', '被侦测范围 −10（此人更难被人察觉）', '自制 −10（此人缺乏自制力）']
+])
+
+// ================= 二、核心配对 =================
+const cores = PRIMARY_TRAITS.map(t => t.core)
+check('核心：64 条全部指向存在的有用二级', cores.every(id => !!USEFUL_BY_ID[id]), true)
+check('核心：去重后 48 条不同二级', new Set(cores).size, 48)
+check('核心：全部对桂冈可用（target = gang / both）', cores.every(id => ['gang', 'both'].includes(USEFUL_BY_ID[id].target)), true)
+check('核心：不存在只对子嗣可用的核心', cores.every(id => USEFUL_BY_ID[id].target !== 'child'), true)
+check('核心：复用 TOP4（修行加速×4 / 心法×4 / 打坐×3 / 法术×3）', (() => {
+  const c = {}
+  for (const id of cores) c[id] = (c[id] || 0) + 1
+  const top = Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([id, n]) => `${id}:${n}`)
+  return top
+})(), ['u_cultivation:4', 'u_art_mind:4', 'u_meditate:3', 'u_art_spell:3'])
+check('核心：每条一级主 tag 在 17 tag 内', PRIMARY_TRAITS.every(t => TRAIT_TAGS.includes(t.tag)), true)
+check('核心：主 tag 分布与 Step 3 一致', (() => {
+  const c = {}
+  for (const p of PRIMARY_TRAITS) c[p.tag] = (c[p.tag] || 0) + 1
+  return TRAIT_TAGS.map(tag => c[tag] || 0)
+})(), [7, 3, 4, 10, 8, 2, 4, 2, 3, 2, 2, 1, 2, 8, 1, 3, 2])
+check('核心：每条一级核心自身带主 tag 或明确对桂冈生效（数据完整性）', cores.every(id => USEFUL_BY_ID[id]), true)
+check('核心：主 tag 池（去核心后）全部 ≥ 5', TRAIT_TAGS.every(tag => {
+  const primaryWithTag = PRIMARY_TRAITS.find(p => p.tag === tag)
+  const pool = USEFUL_BY_TAG[tag] || []
+  return primaryWithTag ? pool.filter(id => id !== primaryWithTag.core).length >= 5 : true
+}), true)
+
+// ================= 三、二级 / tag / 通道 =================
+check('二级：每条都有 1~3 个 tag', SECONDARY_USEFUL.every(s => s.tags.length >= 1 && s.tags.length <= 3), true)
+check('二级：tag 全在 17 tag 内', SECONDARY_USEFUL.every(s => s.tags.every(t => TRAIT_TAGS.includes(t))), true)
+check('二级：tag 数分布 1tag 31 / 2tag 106 / 3tag 20', [
+  SECONDARY_USEFUL.filter(s => s.tags.length === 1).length,
+  SECONDARY_USEFUL.filter(s => s.tags.length === 2).length,
+  SECONDARY_USEFUL.filter(s => s.tags.length === 3).length
+], [31, 106, 20])
+check('二级：tag 池容量全部 ≥ 10', TRAIT_TAGS.map(tag => (USEFUL_BY_TAG[tag] || []).length).every(n => n >= 10), true)
+check('二级：tag 池容量（与 Step 3 表 B 同序）', TRAIT_TAGS.map(tag => USEFUL_BY_TAG[tag].length), [26, 20, 13, 26, 11, 14, 10, 10, 25, 14, 12, 15, 40, 28, 18, 11, 10])
+check('二级：对象分布 gang 91 / both 58 / child 8', [
+  SECONDARY_USEFUL.filter(s => s.target === 'gang').length,
+  SECONDARY_USEFUL.filter(s => s.target === 'both').length,
+  SECONDARY_USEFUL.filter(s => s.target === 'child').length
+], [91, 58, 8])
+check('二级：成本分布 A 94 / B 50 / C 13', [
+  SECONDARY_USEFUL.filter(s => s.cost === 'A').length,
+  SECONDARY_USEFUL.filter(s => s.cost === 'B').length,
+  SECONDARY_USEFUL.filter(s => s.cost === 'C').length
+], [94, 50, 13])
+check('二级：C 级 13 条 = 省料4 + 耗时4 + 单批产量4 + 肉鸽多选一', (() => {
+  const list = SECONDARY_USEFUL.filter(s => s.cost === 'C').map(s => s.id)
+  return [
+    list.filter(id => id.includes('_save_')).length,
+    list.filter(id => id.includes('_speedup_')).length,
+    list.filter(id => id.includes('_yield_')).length,
+    list.includes('u_rogue_extra_option')
+  ]
+})(), [4, 4, 4, true])
+check('通道：157 条各占一个 channel', Object.keys(TRAIT_CHANNELS).length, 157)
+check('通道：软上限通道都带 cap 或 capByRealm（岗位 / 专精除外）', SECONDARY_USEFUL.every(s => {
+  if (!s.softCap) return true
+  return (Number(s.cap) > 0 && Number(s.m) > 0) || (s.capByRealm && Object.values(s.capByRealm).every(v => v > 0))
+}), true)
+check('通道：不加软上限的只有 专精 47 + 岗位 6', [
+  SECONDARY_USEFUL.filter(s => !s.softCap && s.unit === 'specialty').length,
+  SECONDARY_USEFUL.filter(s => !s.softCap && !!s.jobId).length,
+  SECONDARY_USEFUL.filter(s => !s.softCap && s.unit !== 'specialty' && !s.jobId).length
+], [47, 6, 0])
+check('通道：专精 细类1.2 ×43 / 大类1.1 ×4', [
+  SECONDARY_USEFUL.filter(s => s.specialty?.kind === 'type').length,
+  SECONDARY_USEFUL.filter(s => s.specialty?.kind === 'type').every(s => s.specialty.coef === 1.2),
+  SECONDARY_USEFUL.filter(s => s.specialty?.kind === 'group').length,
+  SECONDARY_USEFUL.filter(s => s.specialty?.kind === 'group').every(s => s.specialty.coef === 1.1)
+], [43, true, 4, true])
+check('通道：减向 7 条（探索效率 + 耗时4 + 徭役需求 + 成年提前）', SECONDARY_USEFUL.filter(s => s.dir === -1).map(s => s.id).sort(), [
+  'u_art_speedup_alchemy', 'u_art_speedup_array', 'u_art_speedup_forge', 'u_art_speedup_talisman',
+  'u_child_grow', 'u_estate_labor', 'u_explore_speed'
+].sort())
+check('通道：修行 / 战力 cap 按境界 2/4/7/10', [
+  TRAIT_CHANNELS.u_cultivation.capByRealm,
+  TRAIT_CHANNELS.u_combat.capByRealm
+], [{ qi: 2, foundation: 4, core: 7, nascent: 10 }, { qi: 2, foundation: 4, core: 7, nascent: 10 }])
+check('通道：修行 / 战力 单条 +2%', [TRAIT_CHANNELS.u_cultivation.m, TRAIT_CHANNELS.u_combat.m], [0.02, 0.02])
+check('通道：功法五类 心1% 法2% 身2% 器4% 体4%（各 cap 100%）', [
+  TRAIT_CHANNELS.u_art_mind.m, TRAIT_CHANNELS.u_art_spell.m, TRAIT_CHANNELS.u_art_movement.m,
+  TRAIT_CHANNELS.u_art_vessel.m, TRAIT_CHANNELS.u_art_body.m
+], [0.01, 0.02, 0.02, 0.04, 0.04])
+check('通道：岗位 6 条 单条 +10% / 同岗封顶 3 条', [
+  SECONDARY_USEFUL.filter(s => s.jobId).every(s => s.m === 0.1 && s.maxStacks === 3),
+  SECONDARY_USEFUL.filter(s => s.jobId).length
+], [true, 6])
+
+// ================= 四、品质档 =================
+check('品质：六档 灰白绿蓝紫金', QUALITY_BANDS.map(b => b.key), ['gray', 'white', 'green', 'blue', 'purple', 'gold'])
+check('品质：权重 40/30/15/10/4/1 合计 100', QUALITY_BANDS.map(b => b.weight), [40, 30, 15, 10, 4, 1])
+check('品质：权重合计 100', QUALITY_BANDS.reduce((s, b) => s + b.weight, 0), 100)
+check('品质：有用条数 1~6', QUALITY_BANDS.map(b => b.useful), [1, 2, 3, 4, 5, 6])
+check('品质：过门 1/10，凑数随一级固定 3', [TRAIT_ROLL_V2.chance, TRAIT_ROLL_V2.fillerCount], [0.1, 3])
+check('品质：rng=0 → 灰档', rollQualityBandOf(() => 0).key, 'gray')
+check('品质：rng=0.99 → 金档', rollQualityBandOf(() => 0.99).key, 'gold')
+check('品质：边界 rng=0.4 → 白档（灰档 0~40 之后）', rollQualityBandOf(() => 0.4).key, 'white')
+check('品质：边界 rng=0.999999 → 金档', rollQualityBandOf(() => 0.999999).key, 'gold')
+check('品质：元数据查询', [qualityBandOf('gold').name, qualityBandOf('gray').useful, qualityBandOf('nope')], ['金', 1, null])
+
+// ================= 五、抽取（确定性用例） =================
+check('抽取：rng=1 不过门 → null', rollTraitPackageV2(() => 1), null)
+check('抽取：rng=0.1 不过门（严格小于）→ null', rollTraitPackageV2(() => 0.1), null)
+const pkgGray = rollTraitPackageV2(rngSeq([0, 0, 0, 0, 0, 0]))
+check('抽取：灰档 = 核心 1 + 凑数 3（共 4 条）', [
+  pkgGray.v, pkgGray.quality, pkgGray.primary.id, pkgGray.secondaries.length, pkgGray.secondaries[0].kind
+], [2, 'gray', 'p_f01', 4, 'useful'])
+check('抽取：核心 = 一级的 core（皮糙肉厚 → 最终减伤）', [
+  pkgGray.primary.id, pkgGray.secondaries[0].id, pkgGray.secondaries[0].name
+], ['p_f01', 'u_final_damage_reduce', '最终减伤'])
+const pkgGold = rollTraitPackageV2(rngSeq([0, 0.99, 0, 0, 0, 0, 0, 0, 0, 0, 0]))
+check('抽取：金档 = 有用 6 条（核心 1 + 抽 5）+ 凑数 3 = 9 条', [
+  pkgGold.quality, traitSetCountsOf(pkgGold).useful, traitSetCountsOf(pkgGold).filler, pkgGold.secondaries.length
+], ['gold', 6, 3, 9])
+check('抽取：金档有用 6 条 id 互不重复', new Set(pkgGold.secondaries.filter(s => s.kind === 'useful').map(s => s.id)).size, 6)
+check('抽取：金档凑数 3 条 id 互不重复', new Set(pkgGold.secondaries.filter(s => s.kind === 'filler').map(s => s.id)).size, 3)
+check('抽取：凑数 = 该一级固定绑定的 3 条（皮糙肉厚 → 耐痛 / 抗打 / 娇气）', pkgGold.secondaries.filter(s => s.kind === 'filler').map(s => s.name), ['耐痛 +20（此人极能忍痛）', '抗打 +10（此人经得起摔打）', '娇气 −10（此人不惯受疼）'])
+check('抽取：金档凑数不消耗 rng（与灰档同一级时凑数完全一致）', rollTraitPackageV2(rngSeq([0, 0, 0, 0, 0, 0])).secondaries.filter(s => s.kind === 'filler').map(s => s.id), pkgGold.secondaries.filter(s => s.kind === 'filler').map(s => s.id))
+check('抽取：金档 6 条有用全在「皮糙肉厚」的体魄池（核心 + 体魄 tag）', pkgGold.secondaries.filter(s => s.kind === 'useful').every(s => USEFUL_BY_TAG['体魄'].includes(s.id)), true)
+check('抽取：同 rng 序列两次结果一致（可复现）', rollTraitPackageV2(rngSeq([0, 0.99, 0, 0, 0, 0, 0, 0, 0, 0, 0])), pkgGold)
+check('抽取：凑数不会混进有用位（前 useful 条全是 useful）', pkgGold.secondaries.slice(0, 6).every(s => s.kind === 'useful'), true)
+// 遍历 64 个一级：每个一级的金档包裹都成立（核心必出 + 6 有用 + 3 凑数）
+let packagesValid = true
+let seenPrimaries = new Set()
+for (let i = 0; i < 64; i++) {
+  const p = rollTraitPackageV2(rngSeq([0, 0.999, i / 64 + 1e-9, 0, 0, 0, 0, 0, 0, 0, 0]))
+  if (!p) { packagesValid = false; break }
+  seenPrimaries.add(p.primary.id)
+  const primary = PRIMARY_BY_ID[p.primary.id]
+  const useful = p.secondaries.filter(s => s.kind === 'useful')
+  const coreOk = useful[0]?.id === primary.core
+  const uniq = new Set(useful.map(s => s.id)).size === useful.length
+  const fillersOk = JSON.stringify(p.secondaries.filter(s => s.kind === 'filler').map(s => s.id)) === JSON.stringify(primary.fillers)
+  if (!(coreOk && uniq && fillersOk && useful.length === 6 && p.secondaries.length === 9 && p.quality === 'gold')) {
+    packagesValid = false
+    break
+  }
+}
+check('抽取：64 个一级各抽一次金档，全部满足「核心必出 + 6 有用不重复 + 3 条绑定凑数」', packagesValid, true)
+check('抽取：轮流 64 个 rng 位置覆盖到 64 条一级', seenPrimaries.size, 64)
+
+// ================= 六、统计校核（2 万次） =================
+const rng = lcg(20261223)
+const N = 20000
+const bands = {}
+let hit = 0
+let usefulTotal = 0
+let fillerTotal = 0
+let coreHit = 0
+let bad = 0
+for (let i = 0; i < N; i++) {
+  const pkg = rollTraitPackageV2(rng)
+  if (!pkg) continue
+  hit += 1
+  bands[pkg.quality] = (bands[pkg.quality] || 0) + 1
+  const c = traitSetCountsOf(pkg)
+  usefulTotal += c.useful
+  fillerTotal += c.filler
+  if (pkg.secondaries[0]?.id === PRIMARY_BY_ID[pkg.primary.id]?.core) coreHit += 1
+  if (c.unknown !== 0 || c.filler !== 3 || c.useful !== QUALITY_BAND_BY_KEY[pkg.quality].useful) bad += 1
+}
+check('统计：过门率 ≈ 0.1（2 万次，±0.5pp）', Math.abs(hit / N - 0.1) < 0.005, true)
+check('统计：期望有用 0.211 条/子嗣（±0.01）', Math.abs(usefulTotal / N - 0.211) < 0.01, true)
+check('统计：期望凑数 0.300 条/子嗣（±0.01）', Math.abs(fillerTotal / N - 0.3) < 0.01, true)
+check('统计：核心必出率 100%', coreHit, hit)
+check('统计：所有包裹条数 / 组成合法', bad, 0)
+check('统计：六档都抽到过', ['gray', 'white', 'green', 'blue', 'purple', 'gold'].every(k => (bands[k] || 0) > 0), true)
+check('统计：品质单调递减（灰 > 白 > 绿 > 蓝 > 紫 > 金）', (() => {
+  const order = ['gray', 'white', 'green', 'blue', 'purple', 'gold'].map(k => bands[k] || 0)
+  return order.every((v, i) => i === 0 || order[i - 1] > v)
+})(), true)
+check('统计：灰档占比 ≈ 40%（±3pp）', Math.abs((bands.gray || 0) / hit - 0.4) < 0.03, true)
+check('统计：金档占比 ≈ 1%（±0.5pp）', Math.abs((bands.gold || 0) / hit - 0.01) < 0.005, true)
+
+// ================= 七、结算 · 统一软上限 =================
+check('软上限：公式 0 条 = 0 / cap 非法 = 0 / raw 负 = 0', [
+  applyTraitSoftCapOf(0, 2), applyTraitSoftCapOf(0.4, 0), applyTraitSoftCapOf(-1, 2)
+], [0, 0, 0])
+check('软上限：raw = cap → 63.2%', Math.round(applyTraitSoftCapOf(2, 2) / 2 * 1000) / 10, 63.2)
+check('软上限：修行加速 20/40/60 条（练气 cap 2，m 2%）→ 36% / 66% / 90%', [
+  p0(effectiveTraitBonusOf({ id: 'u_cultivation', count: 20, realmTier: 'qi' })),
+  p0(effectiveTraitBonusOf({ id: 'u_cultivation', count: 40, realmTier: 'qi' })),
+  p0(effectiveTraitBonusOf({ id: 'u_cultivation', count: 60, realmTier: 'qi' }))
+], [36, 66, 90])
+check('软上限：按境界 cap（修行加速 60 条 练气 < 筑基 < 金丹 < 元婴）', (() => {
+  const v = TRAIT_REALM_KEYS.map(tier => effectiveTraitBonusOf({ id: 'u_cultivation', count: 60, realmTier: tier }))
+  return v.every((x, i) => i === 0 || x > v[i - 1])
+})(), true)
+check('软上限：未知境界回落练气档', effectiveTraitBonusOf({ id: 'u_cultivation', count: 20, realmTier: 'xx' }), effectiveTraitBonusOf({ id: 'u_cultivation', count: 20, realmTier: 'qi' }))
+check('软上限：战力加成与修行同口径', effectiveTraitBonusOf({ id: 'u_combat', count: 20 }), effectiveTraitBonusOf({ id: 'u_cultivation', count: 20 }))
+check('软上限：心法熟练 20 条（cap 1，m 1%）→ 18%', p0(effectiveTraitBonusOf({ id: 'u_art_mind', count: 20 })), 18)
+check('软上限：暴击率 20 条（cap 20pp，m 0.5pp）→ 7.9pp', p1(effectiveTraitBonusOf({ id: 'u_crit_rate', count: 20 })), 7.9)
+check('软上限：暴击伤害 40 条（cap 50pp，m 1pp）→ 27.5pp', p1(effectiveTraitBonusOf({ id: 'u_crit_damage', count: 40 })), 27.5)
+check('软上限：治疗增强 60 条（cap 50pp，m 1pp）→ 34.9pp', p1(effectiveTraitBonusOf({ id: 'u_heal_boost', count: 60 })), 34.9)
+check('软上限：丹药效果 20 条（cap 50%，m 1%）→ 16.5%', p1(effectiveTraitBonusOf({ id: 'u_potion_effect', count: 20 })), 16.5)
+check('软上限：探索产出 20 条（cap 100%，m 2%）→ 33.0%', p1(effectiveTraitBonusOf({ id: 'u_explore_reward', count: 20 })), 33.0)
+check('软上限：探索效率 20 条（减向 −30%，m 0.5%）→ −8.5%', p1(effectiveTraitBonusOf({ id: 'u_explore_speed', count: 20 })), -8.5)
+check('软上限：炼丹反哺 20 条（cap 50pp，m 1pp）→ 16.5pp', p1(effectiveTraitBonusOf({ id: 'u_art_feedback_alchemy', count: 20 })), 16.5)
+check('软上限：炼丹耗时 60 条（减向 −40%，m 0.8%）→ −28.0%', p1(effectiveTraitBonusOf({ id: 'u_art_speedup_alchemy', count: 60 })), -28.0)
+check('软上限：巡视效果 60 条（cap 10pp，m 0.2pp）→ 7.0pp', p1(effectiveTraitBonusOf({ id: 'u_estate_patrol', count: 60 })), 7.0)
+check('软上限：子嗣成年提前 40 条（减向 −20%，m 0.3%）→ −9.0%', p1(effectiveTraitBonusOf({ id: 'u_child_grow', count: 40 })), -9.0)
+check('软上限：受孕率 20 条（cap 30%，m 0.5%）→ 8.5%', p1(effectiveTraitBonusOf({ id: 'u_fertility', count: 20 })), 8.5)
+check('软上限：0 条 = 0', effectiveTraitBonusOf({ id: 'u_cultivation', count: 0 }), 0)
+check('软上限：未知 id = 0', effectiveTraitBonusOf({ id: 'u_nope', count: 5 }), 0)
+check('软上限：凑数 id = 0', effectiveTraitBonusOf({ id: 'k_001', count: 5 }), 0)
+
+// ================= 八、结算 · 特例两类（不走软上限） =================
+check('岗位：1 条 = +10% / 3 条 = +30% / 4 条仍 +30%（同岗封顶）', [
+  effectiveTraitBonusOf({ id: 'u_job_miner', count: 1 }),
+  effectiveTraitBonusOf({ id: 'u_job_miner', count: 3 }),
+  effectiveTraitBonusOf({ id: 'u_job_miner', count: 4 })
+], [0.1, 0.3, 0.3])
+check('专精：细类 = +20% / 大类 = +10%（取最高，不随条数涨）', [
+  effectiveTraitBonusOf({ id: 'u_spec_剑', count: 1 }),
+  effectiveTraitBonusOf({ id: 'u_spec_剑', count: 9 }),
+  effectiveTraitBonusOf({ id: 'u_spec_group_melee', count: 3 })
+], [0.2, 0.2, 0.1])
+check('专精：汇总时取最高（剑1.2 + 近战1.1 → 只回 0.2）', (() => {
+  const s = summarizeTraitBonusesOf(['u_spec_剑', 'u_spec_group_melee', 'u_spec_刀'])
+  return [s.specialty.id, Math.round(s.specialty.bonus * 100) / 100, s.channels && Object.keys(s.channels).length]
+})(), ['u_spec_剑', 0.2, 0])
+check('专精：只给大类 → bonus 0.1', summarizeTraitBonusesOf(['u_spec_group_melee']).specialty.bonus, 0.1)
+
+// ================= 九、汇总总账 =================
+check('汇总：同 id 叠加（2 条修行加速 raw = 0.04）', (() => {
+  const s = summarizeTraitBonusesOf(['u_cultivation', { id: 'u_cultivation' }])
+  return [s.channels.u_cultivation.count, Math.round(s.channels.u_cultivation.raw * 1000) / 1000, s.realmTier]
+})(), [2, 0.04, 'qi'])
+check('汇总：凑数 / 未知 id 不进任何通道', (() => {
+  const s = summarizeTraitBonusesOf(['k_001', 'k_160', 'k_191', 'nope', { id: 'u_unknown' }, 'u_bath'])
+  return [Object.keys(s.channels).join(','), s.jobs && Object.keys(s.jobs).length, s.specialty]
+})(), ['u_bath', 0, null])
+check('汇总：岗位分岗累计（矿工 4 条 = +30%，农事 1 条 = +10%）', (() => {
+  const s = summarizeTraitBonusesOf(['u_job_miner', 'u_job_miner', 'u_job_miner', 'u_job_miner', 'u_job_farm'])
+  return [s.jobs.miner.value, s.jobs.farmer.value, s.jobs.miner.count]
+})(), [0.3, 0.1, 4])
+check('汇总：境界参数生效（修行 60 条 元婴 > 练气）', (() => {
+  const a = summarizeTraitBonusesOf(Array(60).fill('u_cultivation'), { realmTier: 'qi' })
+  const b = summarizeTraitBonusesOf(Array(60).fill('u_cultivation'), { realmTier: 'nascent' })
+  return b.channels.u_cultivation.value > a.channels.u_cultivation.value
+})(), true)
+check('汇总：非法境界回落 qi', summarizeTraitBonusesOf(['u_bath'], { realmTier: 'nope' }).realmTier, 'qi')
+check('汇总：空输入不炸', (() => {
+  const s = summarizeTraitBonusesOf(null)
+  return [Object.keys(s.channels).length, s.specialty, Object.keys(s.jobs).length]
+})(), [0, null, 0])
+check('通道 cap 取值：修行按境界 / 普通通道固定 / capByRealm 缺键回落', [
+  traitChannelCapOf(USEFUL_BY_ID.u_cultivation, 'core'),
+  traitChannelCapOf(USEFUL_BY_ID.u_cultivation, 'nope'),
+  traitChannelCapOf(USEFUL_BY_ID.u_crit_rate, 'nascent')
+], [7, 2, 0.2])
+
+// ================= 十、判定助手 =================
+check('判定：有用 / 凑数 / 一级 / 未知', [
+  isUsefulSecondaryOf('u_cultivation'), isUsefulSecondaryOf({ id: 'u_bath' }),
+  isFillerSecondaryOf('k_001'), isFillerSecondaryOf({ id: 'k_160' }),
+  isPrimaryTraitOf('p_f01'), isPrimaryTraitOf({ id: 'p_f64' }),
+  isUsefulSecondaryOf('p_f01'), isFillerSecondaryOf('u_cultivation'), isPrimaryTraitOf('k_001')
+], [true, true, true, true, true, true, false, false, false])
+check('判定：traitSetCountsOf 兼容数组与对象', [
+  traitSetCountsOf(['u_bath', 'k_001']).useful,
+  traitSetCountsOf({ secondaries: [{ id: 'u_bath' }, { id: 'k_001' }, { id: 'zzz' }] }).unknown,
+  traitSetCountsOf(null).total
+], [1, 1, 0])
+check('数据：rollPrimaryTraitOf 两端（rng=0 → p_f01；rng≈1 → p_f64）', [
+  rollPrimaryTraitOf(() => 0).id,
+  rollPrimaryTraitOf(() => 0.999999).id
+], ['p_f01', 'p_f64'])
+
+// ================= 十一、M2 接入（生成 / 洗命 / 岗位 / 成就 / 展示） =================
+// 1) rollOffspring 新制：返回 traitSet、不再返回旧 traits 键
+const rollBase = { rank: 4, fatherTier: 'qi', totalDraws: 5, pityNoRoot: 0 }
+const granted = rollOffspring({ ...rollBase, rng: () => 0.05 })
+check('M2·rollOffspring 写 traitSet（v2）且不再吐 traits 键', [
+  granted.traitSet?.v,
+  granted.traits === undefined,
+  isUsefulSecondaryOf(granted.traitSet.secondaries[0]),
+  isFillerSecondaryOf(granted.traitSet.secondaries[granted.traitSet.secondaries.length - 1])
+], [2, true, true, true])
+// 与灵根脱钩：无灵根（第一抽 0.9）也能过词条门（0.05）拿包
+const seqOf = seq => {
+  let i = 0
+  return () => (i < seq.length ? seq[i++] : 0.99)
+}
+const mortalPack = rollOffspring({ ...rollBase, rng: seqOf([0.9, 0.05, 0.05, 0]) })
+check('M2·无灵根子嗣同样能拿词条包（与灵根脱钩）', [
+  mortalPack.hasRoot,
+  mortalPack.traitSet?.primary?.id,
+  traitSetCountsOf(mortalPack.traitSet).useful
+], [false, 'p_f01', 1])
+
+// 2) 洗命只洗灵根：rollWashedProfileOf 结果不含 traits / traitSet，不消耗词条 rng
+const washed = rollWashedProfileOf(() => 0.05)
+check('M2·洗命只洗灵根（结果无 traits / traitSet，不改词条）', [
+  washed.hasRoot,
+  'traits' in washed,
+  'traitSet' in washed,
+  washed.rootCount
+], [true, false, false, 1])
+// 确定性：洗命消耗 rng 次数 = 纯灵根档案（与 rollRootProfile 逐位一致）
+let washCalls = 0
+const washCountRng = () => {
+  washCalls += 1
+  return 0.05
+}
+const washedAgain = rollWashedProfileOf(washCountRng)
+check('M2·洗命与纯灵根档案同 rng 消耗（不多抽词条）', [
+  washedAgain.quality,
+  washCalls > 0 && !('traits' in washedAgain)
+], [washed.quality, true])
+
+// 3) 子嗣侧岗位：traitSet 岗位二级 +10%/条、同岗 3 条封顶、被夺走不计；老档旧 traits 仍兼容
+const jobChildV2 = { job: 'miner', traitSet: { secondaries: [{ id: 'u_job_miner', kind: 'useful' }] } }
+check('M2·岗位加成读 traitSet（矿工 +10%）', familyJobBonusOf(jobChildV2, 'miner'), 0.1)
+check(
+  'M2·岗位对不上 / 被夺走 = 0',
+  [
+    familyJobBonusOf(jobChildV2, 'farmer'),
+    familyJobBonusOf(
+      { traitSet: { secondaries: [{ id: 'u_job_miner', kind: 'useful', robbed: true }] } },
+      'miner'
+    )
+  ].join('/'),
+  '0/0'
+)
+const stackedMiner = {
+  traitSet: { secondaries: Array.from({ length: 4 }, () => ({ id: 'u_job_miner', kind: 'useful' })) }
+}
+check('M2·同岗岗位二级 3 条封顶（4 条仍 +30%）', Number(familyJobBonusOf(stackedMiner, 'miner').toFixed(6)), 0.3)
+check(
+  'M2·岗位加成兼容老档 traits（t_hale 矿工 +10%）',
+  familyJobBonusOf({ job: 'miner', traits: [TRAIT_CATALOG.t_hale] }, 'miner'),
+  0.1
+)
+check(
+  'M2·排班偏好：traitSet 岗位二级优先，其次老 traits',
+  [
+    preferredFamilyJobIdOf(jobChildV2),
+    preferredFamilyJobIdOf({ traits: [TRAIT_CATALOG.t_hale] }),
+    preferredFamilyJobIdOf({ traits: [] })
+  ].join('/'),
+  'miner/miner/'
+)
+const prefList = [
+  { job: null, traits: [], traitSet: { secondaries: [{ id: 'u_job_farm', kind: 'useful' }] } }
+]
+assignFamilyJobsOf(prefList, 3650 * 86400)
+check('M2·自动排班把带农事词条的凡人排到农事岗', prefList[0].job, 'farmer')
+
+// 4) 岗位期望加成：新制派生值（各岗 > 0，且 = 岗位数 × 期望包内本岗条数 × 单条 m）
+const jobFormulaOk = SECONDARY_USEFUL.filter(e => e.jobId).every(
+  e =>
+    Math.abs(familyJobExpectedBonusOf(e.jobId) - 6 * expectedJobSecondaryCountOf(e.jobId) * e.m) < 1e-12 &&
+    familyJobExpectedBonusOf(e.jobId) > 0
+)
+check('M2·岗位期望加成 = 岗位数 × 期望包内本岗条数 × 单条 m（v2，6 岗全正）', jobFormulaOk, true)
+check(
+  'M2·岗位期望（v2）远低于旧制 2.857%/人（10% 过门 × 157 条摊薄）',
+  familyJobExpectedBonusOf('miner') < 0.001,
+  true
+)
+
+// 5) 出生成就：新制「有词条 = traitSet」「双词条 = 有用 ≥2」「传说 = 金档」
+const packOf = (gate, band, primary, seed = 0.5) => {
+  let i = 0
+  const seq = [gate, band, primary]
+  return rollTraitPackageV2(() => (i < seq.length ? seq[i++] : seed))
+}
+const whitePack = packOf(0.0, 0.5, 0.0) // 白档 useful=2
+const goldPack = packOf(0.0, 0.995, 0.0) // 金档 useful=6
+check('M2·品质档抽取：白档 2 条有用 / 金档 6 条有用', [
+  traitSetCountsOf(whitePack).useful,
+  traitSetCountsOf(goldPack).useful,
+  goldPack.quality
+], [2, 6, 'gold'])
+const baseCounters = () => {
+  const c = buildBirthCountersOf([])
+  return c
+}
+const achWhite = evaluateOffspringAchievementsOf({ hasRoot: false, traitSet: whitePack, motherId: '' }, baseCounters())
+const achGold = evaluateOffspringAchievementsOf({ hasRoot: false, traitSet: goldPack, motherId: '' }, baseCounters())
+const achNone = evaluateOffspringAchievementsOf({ hasRoot: false, traitSet: null, motherId: '' }, baseCounters())
+check(
+  'M2·成就：白档 → 首位词条 + 首位双词条（非传说）',
+  [achWhite.includes('first_trait'), achWhite.includes('first_dual_trait'), achWhite.includes('first_legend_trait')].join('/'),
+  'true/true/false'
+)
+check(
+  'M2·成就：金档 → 首位传说词条',
+  [achGold.includes('first_legend_trait'), achGold.includes('first_dual_trait')].join('/'),
+  'true/true'
+)
+check('M2·成就：无词条包（traitSet null）不触发词条成就', achNone.filter(id => id.includes('trait')).length, 0)
+
+// 6) 展示助手：有用带数值、凑数带属性注脚、摘要行
+check('M2·展示：修行加速 +2% / 专精 ×1.2', [
+  traitSecondaryEffectTextOf('u_cultivation'),
+  traitSecondaryEffectTextOf(SECONDARY_USEFUL.find(e => e.unit === 'specialty').id)
+].join('|'), '+2%|剑装备 ×1.2')
+check(
+  'M2·展示：凑数整条文本 = 属性 ± 数值（注脚）',
+  traitSecondaryEffectTextOf(goldPack.secondaries[goldPack.secondaries.length - 1].id).includes('（'),
+  true
+)
+const view = traitSetViewOf(goldPack)
+check('M2·展示：traitSetViewOf 一级 + 品质色带 + 二级条目', [
+  view.primaryName === goldPack.primary.name,
+  view.toneClass,
+  view.secondaries.length === 6 + 3,
+  view.secondaries.filter(s => s.kind === 'useful').every(s => s.label.includes('（')),
+  view.secondaries.filter(s => s.kind === 'filler').every(s => s.text === '')
+].join('/'), 'true/ui-tier-gold/true/true/true')
+check('M2·展示：一行摘要', traitSetSummaryTextOf(whitePack), '【白】皮糙肉厚（二级 5 条）')
+
+// 7) 陨落提示：新制不返还词条
+check(
+  'M2·陨落提示不写词条（traits=0）',
+  formatFallText({ deaths: [{ name: '桂一', realm: '练气三层' }], cultivation: 120, traits: 0 }).rollCall,
+  '返还：修为 +120'
+)
+
+// 8) 旧制 rollTraitList 保留不删（老档 / 回放仍需）
+check('M2·旧制 rollTraitList 仍可用（top = 4 条）', rollTraitList({ quality: 'top', rng: () => 0.3 }).length, 4)
+
+// ================= 十二、M3 抢夺 / 桂冈词条面板 =================
+// 1) 默认形状：新档 / 新子嗣显式带字段（老档缺字段由 deepMerge 默认 + 读档归一化兜底）
+check('M3·默认：新档 practice.robbedTraits = []', buildInitialPractice().robbedTraits, [])
+check('M3·默认：newOffspring().traitsRobbed = false / traitSet = null / traits = []', [
+  newOffspring().traitsRobbed,
+  newOffspring().traitSet,
+  newOffspring().traits
+], [false, null, []])
+
+// 2) 校验 + 记录构造
+const robChild = {
+  id: 'c_0001',
+  name: '桂一',
+  status: 'alive',
+  traitSet: {
+    v: 2,
+    quality: 'white',
+    primary: { id: 'p_f01', name: '皮糙肉厚' },
+    secondaries: [
+      { id: 'u_final_damage_reduce', name: '最终减伤', kind: 'useful' },
+      { id: 'k_001', name: '耐痛 +20（此人极能忍痛）', kind: 'filler', stat: '耐痛', value: 20, note: '此人极能忍痛' },
+      { id: 'u_job_miner', name: '矿工产出', kind: 'useful' }
+    ]
+  }
+}
+const cloneChild = c => JSON.parse(JSON.stringify(c))
+const robOk = validateRobTraitOf(robChild, 'u_final_damage_reduce')
+check('M3·校验：活着的子嗣 + 二级存在 → 可夺', [robOk.ok, robOk.secondary.id], [true, 'u_final_damage_reduce'])
+const recUseful = buildRobbedTraitRecordOf({ child: robChild, secondary: robOk.secondary, robbedAt: 12 })
+check('M3·记录：有用二级字段完整（uid / kind / channel / target / value / 来源）', recUseful, {
+  uid: 'c_0001::u_final_damage_reduce',
+  id: 'u_final_damage_reduce',
+  name: '最终减伤',
+  kind: 'useful',
+  channel: 'u_final_damage_reduce',
+  target: 'gang',
+  value: 0.005,
+  fromChildId: 'c_0001',
+  fromChildName: '桂一',
+  fromPrimaryId: 'p_f01',
+  fromPrimaryName: '皮糙肉厚',
+  robbedAt: 12
+})
+const recFiller = buildRobbedTraitRecordOf({ child: robChild, secondary: 'k_001', robbedAt: 12 })
+check('M3·记录：凑数二级无 channel / target / value', [
+  recFiller.kind, recFiller.channel, recFiller.target, recFiller.value, recFiller.name
+], ['filler', null, null, null, '耐痛 +20（此人极能忍痛）'])
+const recChildOnly = buildRobbedTraitRecordOf({ child: robChild, secondary: 'u_job_miner', robbedAt: 12 })
+check('M3·记录：仅子嗣可用的有用二级仍标 useful，target = child', [
+  recChildOnly.kind, recChildOnly.target, recChildOnly.channel, recChildOnly.value
+], ['useful', 'child', 'u_job_miner', 0.1])
+const recSpec = buildRobbedTraitRecordOf({ child: robChild, secondary: 'u_spec_剑', robbedAt: 12 })
+check('M3·记录：专精二级 value = 系数 1.2', [recSpec.kind, recSpec.value, recSpec.channel], ['useful', 1.2, 'u_spec_剑'])
+check('M3·拒绝：已陨落 / 已故 / 已夺过 / 旧制无 traitSet', [
+  validateRobTraitOf({ ...robChild, status: 'fallen' }, 'k_001').code,
+  validateRobTraitOf({ ...robChild, status: 'passed_away' }, 'k_001').code,
+  validateRobTraitOf({ ...robChild, traitsRobbed: true }, 'k_001').code,
+  validateRobTraitOf({ id: 'c_old', status: 'alive', traits: [TRAIT_CATALOG.t_hale] }, 'u_bath').code,
+  validateRobTraitOf(null, 'u_bath').code
+].join('/'), 'dead/dead/used/legacy/not_found')
+check('M3·拒绝：子嗣没有该二级 / 该条已标 robbed', [
+  validateRobTraitOf(robChild, 'u_nope').code,
+  (() => {
+    const c = cloneChild(robChild)
+    c.traitSet.secondaries[0].robbed = true
+    return validateRobTraitOf(c, 'u_final_damage_reduce').code
+  })()
+].join('/'), 'missing/robbed')
+
+// 3) 夺取后子嗣侧加成当场失效（岗位 +10% → 0；排班偏好清空；每子嗣 1 次）
+const jobChild = {
+  id: 'c_0002',
+  name: '桂二',
+  status: 'alive',
+  job: 'miner',
+  traitSet: {
+    v: 2,
+    quality: 'gray',
+    primary: { id: 'p_f04', name: '筋骨天成' },
+    secondaries: [
+      { id: 'u_job_miner', name: '矿工产出', kind: 'useful' },
+      { id: 'k_010', name: '根骨 +20（此人根骨奇佳）', kind: 'filler' }
+    ]
+  }
+}
+const jobBefore = [familyJobBonusOf(jobChild, 'miner'), preferredFamilyJobIdOf(jobChild)]
+const marked = markSecondaryRobbedOf(jobChild, 'u_job_miner')
+check('M3·夺取后子嗣侧加成归零（岗位 +10% → 0，排班偏好清空）', [
+  jobBefore,
+  marked,
+  familyJobBonusOf(jobChild, 'miner'),
+  preferredFamilyJobIdOf(jobChild),
+  jobChild.traitsRobbed,
+  jobChild.traitSet.secondaries[0].robbed
+], [[0.1, 'miner'], true, 0, null, true, true])
+check('M3·夺过后该子嗣再夺（换一条）被拒 used', validateRobTraitOf(jobChild, 'k_010').code, 'used')
+
+// 4) 记录：孙辈聚合层预留 fromChildId='aggregate'
+const aggRec = buildRobbedTraitRecordOf({ child: null, secondary: { id: 'k_001' } })
+check('M3·记录：fromChildId 允许 aggregate 占位（批次 21 预留）', [
+  aggRec.uid, aggRec.fromChildId, aggRec.fromChildName, aggRec.kind, aggRec.name
+], ['aggregate::k_001', 'aggregate', '', 'filler', '耐痛 +20（此人极能忍痛）'])
+
+// 5) 桂冈侧汇总：按桂冈 realmTier 的 cap 走软上限、同 id 可叠、凑数 / 子嗣专用不进通道
+const robRecs = (pairs) =>
+  pairs.flatMap(([id, n = 1]) =>
+    Array.from({ length: n }, () => buildRobbedTraitRecordOf({ child: robChild, secondary: id, robbedAt: 1 }))
+  )
+const recCultivation = robRecs([['u_cultivation', 1]])
+const emptyGang = summarizeGangRobbedTraitsOf([], { realmTier: 'qi' })
+check('M3·桂冈汇总：空表 → 无通道 / 无专精 / 境界 qi', [
+  Object.keys(emptyGang.channels).length, emptyGang.specialty, emptyGang.realmTier
+], [0, null, 'qi'])
+const oneCult = summarizeGangRobbedTraitsOf(recCultivation, { realmTier: 'qi' })
+check('M3·桂冈汇总：1 条修行加速按练气 cap 2 走软上限', [
+  oneCult.channels.u_cultivation.count,
+  oneCult.channels.u_cultivation.raw,
+  oneCult.channels.u_cultivation.cap,
+  oneCult.channels.u_cultivation.value
+], [1, 0.02, 2, effectiveTraitBonusOf({ id: 'u_cultivation', count: 1, realmTier: 'qi' })])
+const twentyCult = summarizeGangRobbedTraitsOf(robRecs([['u_cultivation', 20]]), { realmTier: 'qi' })
+check('M3·桂冈汇总：同 id 20 条可叠（raw 0.4 → 36.3%）', [
+  twentyCult.channels.u_cultivation.count,
+  p0(twentyCult.channels.u_cultivation.value),
+  traitChannelValueTextOf(twentyCult.channels.u_cultivation)
+], [20, 36, '+36.3%'])
+const tierVals = TRAIT_REALM_KEYS.map(
+  tier =>
+    summarizeGangRobbedTraitsOf(robRecs([['u_cultivation', 60]]), { realmTier: tier }).channels.u_cultivation
+      .value
+)
+check(
+  'M3·桂冈汇总：60 条按桂冈大境界 cap 单调（练气 < 筑基 < 金丹 < 元婴）',
+  tierVals.every((v, i) => i === 0 || v > tierVals[i - 1]),
+  true
+)
+check(
+  'M3·桂冈汇总：非法境界回落练气档',
+  summarizeGangRobbedTraitsOf(recCultivation, { realmTier: 'nope' }).realmTier,
+  'qi'
+)
+const childOnlyGang = summarizeGangRobbedTraitsOf(
+  robRecs([['u_job_miner', 3], ['u_child_lifespan', 2], ['k_001', 3]]),
+  { realmTier: 'core' }
+)
+check('M3·桂冈汇总：凑数 / 仅子嗣条目不进任何通道（岗位不进桂冈）', [
+  Object.keys(childOnlyGang.channels).length,
+  childOnlyGang.specialty
+], [0, null])
+const specGang = summarizeGangRobbedTraitsOf(
+  robRecs([['u_spec_剑', 3], ['u_spec_group_melee', 1]]),
+  { realmTier: 'qi' }
+)
+check('M3·桂冈汇总：专精取最高不叠乘（3 条剑 + 1 条近战 → 剑 ×1.2，count 3）', [
+  specGang.specialty.id,
+  specGang.specialty.value,
+  specGang.specialty.count,
+  specGang.channels.u_spec_剑.value,
+  specGang.channels.u_spec_group_melee === undefined,
+  traitChannelValueTextOf(specGang.specialty)
+], ['u_spec_剑', 0.2, 3, 0.2, true, '剑装备 ×1.2'])
+const mixedGang = summarizeGangRobbedTraitsOf(
+  robRecs([['u_cultivation', 2], ['u_combat', 1], ['k_001', 1]]),
+  { realmTier: 'qi' }
+)
+check('M3·桂冈汇总：多通道各自汇总（修行 / 战力分开、凑数忽略）', Object.keys(mixedGang.channels).sort(), [
+  'u_combat',
+  'u_cultivation'
+])
+
+// 6) 面板视图：生效中 / 仅展示
+const viewRob = robbedTraitsViewOf([recUseful, recFiller, recChildOnly, recSpec, null, { id: '' }])
+check('M3·面板视图：生效中 / 仅展示拆分（非法条目跳过）', [viewRob.active.length, viewRob.displayOnly.length], [2, 2])
+check('M3·面板视图：生效中带数值与来源', [
+  viewRob.active[0].name,
+  viewRob.active[0].effectText,
+  viewRob.active[0].label,
+  viewRob.active[0].fromChildName,
+  viewRob.active[0].fromPrimaryName,
+  viewRob.active[1].effectText
+], ['最终减伤', '+0.5pp', '最终减伤（+0.5pp）', '桂一', '皮糙肉厚', '剑装备 ×1.2'])
+check('M3·面板视图：凑数只展示 / 子嗣专用标桂冈不生效', [
+  viewRob.displayOnly[0].kind,
+  viewRob.displayOnly[0].note,
+  viewRob.displayOnly[0].effectText,
+  viewRob.displayOnly[1].kind,
+  viewRob.displayOnly[1].note
+], ['filler', '仅展示', '', 'useful', '仅子嗣可用，桂冈不生效'])
+check('M3·效果文本：有用带数值 / 凑数仅展示 / 子嗣专用仅展示', [
+  robbedEffectTextOf('u_cultivation'),
+  robbedEffectTextOf('u_crit_rate'),
+  robbedEffectTextOf('k_001'),
+  robbedEffectTextOf('u_job_miner'),
+  robbedEffectTextOf('u_spec_剑')
+], ['+2%', '+0.5pp', '仅展示', '仅展示（仅子嗣可用）', '剑装备 ×1.2'])
+check('M3·通道文本：pct / pp / 减向 / 专精 / 空值', [
+  traitChannelValueTextOf(twentyCult.channels.u_cultivation),
+  traitChannelValueTextOf(
+    summarizeGangRobbedTraitsOf(robRecs([['u_crit_rate', 20]]), { realmTier: 'qi' }).channels.u_crit_rate
+  ),
+  traitChannelValueTextOf(
+    summarizeGangRobbedTraitsOf(robRecs([['u_explore_speed', 20]]), { realmTier: 'qi' }).channels
+      .u_explore_speed
+  ),
+  traitChannelValueTextOf(specGang.specialty),
+  traitChannelValueTextOf(null)
+], ['+36.3%', '+7.9pp', '−8.5%', '剑装备 ×1.2', ''])
+
+// 7) 读档归一化（老档缺字段 / 脏档 / 去重，合法条目原引用不丢）
+check('M3·归一化：缺字段 / null → []', [normalizeRobbedTraitsOf(undefined), normalizeRobbedTraitsOf(null)], [[], []])
+const dirtyRob = [recUseful, null, { id: '' }, { id: 'u_bath', fromChildId: 'c_9' }, { ...recUseful }, 'junk']
+const cleanedRob = normalizeRobbedTraitsOf(dirtyRob)
+check('M3·归一化：丢非法 / 补 uid / 按 uid 去重、合法条目原样保留', [
+  cleanedRob.length,
+  cleanedRob[0] === recUseful,
+  cleanedRob[1].uid,
+  cleanedRob[1].id,
+  cleanedRob[0].robbedAt
+], [2, true, 'c_9::u_bath', 'u_bath', 12])
+const keepRecs = [recUseful, recFiller]
+check(
+  'M3·归一化：合法数组原引用不变、字段全保留（读档迁移不丢）',
+  normalizeRobbedTraitsOf(keepRecs).every((t, i) => t === keepRecs[i]) &&
+    Object.keys(normalizeRobbedTraitsOf(keepRecs)[0]).length === 12,
+  true
+)
+
+// 8) TraitSetView 被夺标记
+const viewRobSet = traitSetViewOf({
+  quality: 'gray',
+  primary: { id: 'p_f40', name: '性瘾' },
+  secondaries: [
+    { id: 'u_fertility', name: '受孕率', kind: 'useful', robbed: true },
+    { id: 'k_001', name: '耐痛 +20（此人极能忍痛）', kind: 'filler' }
+  ]
+})
+check('M3·TraitSetView：被夺条目标 robbed = true（UI 划线 + 已夺）', [
+  viewRobSet.secondaries[0].robbed,
+  viewRobSet.secondaries[1].robbed
+], [true, false])
+
+// ================= 十一、静态扫描 =================
+const dataSrc = readFileSync(join(root, 'src/plugins/traitSystemData.js'), 'utf8')
+const rollSrc = readFileSync(join(root, 'src/plugins/traitRoll.js'), 'utf8')
+check('静态：数据表零 import', /^\s*import\s/m.test(dataSrc), false)
+check('静态：数据表不碰 Vue / Pinia / store', [/from ['"]vue['"]/.test(dataSrc), /pinia/.test(dataSrc), /stores\//.test(dataSrc)], [false, false, false])
+check('静态：traitRoll 只 import traitSystemData', (rollSrc.match(/^\s*import\s/gm) || []).length, 1)
+check('静态：traitRoll 不碰 Vue / Pinia / store', [/from ['"]vue['"]/.test(rollSrc), /pinia/.test(rollSrc), /stores\//.test(rollSrc)], [false, false, false])
+check('静态：traitRoll 不读 Math.random 作为默认参数以外的隐式随机（显式 rng 参数）', /rng\s*=\s*Math\.random/.test(rollSrc), true)
+
+// ================= 输出 =================
+if (LIST) {
+  for (const label of labels) console.log(`[LIST] ${label}`)
+  console.log(`\n共 ${labels.length} 条断言`)
+  process.exit(0)
+}
+
+const width = Math.max(...results.map(r => r.label.length), 10)
+console.log('\n词条系统 v2 断言（Step 5 · M1：数据表 / 抽取 / 软上限 / 静态扫描）\n')
+for (const r of results) {
+  const mark = r.ok ? '  ok  ' : ' FAIL '
+  console.log(`[${mark}] ${r.label.padEnd(width)} ${JSON.stringify(r.actual)}`)
+}
+const passed = results.length - failures
+console.log(`\n${passed}/${results.length} 通过`)
+if (failures > 0) {
+  console.error(`\n${failures} 条断言失败\n`)
+  process.exit(1)
+}
+console.log('全部通过 ✅\n')
+if (skipped) console.log(`（${skipped} 条被 VERIFY_FILTER 跳过）`)

@@ -13,7 +13,7 @@
 
     2026-10-17 新增：
       · 每个子嗣可改名（手输 / 随机 / 保留默认名）
-      · 洗命符：消耗 1 张重抽灵根数量/属性/本命/词条（无灵根子嗣不能洗）
+      · 洗命符：消耗 1 张重抽灵根数量/属性/本命（词条不变；无灵根子嗣不能洗）
   -->
   <n-modal
     :show="births.length > 0"
@@ -80,12 +80,11 @@
                 <template v-if="c.hasRoot">
                   <n-text>灵根：{{ c.rootCount }} 系（{{ elementNames(c.roots) }}）</n-text>
                   <n-text>本命：{{ fateLabelOf(c) }}</n-text>
-                  <n-text>词条：{{ (c.traits || []).map(t => t.name).join('、') || '无' }}</n-text>
                   <n-text strong type="primary">该子嗣加成 +{{ (bonusOf(c) * 100).toFixed(1) }}%</n-text>
 
                   <n-space align="center" justify="space-between">
                     <n-text depth="3" style="font-size: 12px">
-                      洗命重抽灵根（数量与属性）、本命、词条；无灵根子嗣不能洗
+                      洗命重抽灵根（数量与属性）与本命；词条不变，无灵根子嗣不能洗
                     </n-text>
                     <n-button
                       size="tiny"
@@ -98,7 +97,12 @@
                     </n-button>
                   </n-space>
                 </template>
-                <n-text v-else depth="3">无灵根 —— 没有本命与词条，不提供修炼加成</n-text>
+                <n-text v-else depth="3">无灵根 —— 没有本命，不提供修炼加成</n-text>
+                <!-- 词条 v2（2026-12-23）：凡人与修士同池，词条不挂在「有灵根」下面 -->
+                <n-text v-if="c.traitSet">
+                  词条：<TraitSetView :trait-set="c.traitSet" />
+                </n-text>
+                <n-text v-else>词条：{{ legacyTraitTextOf(c) }}</n-text>
                 <n-text depth="3">母：{{ c.motherName }}</n-text>
               </n-space>
             </n-card>
@@ -127,6 +131,7 @@
     fateLabelOf
   } from '../plugins/innerCourt'
   import { FATE_CHARM, OFFSPRING_GENDER_META } from '../plugins/innerCourtData'
+  import TraitSetView from './TraitSetView.vue'
   import { ELEMENTS } from '../plugins/wuxing'
 
   const playerStore = usePlayerStore()
@@ -147,6 +152,8 @@
   /** 本批新增 = 本批子嗣的**原始**加成之和（P12.7；不套软上限，与顶部总加成区分） */
   const batchBonus = computed(() => births.value.reduce((sum, c) => sum + bonusOf(c), 0))
   const elementNames = roots => (roots || []).map(e => ELEMENTS[e] || e).join('/')
+  /** 旧制（老档）词条一行；新制走 `TraitSetView` */
+  const legacyTraitTextOf = c => (c.traits || []).map(t => t.name).join('、') || '无'
 
   // ---------- 改名 ----------
   /** 每个子嗣一份名字草稿；默认就是出生时给的「桂天 X」（姓 + 辈分字 + 单字名） */

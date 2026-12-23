@@ -154,10 +154,11 @@ export const formatObituaryText = ({ wives = [], offspring = [], offline = false
  * ```
  * 陨落 · 2 人
  * 桂某某（练气三层）、某某（凡人）
- * 返还：修为 +120 · 词条 3 条
+ * 返还：修为 +120
  * ```
  *
  * 同一结算周期内合并成一条；跨周期各出一条，不堆叠。
+ * 词条 v2（2026-12-23）：陨落不再返还词条，`traits` 只在 >0 时才附加（兼容老调用方）。
  */
 export const formatFallText = ({ deaths = [], cultivation = 0, traits = 0 } = {}) => {
   const list = (deaths || []).filter(Boolean)
@@ -167,7 +168,7 @@ export const formatFallText = ({ deaths = [], cultivation = 0, traits = 0 } = {}
   return {
     title: `陨落 · ${list.length} 人`,
     message: list.map(d => `${d.name}（${d.realm || '凡人'}）`).join('、'),
-    rollCall: `返还：修为 +${gained} · 词条 ${traitCount} 条`
+    rollCall: traitCount > 0 ? `返还：修为 +${gained} · 词条 ${traitCount} 条` : `返还：修为 +${gained}`
   }
 }
 

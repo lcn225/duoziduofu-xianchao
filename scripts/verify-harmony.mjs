@@ -1226,15 +1226,27 @@ check(
   noRoot.quality === null && noRoot.rootCount === 0 && noRoot.roots.length === 0 && noRoot.fate === null,
   true
 )
-// P60（2026-10-31）：凡人也有词条 —— 从 21 条的凡人池抽 1 条（岗位 6 + 闲趣 15）
-check('★凡人抽 1 条词条（P60）', noRoot.traits.length, 1)
+// 词条 v2（2026-12-23）：与灵根脱钩，凡人与修士同池，1/10 过门；新出生只写 traitSet（不再有旧 traits）
+check('★词条 v2：未过 1/10 门 → traitSet 为 null（rng 0.9）', noRoot.traitSet, null)
+/** 顺序 rng：按给定序列返回（用尽后恒 0.99） */
+const seqRngOf = seq => {
+  let i = 0
+  return () => (i < seq.length ? seq[i++] : 0.99)
+}
+// 第 1 抽 0.9 → 无灵根；第 2 抽 0.05 过词条门 → 灰档（0.05）→ 一级 F01 皮糙肉厚（0.0）
+const mortalTrait = rollOffspring({ ...p4qi, rng: seqRngOf([0.9, 0.05, 0.05, 0]) })
 check(
-  '★凡人词条只来自凡人池（岗位 / 闲趣）',
-  MORTAL_TRAIT_POOL.some(t => t.id === noRoot.traits[0].id),
-  true
+  '★词条 v2：凡人也能拿词条包（与灵根脱钩）',
+  `${mortalTrait.hasRoot}/${mortalTrait.traitSet?.v}/${mortalTrait.traitSet?.primary?.id}`,
+  'false/2/p_f01'
 )
+check('词条 v2：灰档 = 1 条有用（核心）+ 3 条凑数', mortalTrait.traitSet.secondaries.length, 4)
 const withRoot = rollOffspring({ ...p4qi, rng: () => 0.05 })
-check('有灵根时至少 1 个词条', withRoot.traits.length >= 1, true)
+check(
+  '★词条 v2：修士 rng 0.05 过门 → traitSet v2（核心 + 凑数 3）',
+  `${withRoot.traitSet?.v}/${withRoot.traitSet?.secondaries?.length}/${withRoot.traits === undefined}`,
+  '2/4/true'
+)
 check('有灵根时本命非空', withRoot.fate !== null, true)
 check('  该分支品质为极品（rng 0.05 连抽金属 → 单灵根）', withRoot.quality, 'top')
 
@@ -3281,9 +3293,14 @@ check(
 check('聚合讣告：只有子嗣也出标题', formatObituaryText({ offspring: ['桂一'] }).title, '今日寿终 · 子嗣 1 人')
 check('聚合讣告：没人不出横幅', formatObituaryText({}).title, '')
 check(
-  '★陨落横幅：返还修为 + 词条条数',
+  '★陨落横幅：返还修为 + 词条条数（老调用方带 traits 时照旧）',
   formatFallText({ deaths: [{ name: '桂一', realm: '练气三层' }], cultivation: 120, traits: 3 }).rollCall,
   '返还：修为 +120 · 词条 3 条'
+)
+check(
+  '★陨落横幅（词条 v2）：不返还词条时只写修为',
+  formatFallText({ deaths: [{ name: '桂一', realm: '练气三层' }], cultivation: 120, traits: 0 }).rollCall,
+  '返还：修为 +120'
 )
 check(
   '★有喜仍是「叮」',

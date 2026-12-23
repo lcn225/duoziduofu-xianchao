@@ -345,6 +345,22 @@
         </div>
       </section>
 
+      <!-- 词条 v2 · M3：桂冈词条面板入口（抢夺来的二级按通道生效；单开弹窗，条目会攒到几百条） -->
+      <section class="zone">
+        <div class="zone-head">
+          <span class="zone-title">桂冈词条</span>
+          <n-button size="small" type="primary" secondary @click="showGangTraits = true">
+            打开词条面板（{{ robbedCount }} 条）
+          </n-button>
+        </div>
+        <div class="zone-body">
+          <span class="hint">
+            从在世子嗣身上夺取的二级词条在此生效（按桂冈当前大境界走各通道软上限，与子嗣侧互不挤占）；
+            每个子嗣限夺一条，入口在子嗣详情卡的词条列表里。
+          </span>
+        </div>
+      </section>
+
       <section v-if="legacyTraits.length" class="zone">
         <div class="zone-head">
           <span class="zone-title">传承词条</span>
@@ -363,8 +379,8 @@
               </n-tag>
             </n-space>
             <span class="hint">
-              子嗣陨落 / 寿终时把自身词条交给桂冈，可叠加；与子嗣加成共用同一条软上限
-              （练气 +200% / 筑基 +400% / 金丹 +700%）。
+              旧制传承：子嗣陨落 / 寿终时曾把自身词条交给桂冈（可叠加，与子嗣加成共用同一条软上限）；
+              词条新制已改为从在世子嗣身上夺取，此处不再新增，仅保留既往获得的词条。
             </span>
           </n-space>
         </div>
@@ -435,6 +451,9 @@
         <div class="danlun-detail-source">· {{ playerStore.danLun.source }}</div>
       </div>
     </n-modal>
+
+    <!-- 词条 v2 · M3：桂冈词条面板（抢夺来的二级列表 + 通道汇总） -->
+    <GangTraitsPanel v-model:show="showGangTraits" />
   </n-layout>
 </template>
 
@@ -447,6 +466,7 @@
   import LogPanel from '../components/LogPanel.vue'
   import HarmonyRadar from '../components/HarmonyRadar.vue'
   import SwitchList from '../components/SwitchList.vue'
+  import GangTraitsPanel from '../components/GangTraitsPanel.vue'
   import {
     QI_ARTS,
     QI_ART_MAP,
@@ -480,6 +500,9 @@
   const logRef = ref(null)
   /** 丹论全文弹窗（2026-11-06） */
   const showDanLun = ref(false)
+  /** 桂冈词条面板（词条 v2 · M3，2026-12-23） */
+  const showGangTraits = ref(false)
+  const robbedCount = computed(() => (playerStore.practice?.robbedTraits || []).length)
 
   /** #47 炼体引导：按药浴池进度说明当前从哪吃料（纯展示，不参与判定） */
   const bathGuideText = computed(() => {

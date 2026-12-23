@@ -505,13 +505,12 @@ export const actions = {
     }
   },
 
-  /** 子嗣陨落：标记 fallen（不删条目），写英烈祠，返还修为 + 词条 */
+  /** 子嗣陨落：标记 fallen（不删条目），写英烈祠，返还修为（词条 v2 起不返还词条，见 `markOffspringFallen`） */
   recordSecretRealmDeaths(deaths = [], floor = 0) {
     if (!deaths.length) return
     const children = new Map((this.offspring?.list || []).map(c => [c.id, c]))
     const banner = []
     let returnedTotal = 0
-    let traitTotal = 0
     for (const death of deaths) {
       const child = children.get(death.refId)
       if (!child || child.status === 'fallen' || child.status === 'passed_away') continue
@@ -522,7 +521,6 @@ export const actions = {
         killerName: death.killerName || null
       })
       if (!marked) continue
-      traitTotal += marked.traits || 0
       this.secretRealm.shrine.push({
         id: child.id,
         name: child.name,
@@ -547,7 +545,7 @@ export const actions = {
     }
     // 一个结算周期只出一条（不同周期各出一条，不跨周期合并、不堆叠）
     if (banner.length) {
-      emitNotice({ kind: 'fall', deaths: banner, cultivation: returnedTotal, traits: traitTotal })
+      emitNotice({ kind: 'fall', deaths: banner, cultivation: returnedTotal, traits: 0 })
     }
     this.saveData()
   },

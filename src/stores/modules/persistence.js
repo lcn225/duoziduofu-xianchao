@@ -219,6 +219,8 @@ export const actions = {
      * **只动这一条** —— 其余迁移对新档本来就是 no-op（空背包 / 空子嗣 / 默认功法）。
      */
     if (freshStart) this.attributeScaleVersion = 1
+    // 词条 v2 · M3（2026-12-23）：新档显式空表（`buildInitialPractice` 也带默认，双保险）
+    if (freshStart && this.practice) this.practice.robbedTraits = []
 
     // 货币迁移，必须早于任何模块读钱，顺序不能反：
     //   1. 货币 v2（2026-10-20）：四字段折叠成 { secular, spiritual, strategic }；
@@ -293,6 +295,9 @@ export const actions = {
     // 游标抬到「当前周 − 1」（已过去的周不追溯补算）。必须早于离线结算 ——
     // 离线归来后还要再对齐一次（离线块已经结过当前半周，见下方 alignWeekLoopCursor）。
     const weekLoopMigrated = this.migrateWeekLoopState()
+    // 词条 v2 · M3（2026-12-23）：读档归一化 `practice.robbedTraits`（老档缺字段 → []；
+    // 脏档收敛非数组 / 非法条目 / 重复 uid）。不升 SAVE_VERSION。
+    const robbedTraitsMigrated = this.normalizeRobbedTraitsOnLoad()
     if (
       qiArtsMigrated ||
       qiArtPaceMigrated ||
@@ -317,7 +322,8 @@ export const actions = {
       artsV3Migrated ||
       artsV4Migrated ||
       artsV5Migrated ||
-      weekLoopMigrated
+      weekLoopMigrated ||
+      robbedTraitsMigrated
     ) {
       // 读档路径上的落盘一律 force：迁移结果必须当场进库，
       // 不能等节流窗口（这期间玩家可能直接关页，虽然 pagehide 会兜底，但没必要赌）

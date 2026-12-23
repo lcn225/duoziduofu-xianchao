@@ -20,6 +20,7 @@ import {
   offspringDisplayNameOf
 } from '../plugins/innerCourt'
 import { formatAmount } from '../plugins/currency'
+import { traitSetSummaryTextOf } from '../plugins/traitRoll'
 
 /**
  * 子嗣历练日结明细（原 InnerCourt.vue 876-920）。纯行数据，无视图闭包。
@@ -330,10 +331,32 @@ export function createOffspringColumns(deps) {
     {
       title: '词条',
       key: 'traits',
-      width: 180,
+      width: 200,
       ellipsis: { tooltip: true },
-      render: row =>
-        row.hasRoot ? (row.traits || []).map(t => t.name).join('、') || '无' : '—'
+      // 词条 v2（2026-12-23）：新制 `traitSet` 只列一级名 + 品质；老档仍列旧 traits 名。
+      // M3：在世 + 未被夺过的子嗣标「可夺」；已夺标「已夺」；已故置灰不可夺。
+      render: row => {
+        if (row.traitSet) {
+          const summary = traitSetSummaryTextOf(row.traitSet)
+          if (row.status === 'fallen' || row.status === 'passed_away') {
+            return h('span', { style: 'color:#999' }, summary)
+          }
+          if (row.traitsRobbed) {
+            return h('span', { style: 'display:inline-flex;align-items:center;gap:4px' }, [
+              summary,
+              h(NTag, { size: 'tiny', bordered: false }, { default: () => '已夺' })
+            ])
+          }
+          if (row.robbable) {
+            return h('span', { style: 'display:inline-flex;align-items:center;gap:4px' }, [
+              summary,
+              h(NTag, { size: 'tiny', bordered: false, type: 'warning' }, { default: () => '可夺' })
+            ])
+          }
+          return summary
+        }
+        return (row.traits || []).map(t => t.name).join('、') || '无'
+      }
     },
     {
       title: '生母',

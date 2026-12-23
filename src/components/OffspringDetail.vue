@@ -61,8 +61,26 @@
       </n-alert>
 
       <!-- P60：凡人也有词条（岗位 / 闲趣），所以词条一行不再挂在「有灵根」下面 -->
+      <!-- 词条 v2（2026-12-23）：新制子嗣走 `TraitSetView`（一级 + 可展开二级）；老档仍按旧 traits 文本 -->
       <n-descriptions :column="1" size="small" bordered label-placement="left">
-        <n-descriptions-item label="词条">{{ traitNames || '无' }}</n-descriptions-item>
+        <n-descriptions-item label="词条">
+          <TraitSetView v-if="child.traitSet" :trait-set="child.traitSet">
+            <!-- 词条 v2 · M3：桂冈可夺取该子嗣一条二级（每子嗣 1 次；已陨落 / 已故置灰） -->
+            <template #action="{ secondary }">
+              <n-button
+                size="tiny"
+                quaternary
+                type="primary"
+                :disabled="!!robDisabledReasonOf(secondary)"
+                :title="robDisabledReasonOf(secondary)"
+                @click="confirmRob(secondary)"
+              >
+                夺取
+              </n-button>
+            </template>
+          </TraitSetView>
+          <template v-else>{{ traitNames || '无' }}</template>
+        </n-descriptions-item>
       </n-descriptions>
 
       <!-- 修行 / 去处 -->
@@ -131,6 +149,7 @@
 
 <script setup>
   import { computed } from 'vue'
+  import { useDialog, useMessage } from 'naive-ui'
   import { usePlayerStore } from '../stores/player'
   import {
     formatOffspringGrowth,
@@ -143,6 +162,8 @@
     TUNING
   } from '../plugins/innerCourt'
   import { OFFSPRING_GENDER_META } from '../plugins/innerCourtData'
+  import TraitSetView from './TraitSetView.vue'
+  import { robbedEffectTextOf } from '../plugins/traitRoll'
   import { ELEMENTS } from '../plugins/wuxing'
   import { formatAmount } from '../plugins/currency'
   import { buildOffspringUnit, combatPowerOf } from '../plugins/secretRealm'
@@ -247,6 +268,40 @@
       })
       .join('、')
   )
+
+  // ---------- 词条 v2 · M3：夺取（每子嗣 1 次）----------
+  const dialog = useDialog()
+  const message = useMessage()
+
+  /** 不能夺的原因（空串 = 可夺）；已陨落 / 已故 / 已夺过 / 该条已夺 都在按钮上置灰 */
+  const robDisabledReasonOf = secondary => {
+    const c = child.value
+    if (!c) return '—'
+    if (secondary?.robbed) return '这条词条已被夺取'
+    if (c.status === 'fallen') return '已陨落，不能夺取'
+    if (c.status === 'passed_away') return '已故，不能夺取'
+    if (c.traitsRobbed) return '该子嗣的词条已被夺取过一次'
+    return ''
+  }
+
+  const confirmRob = secondary => {
+    const c = child.value
+    if (!c || !secondary || robDisabledReasonOf(secondary)) return
+    const effectText = robbedEffectTextOf(secondary.id)
+    dialog.warning({
+      title: '夺取词条',
+      content:
+        `从 ${c.name} 身上夺走「${secondary.label || secondary.name}」？` +
+        `对桂冈效果：${effectText}。每个子嗣只能夺取一次，夺后该条对子嗣的加成当场失效。`,
+      positiveText: '夺取',
+      negativeText: '取消',
+      onPositiveClick: () => {
+        const res = playerStore.robTraitOf(c.id, secondary.id)
+        if (res?.ok) message.success(res.message)
+        else message.warning(res?.message || '夺取失败')
+      }
+    })
+  }
 
   const realmName = computed(() => child.value?.realmName || '—')
 

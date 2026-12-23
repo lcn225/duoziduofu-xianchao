@@ -15,6 +15,8 @@
 //
 // 存档落点：子嗣对象上的 `achievementIds: string[]`（只存 id，别存对象）。
 
+import { isUsefulSecondaryOf } from './traitRoll.js'
+
 /** 成就在家族树 / 子嗣详情里的展示顺序 */
 export const OFFSPRING_ACHIEVEMENT_CLASSES = [
   { key: 'first', name: '首位' },
@@ -63,8 +65,23 @@ export const offspringAchievementByIdOf = id => ACHIEVEMENT_BY_ID.get(id) || nul
 
 export const offspringAchievementNameOf = id => ACHIEVEMENT_BY_ID.get(id)?.name || id
 
-/** 子嗣词条里有没有传说档（`grade` 只管抽卡，这里只用它分类） */
-const hasLegendTraitOf = traits => (traits || []).some(trait => trait?.grade === 'legend')
+/**
+ * 词条信号（词条 v2 2026-12-23：兼容旧 `traits` 与新 `traitSet`）：
+ *   · count：旧制 = `traits.length`；新制 = `traitSet` 里**有用二级**条数（凑数不算词条）
+ *   · legend：旧制 = 任一条 `grade === 'legend'`；新制 = 品质档 `gold`（金档 = 原传说位）
+ */
+const traitSignalOf = child => {
+  const traits = Array.isArray(child?.traits) ? child.traits : []
+  const set = child?.traitSet && typeof child.traitSet === 'object' ? child.traitSet : null
+  const legacyCount = traits.length
+  const legacyLegend = traits.some(trait => trait?.grade === 'legend')
+  if (!set) return { count: legacyCount, legend: legacyLegend }
+  const useful = (set.secondaries || []).filter(s => isUsefulSecondaryOf(s)).length
+  return {
+    count: legacyCount + useful,
+    legend: legacyLegend || set.quality === 'gold'
+  }
+}
 
 /** 本命品类集合（老档只有 `fate` 单件，兼容读） */
 const fateCategoriesOf = child => {
@@ -116,10 +133,10 @@ export const absorbBirthCountersOf = (counters, child) => {
   const rootCount = Number(child.rootCount) || 0
   if (rootCount >= 2) counters.anyDoubleRoot = true
   if (rootCount >= 3) counters.anyTripleRoot = true
-  const traits = Array.isArray(child.traits) ? child.traits : []
-  if (traits.length > 0) counters.anyTrait = true
-  if (traits.length >= 2) counters.anyDualTrait = true
-  if (hasLegendTraitOf(traits)) counters.anyLegendTrait = true
+  const signal = traitSignalOf(child)
+  if (signal.count > 0) counters.anyTrait = true
+  if (signal.count >= 2) counters.anyDualTrait = true
+  if (signal.legend) counters.anyLegendTrait = true
   const fateCategories = fateCategoriesOf(child)
   if (fateCategories.has('灵兽')) counters.anyBeastFate = true
   if (fateCategories.has('灵植')) counters.anyPlantFate = true
@@ -278,11 +295,11 @@ export const evaluateOffspringAchievementsOf = (child, counters) => {
     if (rootCount >= 3 && !c.anyTripleRoot) ids.push('first_triple_root')
   }
 
-  // ---------- 词条类 ----------
-  const traits = Array.isArray(child.traits) ? child.traits : []
-  if (traits.length > 0 && !c.anyTrait) ids.push('first_trait')
-  if (traits.length >= 2 && !c.anyDualTrait) ids.push('first_dual_trait')
-  if (hasLegendTraitOf(traits) && !c.anyLegendTrait) ids.push('first_legend_trait')
+  // ---------- 词条类（v2：旧 traits 与新 traitSet 合并算） ----------
+  const signal = traitSignalOf(child)
+  if (signal.count > 0 && !c.anyTrait) ids.push('first_trait')
+  if (signal.count >= 2 && !c.anyDualTrait) ids.push('first_dual_trait')
+  if (signal.legend && !c.anyLegendTrait) ids.push('first_legend_trait')
 
   // ---------- 同胞类（只算有 motherId 的：桂冈亲生） ----------
   if (child.motherId) {

@@ -29,10 +29,12 @@ import {
   buildOffspringIndexOf,
   familyJobAgeLimitsOf,
   familyJobExpectedBonusOf,
+  familyJobOutputOf,
   offspringDeathSecondsOf,
   recoveryDaysOf
 } from '../src/plugins/innerCourt.js'
 import { buildInitialOffspring, newOffspring } from '../src/plugins/innerCourtData.js'
+import { expectedJobSecondaryCountOf } from '../src/plugins/traitRoll.js'
 import {
   birthCountersSnapshotOf,
   buildBirthCountersOf,
@@ -918,12 +920,25 @@ aliveCtx.offspringPopulationCap = 34
 check('getter：未达上限（个体 + 人口层 < cap）', innerCourtGetters.offspringAtPopulationCap.call(aliveCtx), false)
 
 // ================= 八、家族工作 / 税收人口（第 3 节 · 二） =================
-const JOB_EB = (6 * 0.1) / 21
+// 词条 v2（2026-12-23）：岗位期望加成改成「1/10 过门 × 期望包内本岗条数 × 单条 m」派生（各岗不同）
+const jobEBCheckOk = FAMILY_JOBS.every(
+  job =>
+    Math.abs(familyJobExpectedBonusOf(job.id) - 6 * expectedJobSecondaryCountOf(job.id) * 0.1) < 1e-12
+)
+const JOB_EB = familyJobExpectedBonusOf('steward')
 const EB1 = 1 + JOB_EB
-check('岗位：期望词条加成 = 岗位数 × 单岗词条效果 ÷ 凡人词条池（6 × 0.1 ÷ 21）', [
-  Number(familyJobExpectedBonusOf('steward').toFixed(6)),
-  FAMILY_JOBS.every(job => Math.abs(familyJobExpectedBonusOf(job.id) - JOB_EB) < 1e-9)
-], [Number(JOB_EB.toFixed(6)), true])
+check(
+  '岗位：期望词条加成 = 岗位数 × 期望包内本岗条数 × 单条 +10%（v2，按岗派生）',
+  `${familyJobExpectedBonusOf('steward') > 0}/${jobEBCheckOk}`,
+  'true/true'
+)
+/** 六岗各 1 人时某通道的原始日产出（与结算同一组真源：基础产出 × 各岗期望加成） */
+const jobOutSumOf = (field, multDays = 1) =>
+  FAMILY_JOBS.reduce((sum, job) => {
+    const out = familyJobOutputOf(job)
+    const mult = 1 + familyJobExpectedBonusOf(job.id)
+    return sum + (Number(out[field]) || 0) * mult * multDays
+  }, 0)
 check('岗位：年龄门槛与逐人同源（上工 10 岁 / 女性 14 岁外嫁）', familyJobAgeLimitsOf(), {
   minAge: 10,
   femaleMaxAge: 14
@@ -969,8 +984,8 @@ settleBase.totalAlive = 6
 settleBase.cohorts = [
   { branchNo: 1, generation: 2, gender: 'male', ages: { 20: 6 }, marriedAges: {}, phaseMean: 0 }
 ]
-const spirRaw1 = (0.5 + 5 + 2 + 2) * EB1
-const herbRaw1 = 1 * EB1
+const spirRaw1 = jobOutSumOf('spiritual')
+const herbRaw1 = jobOutSumOf('herbs')
 const settle1 = settlePopulationJobsOf(settleBase, { days: 1, rotation: 0 })
 check('岗位：6 人按 6 岗各 1 人结算（现银取整，灵石 / 灵植入余数）', [
   settle1.workers,
@@ -983,7 +998,7 @@ check('岗位：6 人按 6 岗各 1 人结算（现银取整，灵石 / 灵植�
 ], [
   6,
   1,
-  Math.round(150 * EB1),
+  Math.round(jobOutSumOf('secular')),
   Math.floor(spirRaw1),
   Math.floor(herbRaw1),
   Number((spirRaw1 - Math.floor(spirRaw1)).toFixed(6)),
@@ -997,12 +1012,12 @@ check('岗位：结算不改入参（原层 jobs 仍空 / 余数仍 0）', [
 ], [0, 0, 0, 0])
 const spirRaw2 = spirRaw1 * 2
 const settle2 = settlePopulationJobsOf(settleBase, { days: 2, rotation: 0 })
-check('岗位：多天一次结算与逐日入余数等价（2 天现银 309 / 灵石凑整 19 + 余 0.5429）', [
+check('岗位：多天一次结算与逐日入余数等价（2 天现银 / 灵石凑整 + 余数）', [
   settle2.output.secular,
   settle2.output.spiritual,
   Number(settle2.layer.jobProgress.spiritual.toFixed(4))
 ], [
-  Math.round(300 * EB1),
+  Math.round(jobOutSumOf('secular', 2)),
   Math.floor(spirRaw2),
   Number((spirRaw2 - Math.floor(spirRaw2)).toFixed(4))
 ])
@@ -1039,10 +1054,10 @@ check('日结：层启用时家族工作按人数自动结算（入账 / 岗位�
   jobStore.gained.length > 0
 ], [
   6,
-  Math.round(150 * EB1),
+  Math.round(jobOutSumOf('secular')),
   Math.floor(spirRaw1),
   Math.floor(herbRaw1),
-  Math.round(150 * EB1),
+  Math.round(jobOutSumOf('secular')),
   Math.floor(spirRaw1),
   1,
   true,
@@ -1077,8 +1092,8 @@ check('getter：家族工作汇总计入人口层（可安排 / 当值 / 六岗�
   6,
   6,
   [1, 1, 1, 1, 1, 1],
-  Number((150 * EB1).toFixed(2)),
-  Number((9.5 * EB1).toFixed(2)),
+  Number(jobOutSumOf('secular').toFixed(2)),
+  Number(jobOutSumOf('spiritual').toFixed(2)),
   true
 ])
 
@@ -1476,22 +1491,32 @@ settleSevenLayer.totalAlive = 7
 settleSevenLayer.cohorts = [
   { branchNo: 1, generation: 2, gender: 'male', ages: { 20: 7 }, marriedAges: {}, phaseMean: 0 }
 ]
+/** 某天 n 人、给定 rotation 下某通道的原始产出（六岗按各自期望加成加权；与结算同真源） */
+const jobDayOutOf = (n, rotation, field) => {
+  const counts = assignPopulationJobsOf(n, { rotation })
+  return FAMILY_JOBS.reduce((sum, job) => {
+    const out = familyJobOutputOf(job)
+    const mult = 1 + familyJobExpectedBonusOf(job.id)
+    return sum + (Number(out[field]) || 0) * mult * (Number(counts[job.id]) || 0)
+  }, 0)
+}
 const s5Seven = settlePopulationJobsOf(settleSevenLayer, { workableByDay: [7, 7], rotation: 0 })
-const s5SevenSpir = accrueSpiritual([9.5 * EB1, 10 * EB1])
+const s5SevenSpir = accrueSpiritual([jobDayOutOf(7, 0, 'spiritual'), jobDayOutOf(7, 1, 'spiritual')])
 check('块精算：workableByDay 逐日轮换余数岗位（7 人两日：庄头 2 → 账房 2）', [
   s5Seven.workers,
   s5Seven.layer.jobs.steward,
   s5Seven.layer.jobs.accountant,
   s5Seven.layer.jobs.farmer
 ], [7, 1, 2, 1])
-check('块精算：现银逐日取整累加（round(300×EB1) + round(150×EB1)）', s5Seven.output.secular,
-  Math.round(300 * EB1) + Math.round(150 * EB1))
+check('块精算：现银逐日取整累加（逐日 round 后相加）', s5Seven.output.secular,
+  Math.round(jobDayOutOf(7, 0, 'secular')) + Math.round(jobDayOutOf(7, 1, 'secular')))
 check('块精算：灵石逐日进位（与逐日结算同口径）', [
   s5Seven.output.spiritual,
   Number(s5Seven.layer.jobProgress.spiritual.toFixed(6))
 ], [s5SevenSpir.out, Number(s5SevenSpir.carry.toFixed(6))])
 const s5Grow = settlePopulationJobsOf(settleBase, { workableByDay: [3, 6], rotation: 0 })
-const s5GrowSpir = accrueSpiritual([5.5 * EB1, 9.5 * EB1])
+const s5GrowSpir = accrueSpiritual([jobDayOutOf(3, 0, 'spiritual'), jobDayOutOf(6, 1, 'spiritual')])
+const s5GrowHerbs = jobDayOutOf(3, 0, 'herbs') + jobDayOutOf(6, 1, 'herbs')
 check('块精算：块内上工数逐日变化（3 人 → 6 人：末日岗位 / 现银 / 灵石 / 灵植）', [
   s5Grow.workers,
   s5Grow.layer.jobs.steward,
@@ -1503,9 +1528,9 @@ check('块精算：块内上工数逐日变化（3 人 → 6 人：末日岗位 
   6,
   1,
   1,
-  Math.round(150 * EB1) * 2,
+  Math.round(jobDayOutOf(3, 0, 'secular')) + Math.round(jobDayOutOf(6, 1, 'secular')),
   s5GrowSpir.out,
-  Math.floor(EB1 + 1e-9)
+  Math.floor(s5GrowHerbs + 1e-9)
 ])
 const s5Tail = settlePopulationJobsOf(settleBase, { workableByDay: [6, 3, 2], rotation: 0 })
 check('块精算：workers 取末日值 / jobs 为末日排岗（第 3 日 rotation=2：商队 + 矿场各 1）', [

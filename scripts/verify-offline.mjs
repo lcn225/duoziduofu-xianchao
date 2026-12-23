@@ -38,6 +38,7 @@ import {
   secretRunDaysOf
 } from '../src/plugins/offlineSimulation.js'
 import { TUNING as EXP_TUNING, createExplorationSession } from '../src/plugins/exploration.js'
+import { FAMILY_JOBS, familyJobExpectedBonusOf, familyJobOutputOf } from '../src/plugins/innerCourt.js'
 import { locations } from '../src/plugins/locations.js'
 import { MAX_TICK_REAL_SECONDS } from '../src/plugins/gameClock.js'
 import { calibrationParty } from './lib/sim-party.mjs'
@@ -1875,8 +1876,12 @@ check('阶段 C：封地块拿到活跃索引的人口（42）', landingCalls.es
 
   s5Court.beginOfflineCourtIndex(0)
   s5Court.settleOfflineBlock({ from: 0, to: 10 * DAY, days: 10 })
-  // 6 人六岗各 1：每日灵石期望 = (0.5 + 5 + 2 + 2) × (1 + 6×0.1/21)，逐日进位
-  const perDaySpiritual = 9.5 * (1 + (6 * 0.1) / 21)
+  // 6 人六岗各 1：每日灵石期望 = Σ_岗位 基础灵石 × (1 + 该岗期望词条加成)，逐日进位
+  // （词条 v2：各岗期望加成按新制派生，见 `familyJobExpectedBonusOf`）
+  const perDaySpiritual = FAMILY_JOBS.reduce((sum, job) => {
+    const out = familyJobOutputOf(job)
+    return sum + (Number(out.spiritual) || 0) * (1 + familyJobExpectedBonusOf(job.id))
+  }, 0)
   let carry = 0
   let expectedSpiritual = 0
   for (let i = 0; i < 10; i += 1) {

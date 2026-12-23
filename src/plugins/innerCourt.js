@@ -41,6 +41,14 @@ import { playerFates, playerElements, artCoverage } from './harmony.js'
 import { QI_ART_MAP } from './cultivationData.js'
 // 气运轮盘（2026-11-24）：离线索引要维护「出生成就」计数器（块内 O(1) 判定）
 import { buildBirthCountersOf, absorbBirthCountersOf } from './offspringAchievements.js'
+// 词条 v2（2026-12-23）：新出生子嗣换新制（一级 + 二级包），旧 `rollTraitList` 留给老档/断言
+import {
+  rollTraitPackageV2,
+  effectiveTraitBonusOf,
+  usefulEntryOf,
+  usefulJobEntryOf,
+  expectedJobSecondaryCountOf
+} from './traitRoll.js'
 // P17：子嗣本命从统一物品池抽（四池底材快照，同系列不重复、灵气可重复；
 // 灵根 = 本命 fateElement 去重集合，3 件木系本命 = 单木灵根）
 import { rollFateSet, fatesFromRoots, clampFateTiers } from './items.js'
@@ -1511,7 +1519,10 @@ const specialtyTraitOf = (trait, grade) => ({
 })
 
 /**
- * 第二步之二：词条（同档内不重复）。
+ * 第二步之二（**旧制 · 词条 v1**）：词条（同档内不重复）。
+ *
+ * ⚠ 2026-12-23 词条 v2 起，新出生子嗣改走 `rollTraitPackageV2`（`rollOffspring` 已切）；
+ *   本函数**保留不删**，只供老档口径 / 旧断言与回放用，新代码不要再调用它分配词条。
  *
  * - 无灵根（凡人）→ 从 `MORTAL_TRAIT_POOL` 抽 `TUNING.traits.mortalDraws` 条；
  * - 有灵根 → 按品质抽 `TRAIT_POOL`，并把**专精**按概率插进稀有 / 传说槽。
@@ -1591,8 +1602,8 @@ export const rollFate = ({ rng = Math.random } = {}) =>
  * 保底优先于掷骰，且掷骰总是先执行（不短路），保证 rng 的消耗次数稳定 ——
  * 否则同一条随机序列在不同保底状态下会走到不同的分支，没法写确定性断言。
  *
- * @returns {{hasRoot, quality, rootCount, roots, fate, traits}}
- *          无灵根时 quality/rootCount/roots/fate/traits 全为空值
+ * @returns {{hasRoot, quality, rootCount, roots, fate, traitSet}}
+ *          无灵根时 quality/rootCount/roots/fate 全为空值；`traitSet` 与灵根脱钩（凡人与修士同池）
  */
 export const rollOffspring = ({
   rank = 1,
@@ -1616,14 +1627,14 @@ export const rollOffspring = ({
     guaranteed || pityHit || roll < rootChanceOf({ rank, fatherTier, rootBonus })
 
   if (!hasRoot) {
-    // P60（2026-10-31）：凡人也有词条 —— 从 21 条的凡人池抽 1 条（岗位 / 闲趣）
+    // 词条 v2（2026-12-23）：与灵根脱钩、凡人与修士同池 —— 1/10 过门（不看的 hasRoot / 本命）
     return {
       hasRoot: false,
       quality: null,
       rootCount: 0,
       roots: [],
       fate: null,
-      traits: rollTraitList({ quality: 'low', hasRoot: false, rng })
+      traitSet: rollTraitPackageV2(rng)
     }
   }
 
@@ -1656,12 +1667,13 @@ export const rollOffspring = ({
     fates,
     // 兼容旧字段：UI 还没全部改成多本命前，fate = 第一件
     fate: fates[0] || null,
-    traits: rollTraitList({ quality, rng })
+    traitSet: rollTraitPackageV2(rng)
   }
 }
 
 /**
- * 洗命（P15.5(a)）：重抽**灵根数量 + 属性 + 本命 + 词条**。
+ * 洗命（P15.5(a)）：重抽**灵根数量 + 属性 + 本命**。
+ * 词条 v2（2026-12-23 拍板）：词条不再随洗命重抽（`rollWashedProfileOf` 只调这里）。
  * 不碰 `hasRoot` —— 无灵根子嗣根本不能洗（store 层会拒绝）。
  * 品质由数量派生，所以不需要单独返回/重抽。
  */
@@ -1698,13 +1710,11 @@ export const shouldAutoWashOf = ({ hasRoot, rootCount, charms }) =>
   !!hasRoot && (Number(rootCount) || 0) > AUTO_WASH_MAX_ROOTS && (Number(charms) || 0) > 0
 
 /**
- * 单次洗命的结果 = 灵根档案 + 词条。
- * 与 `rerollOffspringFortune` 完全同口径，只是抽成一个函数供自动循环复用。
+ * 单次洗命的结果 = **只重抽灵根档案（数量 + 属性 + 本命）**。
+ * 词条 v2（2026-12-23 拍板）：洗命符**只洗灵根不洗词条**，子嗣原有 `traitSet` / 老档 `traits`
+ * 原样保留（调用方也不得改）；与 `rerollOffspringFortune` 共用这一条纯函数。
  */
-export const rollWashedProfileOf = (rng = Math.random) => {
-  const root = rollRootProfile(rng)
-  return { ...root, traits: rollTraitList({ quality: root.quality, rng }) }
-}
+export const rollWashedProfileOf = (rng = Math.random) => rollRootProfile(rng)
 
 /**
  * 自动洗命循环（纯函数，`roll` 可注入 ⇒ 断言里用固定序列就能测）。
@@ -3038,7 +3048,7 @@ export const assignFamilyJobsOf = (list, nowGameSeconds, tuning = TUNING) => {
   }
   const rest = []
   for (const child of idle) {
-    const preferredId = (child.traits || []).find(t => t?.jobId)?.jobId
+    const preferredId = preferredFamilyJobIdOf(child)
     const preferred = preferredId ? jobs.find(job => job.id === preferredId) : null
     if (preferred) assign(child, preferred)
     else rest.push(child)
@@ -3054,8 +3064,23 @@ export const assignFamilyJobsOf = (list, nowGameSeconds, tuning = TUNING) => {
 }
 
 /**
+ * 排班偏好岗位：词条 v2 先读 `traitSet` 的岗位二级（未夺走），老档再读旧 `traits[].jobId`。
+ */
+export const preferredFamilyJobIdOf = child => {
+  for (const s of child?.traitSet?.secondaries || []) {
+    if (!s || s.robbed) continue
+    const entry = usefulEntryOf(s)
+    if (entry?.jobId) return entry.jobId
+  }
+  return (child?.traits || []).find(t => t?.jobId)?.jobId || null
+}
+
+/**
  * 岗位词条加成（P60）：凡人抽到的岗位词条只对**对应岗位**生效，+10%。
  * 没安排岗位 / 词条与岗位对不上 → 0（这是预期行为：抽到闲趣或别岗词条就是没有加成）。
+ *
+ * 词条 v2（2026-12-23）：新子嗣读 `traitSet` 里 `jobId` 匹配的有用二级（被抢走的 `robbed` 不计），
+ * 同岗多条按 `effectiveTraitBonusOf` 的 `maxStacks`（3 条）封顶；老档子嗣仍读旧 `traits`。
  */
 export const familyJobBonusOf = (child, jobId = child?.job) => {
   if (!child || !jobId) return 0
@@ -3064,32 +3089,35 @@ export const familyJobBonusOf = (child, jobId = child?.job) => {
     if (trait?.jobId !== jobId) continue
     sum += traitEffectOf(trait, 'job')
   }
+  const counts = {}
+  for (const s of child.traitSet?.secondaries || []) {
+    if (!s || s.robbed) continue
+    const entry = usefulEntryOf(s)
+    if (entry?.jobId !== jobId) continue
+    counts[entry.id] = (counts[entry.id] || 0) + 1
+  }
+  for (const [id, count] of Object.entries(counts)) {
+    sum += effectiveTraitBonusOf({ id, count })
+  }
   return sum
 }
 
 /**
  * 凡人**期望岗位词条加成**（批次 21 人口层 · 《模块二》§7.4.1）：人口层不逐人存词条，
- * 岗位产出按「每个凡人从 `MORTAL_TRAIT_POOL` 抽 `mortalDraws` 条」的期望折算。
+ * 岗位产出按 ×「新制随机抽一个词条包」的期望折算。
  *
- * ⚠ 自动排班是「**词条优先** → 人数均摊」：抽到本岗词条（+10%）的人一定会被放到对应岗位，
- *   人少均摊只分配剩下没词条 / 词条对不上的人。所以本岗在岗者里「带本岗词条」的占比
- *   = (本岗词条数 × draws / 池大小) ÷ (本岗人数占比 1 / 岗位数)，
- *   即每名在岗凡人的期望加成 = 岗位数 × 本岗词条效果之和 × draws ÷ 池大小。
- *   例：凡人池 21 条 / 6 岗各 1 条 +10% ⇒ 6 × 0.1 ÷ 21 ≈ 2.857%（不是 0.1 ÷ 21）。
- * 与 `familyJobBonusOf` 同源（都读 `traitEffectOf(..., 'job')`），改词条池或岗位数会自动跟随。
+ * 词条 v2（2026-12-23）：每人 1/10 过门 → 品质档 → 64 一级 → 核心必出 + 主 tag 池抽 (n−1) 条。
+ * 某岗位的二级在包里出现的期望条数 = `expectedJobSecondaryCountOf(jobId)`（已含 1/10 过门）。
+ * 自动排班仍是「词条优先 → 人数均摊」：带本岗词条的人先排本岗，因此
+ *   **每名本岗在岗凡人的期望加成 = 岗位数 × 期望包内本岗条数 × 单条加成 m**。
+ * 与 `familyJobBonusOf` 同源（都走 `traitSystemData` 的岗位二级）。
  */
 export const familyJobExpectedBonusOf = (jobId, tuning = TUNING) => {
-  const pool = MORTAL_TRAIT_POOL
-  if (!pool.length) return 0
   const jobs = tuning.familyJobs?.jobs || []
   const jobCount = Math.max(jobs.length, 1)
-  const draws = Math.min(Math.max(Number(tuning.traits?.mortalDraws) || 1, 0), pool.length)
-  let sum = 0
-  for (const trait of pool) {
-    if (trait?.jobId !== jobId) continue
-    sum += traitEffectOf(trait, 'job')
-  }
-  return (sum * draws * jobCount) / pool.length
+  const jobEntry = usefulJobEntryOf(jobId)
+  if (!jobEntry) return 0
+  return jobCount * expectedJobSecondaryCountOf(jobId) * Number(jobEntry.m || 0)
 }
 
 /**

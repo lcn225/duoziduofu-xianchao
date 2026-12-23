@@ -212,6 +212,15 @@ import { mergeRewardsOf } from '../../plugins/explorationExpect.js'
 import { difficultyNameOf, floorBandNameOf } from '../../plugins/secretRealm.js'
 // P62 阶段 L（2026-11-15）：加成 memo 只对影子 store 开放（见文件内 `offspringRawBonusMemo`）
 import { isPlainStore } from './plainStore.js'
+// 词条 v2 · M3（2026-12-23）：抢夺动作 / 桂冈侧汇总 / 读档归一化（纯函数，零 store 依赖）
+import {
+  buildRobbedTraitRecordOf,
+  markSecondaryRobbedOf,
+  normalizeRobbedTraitsOf,
+  robbedTraitsViewOf,
+  summarizeGangRobbedTraitsOf,
+  validateRobTraitOf
+} from '../../plugins/traitRoll.js'
 
 /**
  * 离线活跃索引（P62 阶段 C，2026-11-13 · 《模块九》§3.7）：只活在一次离线重放的同步调用里。
@@ -309,6 +318,8 @@ const foldedBirthSubjectOf = roll => ({
   hasRoot: false,
   rootCount: 0,
   traits: Array.isArray(roll?.traits) ? roll.traits : [],
+  // 词条 v2：折叠出生同样带 traitSet（成就判定读它）
+  traitSet: roll?.traitSet && typeof roll.traitSet === 'object' ? roll.traitSet : null,
   fates: [],
   fate: null,
   motherId: ''
@@ -725,7 +736,15 @@ export const getters = {
       expeditionModeName: expeditionModeNameOf(expeditionModeOf(c)),
       expeditionMapName: expeditionMapOf(c)?.name || '—',
       expeditionEligible: canExpeditionOf(c, this.clockGameTime),
-      injuryDays: Math.max(Math.floor(Number(c.injuryDays) || 0), 0)
+      injuryDays: Math.max(Math.floor(Number(c.injuryDays) || 0), 0),
+      // 词条 v2 · M3：可夺 = 在世 + 新制词条包 + 该子嗣尚未被夺过（每子嗣 1 次）
+      traitsRobbed: !!c.traitsRobbed,
+      robbable:
+        isAliveOffspringOf(c) &&
+        !c.traitsRobbed &&
+        !!c.traitSet &&
+        Array.isArray(c.traitSet.secondaries) &&
+        c.traitSet.secondaries.length > 0
     }))
   },
   rootedOffspring() {
@@ -1055,6 +1074,25 @@ export const getters = {
     return (this.practice?.legacyTraits || [])
       .filter(t => t?.type === 'specialty' && t.specialty)
       .map(t => ({ kind: t.specialty.kind, key: t.specialty.key, coef: t.specialty.coef }))
+  },
+
+  // ---------- 词条 v2 · 桂冈抢夺侧（M3，2026-12-23）----------
+  /**
+   * 桂冈抢来的词条按通道汇总（按桂冈自己的大境界取 cap，与子嗣侧互不挤占）：
+   * `{ [channel]: { channel, id, name, unit, dir, count, raw, cap, value } }`；
+   * 专精条目也落在自己的 channel 下（value = coef − 1，取最高不叠乘）。
+   * 纯子嗣条目（岗位 / 子嗣寿元 / 子嗣成年）不进此表。
+   */
+  gangTraitRawByChannel() {
+    return summarizeGangRobbedTraitsOf(this.practice?.robbedTraits, { realmTier: this.realmTier }).channels
+  },
+  /** 桂冈某通道当前生效加成（已套软上限；专精为 coef − 1；无则 0） */
+  gangTraitBonusOf() {
+    return channel => Number(this.gangTraitRawByChannel?.[channel]?.value) || 0
+  },
+  /** 桂冈词条面板视图：`{ active:[…生效中], displayOnly:[…仅展示（凑数 / 仅子嗣可用）] }` */
+  robbedTraitsView() {
+    return robbedTraitsViewOf(this.practice?.robbedTraits)
   },
 
   // ---------- 侍妾池 ----------
@@ -2304,7 +2342,12 @@ export const actions = {
   },
 
   /**
-   * **陨落 / 寿终的词条返还**（§15.5.4）—— 把子嗣自身的词条交给桂冈，可叠加。
+   * **陨落 / 寿终的词条返还（旧制 v1，已停用）**。
+   *
+   * ⚠ 词条 v2（2026-12-23 拍板）：**已陨落 / 寿终不再返还词条**（只返还修为；
+   *   桂冈的词条来源改成「活着时从子嗣身上抢夺」）。函数本体保留供老档查询 / 旧断言，
+   *   `_retireOffspringAt` 与 `markOffspringFallen` 已不再调用；`practice.legacyTraits`
+   *   里老档已累积的条目照旧生效、不追溯删除。
    *
    * P60 起按通道分流（`type` 字段），每类有自己的消费点：
    *   · `cultivation` → 桂冈修炼速度（与子嗣加成合并套同一条软上限）
@@ -2488,8 +2531,7 @@ export const actions = {
     child.status = 'passed_away'
     child.diedAtSeconds = atSeconds
     child.passedAwayAt = atSeconds
-    // 寿终同样返还词条（凡人没词条，返回 0）
-    this.grantLegacyTraitsOf(child)
+    // 词条 v2（2026-12-23 拍板）：寿终**不再返还词条**，只返修为（见 `grantLegacyTraitsOf` 注释）
     // 单人流水：修士子嗣写「几岁筑基、几岁结丹」（§15.5.2）
     this.pushCourtLog(formatOffspringObituaryOf(child, atSeconds))
   },
@@ -3512,14 +3554,14 @@ export const actions = {
       : { washes: 0, charmsLeft: this.fateCharms, profile: null }
     if (wash.washes && wash.profile) {
       const p = wash.profile
+      // 词条 v2（2026-12-23 拍板）：洗命**只洗灵根** —— 不改 `traits` / `traitSet`
       Object.assign(child, {
         rootCount: p.rootCount,
         roots: p.roots,
         quality: p.quality,
         fates: p.fates,
         // 兼容旧字段：`fate` 只保留第一件
-        fate: p.fates?.[0] || null,
-        traits: p.traits
+        fate: p.fates?.[0] || null
       })
       this.fateCharms = wash.charmsLeft
     }
@@ -3606,13 +3648,58 @@ export const actions = {
   },
 
   /**
-   * 洗命（P15.5(a)）：消耗 1 张洗命符，重抽**灵根数量 + 灵根属性 + 本命 + 词条**。
+   * 词条 v2 · M3（2026-12-23）：从在世子嗣身上夺走一条二级词条（桂冈侧新乘区入口）。
+   *
+   * 规则（已拍板）：
+   *   · 每子嗣 1 次（`child.traitsRobbed`），已陨落 / 已故不能夺，旧制 `t_*` 不可夺；
+   *   · 全部二级可夺：有用 → 桂冈侧生效；凑数 → 只入「仅展示」区（无任何结算）；
+   *   · 子嗣侧该条标 `robbed: true`，`target` 含 `child` 的加成当场失效（岗位已认 `robbed`）；
+   *   · 无全局上限、同 id 可叠（累加进 raw 再按桂冈大境界走软上限）。
+   *
+   * @returns {{ ok:boolean, message:string, entry?:object }}
+   */
+  robTraitOf(childId, secondaryId) {
+    const child = (this.offspring?.list || []).find(c => c.id === childId)
+    const checked = validateRobTraitOf(child, secondaryId)
+    if (!checked.ok) return { ok: false, message: checked.message }
+    const record = buildRobbedTraitRecordOf({
+      child,
+      secondary: checked.secondary,
+      robbedAt: this.gameDay
+    })
+    markSecondaryRobbedOf(child, secondaryId)
+    if (!Array.isArray(this.practice.robbedTraits)) this.practice.robbedTraits = []
+    this.practice.robbedTraits.push(record)
+    this.pushCourtLog(`从 ${child.name} 身上夺走词条「${record.name}」`)
+    this.saveData()
+    return { ok: true, entry: record, message: `已从 ${child.name} 身上夺走「${record.name}」` }
+  },
+
+  /**
+   * 词条 v2 · M3：读档归一化 `practice.robbedTraits`（老档缺字段已由 deepMerge 默认 `[]` 补上）。
+   * 非数组 / 非法条目 / 缺 uid / 重复 uid 在此收敛；返回是否有改动（由 initializePlayer 决定落盘）。
+   */
+  normalizeRobbedTraitsOnLoad() {
+    const p = this.practice
+    if (!p) return false
+    const current = Array.isArray(p.robbedTraits) ? p.robbedTraits : null
+    const next = normalizeRobbedTraitsOf(p.robbedTraits)
+    const same = !!current && current.length === next.length && current.every((t, i) => t === next[i])
+    if (same) return false
+    p.robbedTraits = next
+    return true
+  },
+
+  /**
+   * 洗命（P15.5(a)）：消耗 1 张洗命符，重抽**灵根数量 + 灵根属性 + 本命**。
+   * 词条 v2（2026-12-23 拍板）：**只洗灵根、不洗词条** —— 子嗣原有 `traitSet` / 老档 `traits`
+   * 原样保留（不重抽、不清空）。
    *
    * ⚠ **无灵根子嗣不能洗**（2026-10-18 用户拍板）—— `hasRoot` 不参与重抽，
    *   所以能洗的子嗣洗完后一定仍有灵根（数量至少 1）。
    * ⚠ 品质由灵根数量派生（P15.5(c)），这里改数量后同步写回 `quality` 即可。
    *
-   * @returns {{ ok:boolean, message?:string, rootCount?:number, quality?:string, fate?:object, traits?:array }}
+   * @returns {{ ok:boolean, message?:string, rootCount?:number, quality?:string, fate?:object }}
    */
   rerollOffspringFortune(id) {
     const child = this.offspring?.list?.find(c => c.id === id)
@@ -3620,9 +3707,8 @@ export const actions = {
     if (!child.hasRoot) return { ok: false, message: '无灵根子嗣不能洗命' }
     if ((Number(this.fateCharms) || 0) <= 0) return { ok: false, message: '洗命符不足' }
 
-    // 与自动洗命共用同一次抽取（灵根档案 + 词条），保证两条路逐位同口径
+    // 与自动洗命共用同一次抽取（只含灵根档案，不含词条）
     const root = rollWashedProfileOf()
-    const traits = root.traits || []
     const fates = root.fates || []
 
     child.rootCount = root.rootCount
@@ -3631,16 +3717,14 @@ export const actions = {
     // P17：多本命。`fate` 只保留第一件给旧 UI/老档兼容
     child.fates = fates
     child.fate = fates[0] || null
-    child.traits = traits
 
     this.fateCharms -= 1
     this.pushCourtLog(
       `${child.name} 洗命：${rootCountName(root.rootCount)}，` +
-        `本命 ${fates.map(fate => fate.name).join('、') || '—'}，` +
-        `词条 ${(traits || []).map(t => t.name).join('、') || '无'}`
+        `本命 ${fates.map(fate => fate.name).join('、') || '—'}（词条不变）`
     )
     this.saveData()
-    return { ok: true, rootCount: root.rootCount, quality: root.quality, fates, fate: fates[0] || null, traits }
+    return { ok: true, rootCount: root.rootCount, quality: root.quality, fates, fate: fates[0] || null }
   },
 
   /**
@@ -3669,11 +3753,11 @@ export const actions = {
     child.killerName = killerName || null
     // P62 阶段 C：离线秘境陨落同样要出索引（人口 −1）
     noteOffspringRemovedFromIndex(child)
-    // 陨落即返还词条（凡人没词条）—— 修为返还由秘境结算那侧另记
-    const traits = this.grantLegacyTraitsOf(child)
+    // 词条 v2（2026-12-23 拍板）：**陨落不返还词条**（桂冈只能从活着的子嗣身上抢）；
+    // 修为返还由秘境结算那侧另记（`recordSecretRealmDeaths`）
     this.saveData()
-    // 英烈祠 / 讣告要读这次返还条数
-    return { child, traits }
+    // `traits` 恒 0：保留字段只为兼容旧调用方 / 英烈祠提示文案
+    return { child, traits: 0 }
   },
 
   /** 玩家确认诞生弹窗。队列清空后恢复时间（事件暂停持有者随之释放） */
