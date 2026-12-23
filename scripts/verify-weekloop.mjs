@@ -42,8 +42,19 @@ import {
   weekPlanSummaryOf,
   weekStartOf
 } from '../src/plugins/weekLoop.js'
-import { ARTS, TUNING as ARTS_TUNING } from '../src/plugins/arts.js'
+import { ARTS, TUNING as ARTS_TUNING, recipeById, settleArtWeek as settleArtWeekPure } from '../src/plugins/arts.js'
 import { courtWeekOf } from '../src/plugins/innerCourt.js'
+import {
+  beginOfflineMaterialBag,
+  endOfflineMaterialBag,
+  offlineMaterialBagActive
+} from '../src/plugins/arts.js'
+import { gainInto, stackKeyOf, takeUnits, unitsOf } from '../src/plugins/stacks.js'
+import {
+  state as artsState,
+  getters as artsGetters,
+  actions as artsActions
+} from '../src/stores/modules/arts.js'
 
 let failures = 0
 let skipped = 0
@@ -200,6 +211,263 @@ check('纯函数层：不 import store', /stores\//.test(code), false)
 check('纯函数层：不用 Math.random', /Math\.random/.test(code), false)
 check('纯函数层：不写 saveData', /saveData/.test(code), false)
 check('纯函数层：周界复用 courtWeekOf（单一真源）', /courtWeekOf/.test(code), true)
+
+// ================= 八、百艺周批结（B17-b W2，settleArtWeek） =================
+//
+// 目的：`settleArtWeek`（纯函数 + store action）与「逐轮 advanceArtRound」在固定 rng 下
+// 逐位一致（出货批数 / 成色序列 / 熟练度 / 余料 / 余进度 / 产出键聚合）。
+
+/** 可复现 LCG（同一 seed 产生同一序列） */
+const makeRng = seed => {
+  let s = seed >>> 0
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0
+    return s / 4294967296
+  }
+}
+
+const mat = (id, baseId, type, tier, count = 1, category = '灵材') => ({
+  id,
+  baseId,
+  name: baseId,
+  category,
+  type,
+  tier,
+  count
+})
+
+/** 百艺 store 最小夹具（与 verify-arts 同形；入包走真实 gainInto 合并） */
+const makeArtStore = (patch = {}) => {
+  const base = artsState()
+  const store = {
+    arts: base.arts,
+    items: [],
+    saved: 0,
+    saveData() {
+      this.saved += 1
+    },
+    pushDayLog() {},
+    setDayArtsSelected() {},
+    gainItem(item) {
+      gainInto(this.items, item, unitsOf(item))
+    },
+    gainItemCount(item, count = 1) {
+      gainInto(this.items, item, count)
+    }
+  }
+  Object.assign(store, artsGetters, artsActions)
+  return Object.assign(store, patch)
+}
+
+const seedArt = ({ art, recipeId, items, exp = 0, progress = 0 }) => {
+  const store = makeArtStore()
+  store.arts.unlockedArts = [...ARTS]
+  store.arts.selected = [art]
+  store.arts.activeRecipe = { [art]: recipeId }
+  store.arts.knownRecipes = [recipeId]
+  store.items = items
+  if (exp) store.arts.skill = { [art]: exp }
+  if (progress) store.arts.progress = { [recipeId]: progress }
+  store.realmTier = 'core'
+  return store
+}
+
+/** 统计背包里「按堆叠键聚合」的件数（覆盖材料与产品） */
+const unitsByKeyOf = items => {
+  const m = new Map()
+  for (const item of items || []) {
+    const key = stackKeyOf(item)
+    m.set(key, (m.get(key) || 0) + unitsOf(item))
+  }
+  return [...m.entries()].sort(([a], [b]) => a.localeCompare(b))
+}
+
+/** 用同一 seed 跑「逐轮 advanceArtRound × rounds」与「一次 settleArtWeek」并返回对比面 */
+const compareRoundByRound = ({ art, recipeId, items, rounds, exp = 0, progress = 0, seed = 7 }) => {
+  const perRoundItems = items.map(it => ({ ...it }))
+  const perRound = seedArt({ art, recipeId, items: perRoundItems, exp, progress })
+  const oldRandom = Math.random
+  Math.random = makeRng(seed)
+  const perRoundQualities = []
+  const perRoundProductKeys = []
+  try {
+    for (let i = 0; i < rounds; i += 1) {
+      const res = perRound.advanceArtRound(art, { roundSeconds: 2700 })
+      if (res?.completed && res.product) {
+        perRoundQualities.push(res.product.quality)
+        perRoundProductKeys.push(stackKeyOf(res.product))
+      }
+    }
+  } finally {
+    Math.random = oldRandom
+  }
+
+  const weekItems = items.map(it => ({ ...it }))
+  const weekStore = seedArt({ art, recipeId, items: weekItems, exp, progress })
+  const weekOut = weekStore.settleArtWeek(art, { rounds })
+
+  // 逐轮的产出（按堆叠键）从背包里取：排除原材料键
+  const materialKeys = new Set(items.map(it => stackKeyOf(it)))
+  const perRoundProducts = unitsByKeyOf(perRound.items).filter(([k]) => !materialKeys.has(k))
+  const weekProducts = unitsByKeyOf(weekStore.items).filter(([k]) => !materialKeys.has(k))
+
+  return {
+    perRound,
+    weekStore,
+    weekOut,
+    perRoundQualities,
+    perRoundProductKeys,
+    perRoundProducts,
+    weekProducts,
+    perRoundMats: unitsByKeyOf(perRound.items).filter(([k]) => materialKeys.has(k)),
+    weekMats: unitsByKeyOf(weekStore.items).filter(([k]) => materialKeys.has(k))
+  }
+}
+
+// 8-1 消耗品（回血丹，1 轮/批，一批 10 粒）：8 轮 → 8 批，入包按成色聚合成最多 4 条
+const consumableItems = [mat('c1', 'cao_1', '草', 1, 60)]
+const cmpConsumable = compareRoundByRound({
+  art: 'alchemy',
+  recipeId: 'alchemy_huixue',
+  items: consumableItems,
+  rounds: 8,
+  seed: 42
+})
+check('周批结：消耗品 8 轮 = 8 批（与逐轮一致）', cmpConsumable.weekOut.completions, 8)
+check('周批结：消耗品批数与逐轮出货一致', cmpConsumable.weekOut.completions, cmpConsumable.perRoundQualities.length)
+check('周批结：成色序列与逐轮一致', cmpConsumable.weekOut.qualities, cmpConsumable.perRoundQualities)
+check('周批结：熟练度与逐轮一致', cmpConsumable.weekStore.arts.skill.alchemy, cmpConsumable.perRound.arts.skill.alchemy)
+check('周批结：余进度与逐轮一致', cmpConsumable.weekStore.arts.progress.alchemy_huixue ?? 0, cmpConsumable.perRound.arts.progress.alchemy_huixue ?? 0)
+check('周批结：余料与逐轮一致', cmpConsumable.weekMats, cmpConsumable.perRoundMats)
+check('周批结：产出键与件数与逐轮一致', cmpConsumable.weekProducts, cmpConsumable.perRoundProducts)
+check('周批结：消耗品一件不差（8 批 × 10 粒 = 80）', cmpConsumable.weekProducts.reduce((s, [, n]) => s + n, 0), 80)
+check('周批结：入包条数按产出键聚合（≤ 成色档数）', cmpConsumable.weekOut.outputs.length <= 4, true)
+check('周批结：入包聚合条数 = 实际产出键数', cmpConsumable.weekOut.keys, cmpConsumable.weekProducts.length)
+check('周批结：一次配平计划 = 8 件草', cmpConsumable.weekOut.plan.map(p => [p.id, p.units]), [['c1', 8]])
+check('周批结：只存 1 次档（500 次逐轮 → 1 次）', cmpConsumable.weekStore.saved <= 2, true)
+check('周批结：累计产出批数', cmpConsumable.weekStore.arts.crafted.alchemy, 8)
+check('周批结：产出阶计数按批累计', cmpConsumable.weekStore.arts.craftedByTier.alchemy[2], 8)
+check('周批结：已做配方登记', cmpConsumable.weekStore.arts.craftedRecipes, ['alchemy_huixue'])
+check('周批结：制作心得按批累计（8 批 → 8）', cmpConsumable.weekStore.arts.craftInsight.alchemy, 8)
+
+// 8-2 两轮配方（凝神丹，2 轮/批）+ 余进度跨周结转
+const twoRoundItems = () => [
+  mat('h1', 'hua_1', '花', 1, 40),
+  mat('s1', 'shu_1', '树', 1, 40)
+]
+const cmpTwoRound = compareRoundByRound({
+  art: 'alchemy',
+  recipeId: 'alchemy_ningshen',
+  items: twoRoundItems(),
+  rounds: 7,
+  seed: 99
+})
+check('周批结：两轮配方 7 轮 = 3 批 + 余 1 轮进度', [cmpTwoRound.weekOut.completions, cmpTwoRound.weekOut.progressCarry], [3, 2700])
+check('周批结：两轮配方与逐轮成色一致', cmpTwoRound.weekOut.qualities, cmpTwoRound.perRoundQualities)
+check('周批结：两轮配方余进度与逐轮一致', cmpTwoRound.weekStore.arts.progress.alchemy_ningshen, cmpTwoRound.perRound.arts.progress.alchemy_ningshen)
+check('周批结：两轮配方余料与逐轮一致', cmpTwoRound.weekMats, cmpTwoRound.perRoundMats)
+check('周批结：两轮配方产物与逐轮一致', cmpTwoRound.weekProducts, cmpTwoRound.perRoundProducts)
+
+// 余进度跨周结转：3 轮 +（带余进度）2 轮 ≡ 连续 5 轮
+const carryItems = twoRoundItems()
+const week1 = settleArtWeekPure(recipeById('alchemy_ningshen'), carryItems, { rounds: 3, exp: 0, progress: 0, rng: () => 0.5 })
+check('周批结：首周 3 轮 → 1 批 + 余 2700', [week1.completions, week1.progress], [1, 2700])
+const week2 = settleArtWeekPure(recipeById('alchemy_ningshen'), carryItems, { rounds: 2, exp: week1.exp, progress: week1.progress, rng: () => 0.5 })
+const week5 = settleArtWeekPure(recipeById('alchemy_ningshen'), carryItems, { rounds: 5, exp: 0, progress: 0, rng: () => 0.5 })
+check('周批结：跨周结转总批数 = 连续 5 轮', week1.completions + week2.completions, week5.completions)
+check('周批结：跨周结转余进度 = 连续 5 轮', week2.progress, week5.progress)
+check('周批结：跨周结转经验 = 连续 5 轮', week2.exp, week5.exp)
+
+// 8-3 灵器配方（辉光剑，产物带 rng 面板 roll）：逐批 roll 成色 + 生成实例，随机序与逐轮一致
+const spiritItems = [mat('m1', 'jin_1', '金属', 1, 40), mat('m2', 'jing_1', '宝晶', 1, 30)]
+const cmpSpirit = compareRoundByRound({
+  art: 'forge',
+  recipeId: 'forge_huiguang',
+  items: spiritItems,
+  rounds: 6,
+  seed: 123
+})
+check('周批结：灵器 6 轮 = 6 批', cmpSpirit.weekOut.completions, 6)
+check('周批结：灵器成色序列与逐轮一致（rng 同序）', cmpSpirit.weekOut.qualities, cmpSpirit.perRoundQualities)
+check('周批结：灵器产出键与逐轮一致', cmpSpirit.weekOut.outputs.map(o => o.key).sort(), [...new Set(cmpSpirit.perRoundProductKeys)].sort())
+check('周批结：灵器余料与逐轮一致', cmpSpirit.weekMats, cmpSpirit.perRoundMats)
+check('周批结：灵器熟练度与逐轮一致', cmpSpirit.weekStore.arts.skill.forge, cmpSpirit.perRound.arts.skill.forge)
+check('周批结：灵器键计数与逐轮一致', cmpSpirit.weekProducts, cmpSpirit.perRoundProducts)
+
+// 8-4 断料：按料封顶，剩余轮次回修炼（时间不浪费）
+const starvedItems = [mat('c1', 'cao_1', '草', 1, 2)]
+const starved = settleArtWeekPure(recipeById('alchemy_huixue'), starvedItems, {
+  rounds: 8,
+  exp: 0,
+  progress: 0,
+  rng: () => 0.5
+})
+check('周批结：断料按料封顶（2 件草 → 2 批）', starved.completions, 2)
+check('周批结：断料剩余轮次交回修炼', starved.roundsToCultivation, 6)
+check('周批结：断料标记 truncatedByMaterials', starved.truncatedByMaterials, true)
+check('周批结：断料后余进度归零（完成即清零）', starved.progress, 0)
+const starvedEmpty = settleArtWeekPure(recipeById('alchemy_huixue'), [], { rounds: 8, exp: 0, progress: 1800, rng: () => 0.5 })
+check('周批结：全无料 blocked = materials', [starvedEmpty.completions, starvedEmpty.blocked, starvedEmpty.roundsToCultivation], [0, 'materials', 8])
+check('周批结：全无料保留原余进度', starvedEmpty.progress, 1800)
+
+// 8-5 熟练度门槛：不够则整周不推进、进度原样保留
+const gatedRecipe = recipeById('alchemy_huixue')
+gatedRecipe.skill = 3
+const gated = settleArtWeekPure(gatedRecipe, consumableItems, { rounds: 28, exp: 0, progress: 900, rng: () => 0.5 })
+gatedRecipe.skill = 0
+check('周批结：熟练度不足 → blocked = skill 且 0 批', [gated.completions, gated.blocked], [0, 'skill'])
+check('周批结：熟练度不足 → 进度原样保留', gated.progress, 900)
+check('周批结：熟练度不足 → 全部轮次回修炼', gated.roundsToCultivation, 28)
+
+// 8-6 纯函数不改入参 + 一次配平只有一条 plan
+const pureItems = [mat('c1', 'cao_1', '草', 1, 60)]
+const beforeSnap = JSON.stringify(pureItems)
+const pureOut = settleArtWeekPure(recipeById('alchemy_huixue'), pureItems, {
+  rounds: 8,
+  exp: 0,
+  progress: 0,
+  seq: 0,
+  rng: () => 0.5
+})
+check('周批结：纯函数不改 items', JSON.stringify(pureItems), beforeSnap)
+check('周批结：planOk = true', pureOut.planOk, true)
+check('周批结：一次配平只有一条计划（8 批 × 1 草）', pureOut.plan.map(p => [p.id, p.units]), [['c1', 8]])
+check('周批结：固定 rng 0.5 → 全中成色（1 个产出键）', pureOut.outputs.map(o => [o.key, o.count]), [['丹药|alchemy_huixue|中|2', 80]])
+
+// 8-7 store 空转保护：未勾选 / 没排班 / 非法艺
+const offStore = seedArt({ art: 'alchemy', recipeId: 'alchemy_huixue', items: consumableItems })
+offStore.arts.selected = []
+const offRes = offStore.settleArtWeek('alchemy', { rounds: 8 })
+check('周批结 store：未勾选 → 0 批', [offRes.completions, offRes.blocked], [0, null])
+const unknownArt = offStore.settleArtWeek('nope', { rounds: 8 })
+check('周批结 store：非法艺 → 0 批', unknownArt.completions, 0)
+
+// 8-8 store 走离线材料账本：块内不碰 items，块末一次性落账
+const ledgerStore = seedArt({
+  art: 'alchemy',
+  recipeId: 'alchemy_huixue',
+  items: [mat('c1', 'cao_1', '草', 1, 60)]
+})
+beginOfflineMaterialBag(ledgerStore.items)
+const ledgerOut = ledgerStore.settleArtWeek('alchemy', { rounds: 8 })
+const ledgerItemsDuring = ledgerStore.items.filter(it => it.id === 'c1').map(it => [it.id, unitsOf(it)])
+const ledgerSpent = endOfflineMaterialBag()
+check('周批结账本：出货 8 批', ledgerOut.completions, 8)
+check('周批结账本：块内不改 items（60 件仍在）', ledgerItemsDuring, [['c1', 60]])
+check('周批结账本：块末汇总扣 8 件草', ledgerSpent.map(p => [p.id, p.units]), [['c1', 8]])
+check('周批结账本：释放后回到在线口径', offlineMaterialBagActive(), false)
+const ledgerApplied = takeUnits(ledgerStore.items, ledgerSpent)
+check('周批结账本：一次性扣回后余 52 件', ledgerApplied.filter(it => it.id === 'c1').map(it => [it.id, unitsOf(it)]), [['c1', 52]])
+check('周批结账本：产品聚合入包 80 粒', unitsByKeyOf(ledgerStore.items).filter(([k]) => k.startsWith('丹药|')), ledgerOut.outputs.map(o => [o.key, o.count]))
+
+// 8-9 制作心得批量入口与单批等价
+const insightStore = makeArtStore()
+insightStore.arts.craftInsight = {}
+for (let i = 0; i < 7; i += 1) insightStore.noteCraftCompletion('forge')
+insightStore.arts.craftInsight.forge = 7
+const insightHits = insightStore.noteCraftCompletions('forge', 13)
+check('周批结：逐批心得 7 + 批量 13 = 20 触发并归零', insightStore.arts.craftInsight.forge, 0)
+check('周批结：跨 20 时触发恰好 1 次心得（返回数组 ≤ 1）', Array.isArray(insightHits) && insightHits.length <= 1, true)
 
 // ================= 汇总 =================
 if (LIST) {

@@ -18,7 +18,7 @@
 
 import { EQUIPMENT_QUALITIES } from './equipment.js'
 import { createItemInstance, itemById, itemsOfCategory } from './items.js'
-import { CONSUMABLE_CATEGORIES, unitsOf } from './stacks.js'
+import { CONSUMABLE_CATEGORIES, stackKeyOf, unitsOf } from './stacks.js'
 
 /** 四艺。顺序也用作 UI 展示顺序 */
 export const ARTS = ['alchemy', 'talisman', 'array', 'forge']
@@ -1550,6 +1550,137 @@ export const craftableCountOf = (recipe, items = []) => {
     runs = Math.min(runs, Math.floor(have / need))
   }
   return Number.isFinite(runs) ? Math.max(runs, 0) : 0
+}
+
+/**
+ * **金丹周批结**（B17-b W2，2026-12-23）：一周对一条配方**一次事务**，结算单位从「轮」升级为「批」。
+ *
+ * 口径（《日常循环》§十六 / 施工拆单 §八，2026-12-23 拍板）：
+ *   · **一次算批数**：在本函数内本地推进熟练度（逐批 + 经验系数，降耗时 / 升成色档即时生效），
+ *     模拟 `rounds` 遍 `advanceRound` 的进度步进（每轮 = 45 分钟，**与逐轮逐位等价**）；
+ *     材料上限 `craftableCountOf` 封顶 —— 够做几批做几批，多出来的轮次按 `roundsToCultivation`
+ *     交回修炼（时间不浪费）；没满一批的余进度原样返回**跨周结转**。
+ *   · **一次配平一次扣料**：`planMaterialsOf(recipe, items, { times: 批数 })` 只配一次，
+ *     扣料由调用方一次性 `takeUnits`（或离线账本一次性落账）。
+ *   · **成色照旧逐批 roll**（`rollQualityOf(expIndex, rng)`，随机序与逐轮同序），
+ *     产物按堆叠键（品类 | baseId | 成色 | 阶）聚合：同键 N 件合 1 条 `gainItemCount` 入包。
+ *   · 本函数**纯**：不改 `items`、不碰 store、不落盘；`items` 只用于配平 / 材料上限。
+ *
+ * @param {object} recipe RECIPES 里的一条
+ * @param {Array} items 背包（离线账本激活时 `planMaterialsOf` / `craftableCountOf` 自动改读账本）
+ * @param {{rounds?:number, exp?:number, progress?:number, seq?:number, rng?:Function, roundSeconds?:number}} opts
+ *   `rounds` = 本站分给该艺的轮数；`exp` = 当前熟练度经验；`progress` = 上周结转到该配方的进度
+ *   （秒）；`seq` = 已累积成品序号（灵器实例号起点，缺省 0）；`rng` 供断言注入。
+ * @returns {{recipe:object|null, completions:number, roundCount:number, roundsUsed:number,
+ *            roundsToCultivation:number, truncatedByMaterials:boolean, progress:number,
+ *            exp:number, craftInsightGain:number, plan:Array, planOk:boolean,
+ *            outputs:Array<{key:string,item:object,count:number}>, qualities:string[],
+ *            blocked:null|'skill'|'materials'}}
+ */
+export const settleArtWeek = (
+  recipe,
+  items = [],
+  {
+    rounds = 0,
+    exp = 0,
+    progress = 0,
+    seq = 0,
+    rng = Math.random,
+    roundSeconds = TUNING.durationSeconds
+  } = {}
+) => {
+  const totalRounds = Math.max(Math.floor(Number(rounds) || 0), 0)
+  const perRound = Math.max(Number(roundSeconds) || TUNING.durationSeconds, 0)
+  const out = {
+    recipe: recipe || null,
+    completions: 0,
+    roundCount: totalRounds,
+    roundsUsed: 0,
+    roundsToCultivation: 0,
+    truncatedByMaterials: false,
+    progress: Math.max(Number(progress) || 0, 0),
+    exp: Number(exp) || 0,
+    craftInsightGain: 0,
+    plan: [],
+    planOk: true,
+    outputs: [],
+    qualities: [],
+    blocked: null
+  }
+  if (!recipe || totalRounds <= 0 || perRound <= 0) {
+    out.roundsToCultivation = totalRounds
+    return out
+  }
+
+  // ① 熟练度门槛（一阶表，与 advanceArtRound 同口径）：不够则整周不推进、进度原样结转
+  if (recipeGateIndexOf(out.exp) < (Number(recipe.skill) || 0)) {
+    out.blocked = 'skill'
+    out.roundsToCultivation = totalRounds
+    return out
+  }
+
+  // ② 料封顶：材料只减不增 ⇒ 一个上限管整周
+  const materialCap = craftableCountOf(recipe, items)
+  if (materialCap <= 0) {
+    out.blocked = 'materials'
+    out.roundsToCultivation = totalRounds
+    return out
+  }
+
+  // ③ 逐轮推进（与 advanceArtRound 逐位同口径）：每轮 +45 分钟；完成清零 + 经验 + 系数
+  const coef = proficiencyCoefOf(recipe.tier)
+  const qualityRankOfBatch = []
+  let curProgress = out.progress
+  let curExp = out.exp
+  let batches = 0
+  let used = 0
+  for (let r = 0; r < totalRounds; r += 1) {
+    if (batches >= materialCap) break
+    // 成色档位取**出货这一刻**的档（与 advanceArtRound 在完成分支读 expIndex 同口径）
+    const expIndex = proficiencyIndexOf(curExp, recipe.tier)
+    const step = advanceProgress(recipe, curProgress, perRound, curExp)
+    used += 1
+    if (!step.done) {
+      curProgress = step.progress
+      continue
+    }
+    curProgress = 0
+    batches += 1
+    qualityRankOfBatch.push(expIndex)
+    curExp += coef
+  }
+  out.completions = batches
+  out.roundsUsed = used
+  out.roundsToCultivation = totalRounds - used
+  out.truncatedByMaterials = batches >= materialCap && used < totalRounds
+  out.progress = curProgress
+  out.exp = curExp
+  out.craftInsightGain = batches
+
+  if (batches <= 0) return out
+
+  // ④ 一次配平：整周用量（`times: 批数`）；料够 ⇒ planOk 必为 true（batches 由 craftableCountOf 封顶）
+  const plan = planMaterialsOf(recipe, items, { times: batches })
+  out.plan = plan.plan
+  out.planOk = plan.ok
+
+  // ⑤ 成色逐批 roll + 产物按堆叠键入包（同键 N 件合 1 次 gainItemCount）
+  //    ⚠ 必须逐批「roll 成色 → 生成产物」交错消费 rng，才与逐轮 advanceArtRound 的随机序列同序
+  const groups = new Map()
+  const seqBase = Math.max(Math.floor(Number(seq) || 0), 0)
+  for (let i = 0; i < batches; i += 1) {
+    const quality = rollQualityOf(qualityRankOfBatch[i], rng)
+    out.qualities.push(quality)
+    const product = buildRecipeOutput(recipe, { seq: seqBase + i + 1, quality, rng })
+    if (!product) continue
+    const key = stackKeyOf(product)
+    const units = unitsOf(product)
+    const group = groups.get(key)
+    if (group) group.count += units
+    else groups.set(key, { key, item: product, count: units })
+  }
+  out.outputs = [...groups.values()]
+  return out
 }
 
 // ======================= 产物 =======================

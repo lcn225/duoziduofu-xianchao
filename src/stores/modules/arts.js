@@ -35,6 +35,8 @@ import {
   lockedBaseIdsOf,
   requiredSecondsOf,
   buildRecipeOutput,
+  // B17-b W2：金丹周批结纯函数（每艺每周一次事务）
+  settleArtWeek as settleArtWeekPure,
   // P62 阶段 D1：离线材料账本（在线不激活，行为不变）
   takeOfflineMaterialUnits,
   offlineMaterialBagActive
@@ -316,6 +318,34 @@ export const actions = {
   },
 
   /**
+   * 制作心得**按批批量结算**（B17-b W2，2026-12-23）：一次加 `count` 批，
+   * 每跨过 `craftInsightEvery`（20）批补 1 张该艺残页（与逐批 `noteCraftCompletion` 同口径）。
+   * @returns {string[]} 本次触发的残页配方 id（无触发 = 空数组）
+   */
+  noteCraftCompletions(art, count = 1) {
+    if (!ARTS.includes(art)) return []
+    const n = Math.max(Math.floor(Number(count) || 0), 0)
+    if (!n) return []
+    const every = Math.max(1, Number(ARTS_TUNING.craftInsightEvery) || 20)
+    if (!this.arts.craftInsight || typeof this.arts.craftInsight !== 'object') {
+      this.arts.craftInsight = {}
+    }
+    const total = (Number(this.arts.craftInsight[art]) || 0) + n
+    const hits = Math.floor(total / every)
+    this.arts.craftInsight[art] = total % every
+    if (!hits) return []
+    const ids = []
+    for (let i = 0; i < hits; i += 1) {
+      const recipeId = this.pickRecipeFragmentId({ source: 'insight', art })
+      if (recipeId) {
+        this.gainRecipeFragment(recipeId, { save: false })
+        ids.push(recipeId)
+      }
+    }
+    return ids
+  },
+
+  /**
    * **制作心得**（#4 批次 2，§6.3）：桂冈亲手完成一批 → 进度 +1；
    * 每 `craftInsightEvery`（20）批 → 该艺 1 张残页。
    *
@@ -324,19 +354,8 @@ export const actions = {
    */
   noteCraftCompletion(art) {
     if (!ARTS.includes(art)) return null
-    const every = Math.max(1, Number(ARTS_TUNING.craftInsightEvery) || 20)
-    if (!this.arts.craftInsight || typeof this.arts.craftInsight !== 'object') {
-      this.arts.craftInsight = {}
-    }
-    const next = (Number(this.arts.craftInsight[art]) || 0) + 1
-    if (next < every) {
-      this.arts.craftInsight[art] = next
-      return null
-    }
-    this.arts.craftInsight[art] = 0
-    const recipeId = this.pickRecipeFragmentId({ source: 'insight', art })
-    if (recipeId) this.gainRecipeFragment(recipeId, { save: false })
-    return recipeId
+    const ids = this.noteCraftCompletions(art, 1)
+    return ids.length ? ids[0] : null
   },
 
   /** 在研配方（没标 / 已学会 / 艺没解锁 → null） */
@@ -689,6 +708,91 @@ export const actions = {
 
     this.saveData()
     return { completed: true, product, recipe, progress: step }
+  },
+
+  /**
+   * **金丹周批结**（B17-b W2，2026-12-23）：一周对当前排班配方**一次事务**。
+   *
+   * 与逐轮 `advanceArtRound` 逐位等价（固定 rng 下出货 / 成色 / 熟练度 / 余料 / 余进度），
+   * 但只做 1 次配平（`planMaterialsOf({ times: 批数 })`）、1 次扣料、每产出键 1 次
+   * `gainItemCount`、1 次写状态与落盘。断料按料封顶，多出来的轮次由
+   * `roundsToCultivation` 交回修炼（时间不浪费）；余进度留在 `arts.progress` 跨周结转。
+   *
+   * @param {string} art
+   * @param {{rounds?:number}} opts 本站分给该艺的轮数（0~224）
+   * @returns {{art:string, completions:number, outputs:Array, keys:number,
+   *            roundsToCultivation:number, progressCarry:number, blocked:null|string,
+   *            plan:Array, exp:number, qualities:string[]}}
+   */
+  settleArtWeek(art, { rounds = 0 } = {}) {
+    const out = {
+      art,
+      completions: 0,
+      outputs: [],
+      keys: 0,
+      roundsToCultivation: 0,
+      progressCarry: 0,
+      blocked: null,
+      plan: [],
+      exp: 0,
+      qualities: []
+    }
+    if (!ARTS.includes(art)) return out
+    if (!this.artUnlockedOf(art)) return out
+    if (!(this.arts?.selected || []).includes(art)) return out
+    const recipe = this.activeRecipeOf(art)
+    if (!recipe) return out
+
+    const exp = Number(this.arts?.skill?.[art]) || 0
+    const progress = Number(this.arts?.progress?.[recipe.id]) || 0
+    const seq = Number(this.arts?.crafted?.[art]) || 0
+    const res = settleArtWeekPure(recipe, this.items || [], { rounds, exp, progress, seq })
+    out.blocked = res.blocked
+    out.roundsToCultivation = res.roundsToCultivation
+    out.progressCarry = res.progress
+    out.exp = res.exp
+
+    // 余进度（含未满一批的本周进度）跨周结转；0 时清掉该配方进度条目（同 advanceArtRound）
+    if (!this.arts.progress) this.arts.progress = {}
+    if (res.progress > 0) this.arts.progress[recipe.id] = res.progress
+    else delete this.arts.progress[recipe.id]
+
+    if (res.completions > 0) {
+      // 一次扣料：离线账本激活时只记账（块末一次性写回背包），否则一次 takeUnits
+      if (res.plan.length && !takeOfflineMaterialUnits(res.plan)) {
+        this.items = takeUnits(this.items || [], res.plan)
+      }
+      // 产物按堆叠键聚合入包：每个产出键 1 次 gainItemCount
+      for (const group of res.outputs) {
+        this.gainItemCount(group.item, group.count, { save: false })
+      }
+      if (!this.arts.crafted) this.arts.crafted = {}
+      this.arts.crafted[art] = (Number(this.arts.crafted[art]) || 0) + res.completions
+      if (!this.arts.craftedByTier) this.arts.craftedByTier = {}
+      if (!this.arts.craftedByTier[art]) this.arts.craftedByTier[art] = {}
+      const outTier =
+        Number(res.outputs[0]?.item?.tier) || Math.max(1, Number(recipe.tier) || 1) + 1
+      this.arts.craftedByTier[art][outTier] =
+        (Number(this.arts.craftedByTier[art][outTier]) || 0) + res.completions
+      if (!this.arts.skill) this.arts.skill = {}
+      this.arts.skill[art] = res.exp
+      if (!Array.isArray(this.arts.craftedRecipes)) this.arts.craftedRecipes = []
+      if (!this.arts.craftedRecipes.includes(recipe.id)) this.arts.craftedRecipes.push(recipe.id)
+      // 制作心得按批一次结算（每 20 批 1 张该艺残页）
+      this.noteCraftCompletions(art, res.completions)
+    }
+
+    this.saveData()
+    out.completions = res.completions
+    out.outputs = res.outputs.map(group => ({
+      key: group.key,
+      name: group.item?.name || '',
+      count: group.count
+    }))
+    out.keys = res.outputs.length
+    out.plan = res.plan
+    out.qualities = res.qualities
+    return out
   },
 
   /**
