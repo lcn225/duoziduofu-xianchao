@@ -436,14 +436,6 @@
                     {{ row.skill.next ? row.skill.need : '—' }}
                   </n-tag>
                   <n-tag
-                    v-if="row.missingText"
-                    size="small"
-                    type="warning"
-                    :bordered="false"
-                  >
-                    缺 {{ row.missingText }}
-                  </n-tag>
-                  <n-tag
                     v-if="row.unlocked && !row.recipe"
                     size="small"
                     type="info"
@@ -454,7 +446,7 @@
                 </div>
                 <div v-if="row.unlocked && row.recipe" class="art-recipe-line">
                   <n-text depth="3" style="font-size: 12px">排班配方</n-text>
-                  <!-- #38：标签带缺料前缀与产物效果，放宽到 420px；✓ 可做排在前 -->
+                  <!-- 主界面只做排班选择，不做缺料诊断（逐配方扫背包太贵）；缺料提示走顶部「已停止排班」横幅 -->
                   <n-select
                     size="small"
                     style="width: 420px"
@@ -462,9 +454,6 @@
                     :options="row.options"
                     @update:value="playerStore.setArtRecipe(row.art, $event)"
                   />
-                  <n-checkbox :checked="readyOnly" @update:checked="readyOnly = $event">
-                    只看可做
-                  </n-checkbox>
                   <n-progress
                     v-if="row.progress"
                     type="line"
@@ -475,30 +464,6 @@
                   <n-text v-if="row.progress" depth="3" style="font-size: 12px">
                     {{ Math.round(row.progress.ratio * 100) }}%
                   </n-text>
-                </div>
-                <!-- #38：缺料就地给决策信息与一键换配方，不替玩家自动改 -->
-                <div v-if="row.unlocked && row.shortageText" class="art-shortage-line">
-                  <n-text depth="3" style="font-size: 12px">
-                    缺料应对：换下方任一「可做」配方，或去坊市「兑换」同阶同系三换二 / 封地仓按阶按系取回 /
-                    对应五系偏置的探索图与秘境。
-                  </n-text>
-                  <div class="art-recipe-line">
-                    <n-text depth="3" style="font-size: 12px">换配方</n-text>
-                    <template v-if="row.alternatives.length">
-                      <n-button
-                        v-for="alt in row.alternatives.slice(0, 3)"
-                        :key="alt.recipeId"
-                        size="tiny"
-                        tertiary
-                        @click="playerStore.setArtRecipe(row.art, alt.recipeId)"
-                      >
-                        {{ alt.recipe.name }}（T{{ alt.recipe.tier }}）
-                      </n-button>
-                    </template>
-                    <n-text v-else depth="3" style="font-size: 12px">
-                      本艺当前没有不缺料的已学配方
-                    </n-text>
-                  </div>
                 </div>
               </div>
 
@@ -538,19 +503,7 @@
   import { patrolHoursOfDay } from '../plugins/dayLoop'
   import { STARTING_GIFT } from '../plugins/salary.js'
   import { BATH_ELEMENTS, BATH_ELEMENT_LABELS } from '../plugins/bath.js'
-  import {
-    ARTS,
-    ART_LABELS,
-    TUNING as ARTS_TUNING,
-    artRecipeOptionsOf,
-    diagnoseArtRecipesOf,
-    effectTextOf,
-    upgradedBaseOf
-  } from '../plugins/arts.js'
-  // #19（2026-12-01）：配方下拉里显示产物效果 —— 灵器要白板摘要，配料走这两张表
-  import { equipSlotOfType, whiteBoardOf } from '../plugins/equipment'
-  import { CONSUMABLE_CATEGORIES } from '../plugins/stacks'
-  import { getStatName } from '../plugins/stats'
+  import { ARTS, ART_LABELS, TUNING as ARTS_TUNING } from '../plugins/arts.js'
   // P43 灵兽同修：首页要显示当前出战灵兽的等级与本级经验进度
   import { petLevelCapOf, petSameSeriesOf, petTierOf, petXpRequirementOf } from '../plugins/petUnit'
   import DayAnimation from '../components/DayAnimation.vue'
@@ -619,54 +572,22 @@
    * 百艺四行（B11-a2）：未解锁的只显示锁态；缺料提示只读、不改状态。
    * 配置面（配方图鉴 / 残页 / 材料锁）在 `/arts`，这里只留「勾选 + 当前排班 + 进度」。
    */
-  /**
-   * #19（2026-12-01）：配方「做出来有什么用」的预览文案。
-   * - 丹符阵 → `effectTextOf`（中成色基准；成品 roll 到上/极后自身 effectText 会按成色改写）
-   * - 灵器 → 产物的**白板摘要**（同系列高一阶，如「攻击力 15」）
-   * - 凡俗 → 固定「凡俗杂物」
-   * ⚠ 纯展示：**不要**在这里调 `buildRecipeOutput` —— 它会 roll 成色/词条并递增实例号。
-   */
-  const recipeOutputSummaryOf = recipe => {
-    const kind = recipe?.output?.kind
-    if (kind === 'crafted') return '凡俗杂物'
-    if (CONSUMABLE_CATEGORIES.includes(kind)) return effectTextOf(recipe.effect)
-    if (kind === '灵器' && recipe.output.baseId) {
-      const base = upgradedBaseOf(recipe.output.baseId, 1)
-      if (!base) return ''
-      const board = whiteBoardOf(equipSlotOfType(base.type), base.tier)
-      return Object.entries(board)
-        .map(([key, value]) => `${getStatName(key)} ${value}`)
-        .join(' / ')
-    }
-    return ''
-  }
-
-  /** #38：只看可做（四艺共用，与百艺页同一把尺子） */
-  const readyOnly = ref(false)
+  /** 缺料自动停止的横幅数据（A1：主界面唯一缺料提示来源） */
   const shortageStops = computed(() => playerStore.arts?.shortageStops || [])
 
-  const artRows = computed(() => {
-    const items = playerStore.items || []
-    return ARTS.map(art => {
+  /**
+   * 百艺四行（A1，2026-12-23）：未解锁只显示锁态；这里只留「勾选 + 当前排班 + 进度」。
+   *
+   * ⚠ **不做缺料诊断**：逐配方配平要扫全背包（168× 每渲染 33 个配方），
+   *   缺料提示走顶部 `shortageStops` 横幅（下一 tick 自动停并写明缺什么），
+   *   完整诊断只在百艺页按需计算。
+   */
+  const artRows = computed(() =>
+    ARTS.map(art => {
       const recipe = playerStore.activeRecipeOf(art)
-      // 与百艺页同口径：只诊断「已学 + 境界够 + 熟练度图纸门槛到」的配方
       const usable = playerStore
         .artRecipeViewOf(art)
         .filter(entry => entry.state === 'known' && entry.realmOk)
-      const diag = diagnoseArtRecipesOf(art, items, {
-        knownRecipeIds: usable.map(entry => entry.recipe.id),
-        realmTier: playerStore.realmTier || 'qi',
-        activeRecipeId: recipe?.id
-      })
-      const allOptions = artRecipeOptionsOf(diag, row => {
-        const r = row.recipe
-        const summary = recipeOutputSummaryOf(r)
-        const head =
-          r.output?.kind === 'crafted'
-            ? `${r.name}（凡俗）`
-            : `${r.name}（产物 ${r.tier + 1} 阶）`
-        return summary ? `${head} · ${summary}` : head
-      })
       return {
         art,
         label: ART_LABELS[art] || art,
@@ -676,16 +597,15 @@
         recipe,
         recipeId: recipe?.id || null,
         progress: recipe ? playerStore.recipeProgressOf(recipe, art) : null,
-        missingText: diag.activeRow?.shortageText || '',
-        alternatives: diag.alternatives,
-        options: readyOnly.value
-          ? allOptions.filter(opt => opt.status === 'ready')
-          : allOptions,
+        options: usable.map(entry => ({
+          label: `${entry.recipe.name}（T${entry.recipe.tier}）`,
+          value: entry.recipe.id
+        })),
         stamina: ARTS_TUNING.staminaPerHour[art] || 0,
         focus: ARTS_TUNING.focusPerDay[art] || 0
       }
     })
-  })
+  )
 
   const staminaPct = computed(() =>
     playerStore.staminaMax ? Math.round((playerStore.stamina / playerStore.staminaMax) * 100) : 0
@@ -1076,12 +996,6 @@
     align-items: center;
     gap: 8px;
     margin-top: 6px;
-  }
-
-  .art-shortage-line {
-    margin-top: 6px;
-    padding-left: 10px;
-    border-left: 2px solid var(--ui-gold);
   }
 
   .patrol-hint {
