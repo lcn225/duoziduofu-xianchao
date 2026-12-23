@@ -233,7 +233,11 @@ export const planTopUp = (opts = {}) => {
       for (let u = 0; u < units; u += 1) {
         if (num(med[el]) >= p.cap - BATH_EPS) break
         med[el] += yieldOf(item)
-        consumed.push(item)
+        // ⚠ 必须推「一件」的副本（`count: 1`）：调用方按 `planFromUnits(consumed)` 汇总扣料，
+        //   而 `planFromUnits` 的契约是「一个条目 = 一件」（读 `unitsOf(item)`）。
+        //   推原条目（仍带整摞 count）会让每一条都按整摞计 → 一轮吃掉整摞（2026-12-23 修，
+        //   见 `scripts/verify-weekloop.mjs` 周炼体等价断言）。
+        consumed.push({ ...item, count: 1 })
       }
     }
   }
@@ -281,6 +285,76 @@ export const planBathRound = (opts = {}) => {
     gained: absorbed.gained,
     toppedUp: !!topUp
   }
+}
+
+/**
+ * **N 轮炼体的批量等价**（金丹周引擎 B17-b W2b，2026-12-23）。
+ *
+ * 语义 = 连续调 N 次 `planBathRound`（每轮先补到 cap、再吸一次）：
+ *   · 候选筛选 + 排序只做一次，之后在「剩余件数」上推进（排序键是物品的阶/成色，与药力无关，
+ *     所以逐轮重排得到同一顺序；某件吃光了后面轮次自然跳过，等价被 `takeUnits` 删掉）；
+ *   · `consumed` 与逐轮版同序（同一件吃多单位会出现多次，`planFromUnits` 逐件汇总）；
+ *   · 满级（maxed）不吃也不吸，与 `planBathRound` 的 maxed 分支一致。
+ * 一次筛选换掉 N 次整包过滤排序：168× 下炼体轮是日循环热点之一。
+ *
+ * ⚠ 周粒度近似：`params` 取调用时的快照 —— 周内吸满突破后的新 `floor / gain`
+ *   从下一周起生效（与离线块「块内不重取参数」同一条取舍，W5 数值校准登记）。
+ *
+ * @param opts 与 `planBathRound` 同一份 opts（items / medicine / bodyLevel / capMultiplier /
+ *   maxed / instantTopUp / lockedSpecies / activeFateItemId / activePetId / equippedIds）
+ * @param rounds 要推进的轮数（1 轮 = 1 游戏小时）
+ */
+export const planBathRounds = (opts = {}, rounds = 0) => {
+  const params = opts.params || bathParamsOf(opts.bodyLevel, { capMultiplier: opts.capMultiplier })
+  const before = { ...emptyMedicine(), ...(opts.medicine || {}) }
+  const med = { ...before }
+  const n = Math.max(Math.floor(Number(rounds) || 0), 0)
+  const out = {
+    params,
+    before,
+    medicine: med,
+    consumed: [],
+    rounds: 0,
+    absorbedCount: 0,
+    gained: 0
+  }
+  // 满级 / 0 轮：不动药力、不消耗回合
+  if (n <= 0 || opts.maxed) return out
+
+  const topUpEnabled = opts.instantTopUp !== false
+  const pool = topUpEnabled
+    ? sortBathCandidates((opts.items || []).filter(item => isBathEligible(item, opts))).map(item => ({
+        item,
+        left: unitsOf(item)
+      }))
+    : []
+
+  for (let r = 0; r < n; r += 1) {
+    // 先补到 cap（同 `planTopUp`：软上限，判断在加之前、加的时候不截断）
+    if (topUpEnabled && !isFull(med, params)) {
+      for (const entry of pool) {
+        if (isFull(med, params)) break
+        if (entry.left <= 0) continue
+        const el = elementOf(entry.item)
+        if (!el) continue
+        const add = yieldOf(entry.item)
+        while (entry.left > 0 && num(med[el]) < params.cap - BATH_EPS) {
+          med[el] += add
+          entry.left -= 1
+          // 同 `planTopUp`：每条必须是「一件」副本，`planFromUnits` 才按 1 件汇总
+          out.consumed.push({ ...entry.item, count: 1 })
+        }
+      }
+    }
+    const absorbed = absorbOnce(med, params)
+    for (const el of BATH_ELEMENTS) med[el] = absorbed.medicine[el]
+    out.rounds += 1
+    if (absorbed.absorbed) {
+      out.absorbedCount += 1
+      out.gained += absorbed.gained
+    }
+  }
+  return out
 }
 
 /** 流水账文案（`settlementText` 拼在「炼体 1 小时」后面） */
@@ -499,7 +573,9 @@ export const planPoolFill = ({
     }
     if (!best) break
     // 一次只拿一件：拿完这一系的存量缺口立刻变小，下一件就会轮到别的系
-    picks.push(queues[best][0].item)
+    // ⚠ 推「一件」副本（`count: 1`）：`fillBathPool` 按 `planFromUnits(picks)` 汇总扣料，
+    //   推原条目会让一摞 N 件每次 pick 都按 N 件计 → 多扣整摞（2026-12-23 修）
+    picks.push({ ...queues[best][0].item, count: 1 })
     queues[best][0].left -= 1
     have[best] += 1
   }
