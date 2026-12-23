@@ -443,7 +443,7 @@ export const SPIRIT_LANDS = [
     elements: { earth: 1.0 },
     tier: '1',
     unlockAtStart: true,
-    description: '飞鹰乡的田庄，灵气稀薄，但胜在安稳。（旧 1下 1.0 → 一阶 20）'
+    description: '飞鹰乡的田庄，灵气稀薄，但胜在安稳。'
   },
   {
     id: 'kuaizi_hut',
@@ -451,7 +451,7 @@ export const SPIRIT_LANDS = [
     elements: { beast: 0.6, vessel: 0.4 },
     tier: '1',
     unlockAtStart: true,
-    description: '快子峰顶的木屋，老四修建，视野开阔。兽器混合灵气，与桂冈本命完全匹配。（旧 1中 1.5 → 一阶 20）'
+    description: '快子峰顶的木屋，老四修建，视野开阔。兽器混合灵气，与桂冈本命完全匹配。'
   },
   {
     id: 'xiaojiashan_waist',
@@ -459,7 +459,7 @@ export const SPIRIT_LANDS = [
     elements: { water: 1.0 },
     tier: '1',
     unlockAtStart: true,
-    description: '原萧家山门所在，半山腰一处水气充沛的静室。（旧 1上 2.0 → 一阶 20，收益减少）'
+    description: '原萧家山门所在，半山腰一处水气充沛的静室。'
   },
   // —— 二阶 3 块（剧情任务第一步）——
   {
@@ -468,7 +468,7 @@ export const SPIRIT_LANDS = [
     elements: { fire: 1.0 },
     tier: '2',
     unlockAtStart: false,
-    description: '洪晃开辟的洞府，火气充盈。（旧 2下 3.0 → 二阶 50）'
+    description: '洪晃开辟的洞府，火气充盈。'
   },
   {
     id: 'honghuang_stone',
@@ -476,7 +476,7 @@ export const SPIRIT_LANDS = [
     elements: { earth: 1.0 },
     tier: '2',
     unlockAtStart: false,
-    description: '门主闭关之所，土气厚重。（旧 2中 4.0 → 二阶 50）'
+    description: '门主闭关之所，土气厚重。'
   },
   {
     id: 'jinfeng_mine',
@@ -484,7 +484,7 @@ export const SPIRIT_LANDS = [
     elements: { metal: 1.0 },
     tier: '2',
     unlockAtStart: false,
-    description: '长岭雪山支脉深处的一条废弃矿脉，金气锋锐。五行里原本一块金系灵地都没有，2026-10-30 补。'
+    description: '长岭雪山支脉深处的一条废弃矿脉，金气锋锐。'
   },
   // —— 三阶 2 块（剧情任务第二步；金丹门槛所需）——
   {
@@ -493,7 +493,7 @@ export const SPIRIT_LANDS = [
     elements: { wood: 1.0 },
     tier: '3',
     unlockAtStart: false,
-    description: '郑家山门的核心灵地，非其亲信不得入。（旧 3 7.0 → 三阶 80）'
+    description: '郑家山门的核心灵地，非其亲信不得入。'
   },
   {
     id: 'wanshou_valley',
@@ -501,7 +501,7 @@ export const SPIRIT_LANDS = [
     elements: { beast: 0.7, vessel: 0.3 },
     tier: '3',
     unlockAtStart: false,
-    description: '长岭关北妖兽地界里的一处旧兽栏。三阶灵地，且兽器兼有，桂冈金丹所需。（旧 3 7.0 → 三阶 80）'
+    description: '长岭关北妖兽地界里的一处旧兽栏。三阶灵地，且兽器兼有，桂冈金丹所需。'
   },
   // —— 四阶 2 块（剧情任务第三步）——
   {
@@ -510,7 +510,7 @@ export const SPIRIT_LANDS = [
     elements: { beast: 0.8, vessel: 0.2 },
     tier: '4',
     unlockAtStart: false,
-    description: '妖兽地界最深处的兽王巢穴，兽气滔天。（旧 4 10.0 → 四阶 110）'
+    description: '妖兽地界最深处的兽王巢穴，兽气滔天。'
   },
   {
     id: 'biyan_cave',
@@ -518,7 +518,7 @@ export const SPIRIT_LANDS = [
     elements: { fire: 1.0 },
     tier: '4',
     unlockAtStart: false,
-    description: '地火断崖崖底的地火洞窟，碧焰终年不熄。四阶原本只有兽器一条线，2026-10-30 补。'
+    description: '地火断崖崖底的地火洞窟，碧焰终年不熄。'
   },
   // —— 五阶 2 块（剧情任务第四步）——
   {
@@ -527,7 +527,7 @@ export const SPIRIT_LANDS = [
     elements: { beast: 0.5, vessel: 0.5 },
     tier: '5',
     unlockAtStart: false,
-    description: '飞鹰山门地底的灵脉，兽器各半，与桂冈完美匹配。（旧 5 15.0 → 五阶 140）'
+    description: '飞鹰山门地底的灵脉，兽器各半，与桂冈完美匹配。'
   },
   {
     id: 'qingdi_field',
@@ -535,7 +535,7 @@ export const SPIRIT_LANDS = [
     elements: { wood: 1.0 },
     tier: '5',
     unlockAtStart: false,
-    description: '花家远古遗迹深处的一畦灵田，木气生生不息。五阶原本只有兽器一条线，2026-10-30 补。'
+    description: '花家远古遗迹深处的一畦灵田，木气生生不息。'
   }
 ]
 

@@ -17,6 +17,26 @@
           </div>
         </section>
 
+        <!-- 门主议事：弹窗只报「有事开会」，玩法说明进页面后再讲一次；
+             放在三个二级页签之外，点「前往飞鹰门」默认落在「任务」页也看得见。 -->
+        <section v-if="unlocked" class="zone">
+          <div class="zone-head">
+            <span class="zone-title">门主议事</span>
+          </div>
+          <div class="zone-body">
+            <p class="council-lead">
+              门主召集众位太保齐聚议事堂。飞鹰门自此开张，门中差使按贡献点记功。
+            </p>
+            <p class="council-line">
+              接取任务可换 <strong>贡献点</strong>；新手任务交上探索来的废料，当场换贡献点。
+            </p>
+            <p class="council-line">
+              练气四层起开放<strong>飞鹰阁</strong>，用贡献点换功法与物资。职位越高俸禄越高，
+              俸禄按月发放，其中 10% 累积为可提现额度。
+            </p>
+          </div>
+        </section>
+
         <!-- 2026-12-05：飞鹰门拆三段二级页签（任务 / 飞鹰阁 / 内政）。
              页签已上移到导航第二行（MainNav），页内这条只负责切面板，nav 藏掉。
              未解锁时只显示上面的解锁清单（MainNav 第二行不渲染）。 -->
@@ -727,6 +747,18 @@
   .hint {
     font-size: 13px;
     line-height: 1.6;
+    color: var(--ui-ink-sub);
+  }
+  .council-lead,
+  .council-line {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.8;
+  }
+  .council-lead {
+    color: var(--ui-ink);
+  }
+  .council-line {
     color: var(--ui-ink-sub);
   }
   .stat-row {
