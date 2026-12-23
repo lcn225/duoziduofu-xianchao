@@ -56,7 +56,7 @@ export const WEEK_LOOP_VERSION = 1
  *
  * @param saved 存档里的 `weekLoop`（老档可能是 undefined）
  * @param nowSeconds 当前游戏秒
- * @returns {{version:number,lastSettledWeek:number,plan:{artRounds:number,bodyRounds:number},changed:boolean}}
+ * @returns {{version:number,lastSettledWeek:number,plan:{artRounds:number,bodyRounds:number},report:object|null,changed:boolean}}
  */
 export const normalizeWeekLoopState = (saved, nowSeconds = 0) => {
   const s = saved && typeof saved === 'object' ? saved : {}
@@ -64,13 +64,15 @@ export const normalizeWeekLoopState = (saved, nowSeconds = 0) => {
   const floor = Math.max(weekIndexOf(Math.max(Number(nowSeconds) || 0, 0)) - 1, 0)
   const lastRaw = Math.max(Math.floor(Number(s.lastSettledWeek) || 0), 0)
   const lastSettledWeek = Math.max(lastRaw, floor)
+  // 最近一周结算摘要（W4 周报）：原样保留；缺失 / 非对象按 null
+  const report = s.report && typeof s.report === 'object' ? s.report : null
   const changed =
     Number(s.version) !== WEEK_LOOP_VERSION ||
     lastSettledWeek !== lastRaw ||
     !s.plan ||
     Number(s.plan.artRounds) !== plan.artRounds ||
     Number(s.plan.bodyRounds) !== plan.bodyRounds
-  return { version: WEEK_LOOP_VERSION, lastSettledWeek, plan, changed }
+  return { version: WEEK_LOOP_VERSION, lastSettledWeek, plan, report, changed }
 }
 
 // ======================= 周界 =======================

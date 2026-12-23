@@ -19,7 +19,9 @@ import {
   cultivationSecondsOf,
   interactPerWeekOf,
   normalizeWeekPlan,
+  planPercentsOf,
   weekIndexOf,
+  weekPlanSummaryOf,
   weekStartOf
 } from '../../plugins/weekLoop.js'
 // 互动闸门的体力消耗（`energy >= picked × perInteraction`）只有一份真源
@@ -44,7 +46,9 @@ export const state = () => ({
     /** 最近一次已结算的周（1 起；0 = 还没结算过）—— 幂等防重 */
     lastSettledWeek: 0,
     /** 周计划（轮）：百艺 0~224（默认 28 = 21h）· 炼体 0~168（默认 35 = 35h） */
-    plan: { ...DEFAULT_WEEK_PLAN }
+    plan: { ...DEFAULT_WEEK_PLAN },
+    /** 最近一次周结算摘要（W4 周报用；只留最近 1 周，null = 还没结算过） */
+    report: null
   }
 })
 
@@ -56,6 +60,24 @@ export const getters = {
   /** 当前时钟所在周（1 起，与内宅周报同一把尺子） */
   currentWeek() {
     return weekIndexOf(this.clockGameTime)
+  },
+  /** 最近一次周结算摘要（UI 周报；未结算 = null） */
+  weekReport() {
+    return this.weekLoop?.report || null
+  },
+  /** 周计划百分比显示值（W4 方案 A：轮 → 三项百分比，合计恒 100） */
+  weekPlanPercents() {
+    return planPercentsOf(this.weekPlan)
+  },
+  /** 周计划小时摘要（三项合计恒 168h） */
+  weekPlanSummary() {
+    return weekPlanSummaryOf(this.weekPlan)
+  },
+  /** 当前周进度（0~100，按周首到周末线性） */
+  weekProgressPct() {
+    const now = Math.max(Number(this.clockGameTime) || 0, 0)
+    const start = weekStartOf(now)
+    return Math.max(0, Math.min(100, ((now - start) / WEEK_SECONDS) * 100))
   }
 }
 
@@ -251,12 +273,37 @@ export const actions = {
       this.settleBathPool?.(end)
     }
 
-    // ⑧ 游标 + 落盘（一周一次）
+    // ⑧ 游标 + 最近一周摘要（只留精简字段，不带逐条产物/材料明细）+ 落盘（一周一次）
+    const report = {
+      week,
+      away: !!away,
+      plan: planNow,
+      art: Object.fromEntries(
+        Object.entries(out.art).map(([art, res]) => [
+          art,
+          {
+            completions: Number(res?.completions) || 0,
+            roundsToCultivation: Number(res?.roundsToCultivation) || 0,
+            blocked: res?.blocked || null
+          }
+        ])
+      ),
+      artCompletions: out.artCompletions,
+      artFeedback: out.artFeedback,
+      bodyAbsorbed: out.bodyAbsorbed,
+      bodyGained: out.bodyGained,
+      cultivationSeconds: out.cultivationSeconds,
+      cultivation: out.cultivation,
+      spirit: out.spirit,
+      eveningTimes: out.eveningTimes,
+      eveningInteractions: out.eveningInteractions
+    }
     this.weekLoop = {
       ...saved,
       version: 1,
       plan: saved.plan || planNow,
-      lastSettledWeek: week
+      lastSettledWeek: week,
+      report
     }
     this.clockGameTime = end
     this.saveData()

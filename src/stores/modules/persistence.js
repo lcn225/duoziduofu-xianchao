@@ -687,7 +687,8 @@ export const actions = {
     this.weekLoop = {
       version: next.version,
       lastSettledWeek: next.lastSettledWeek,
-      plan: next.plan
+      plan: next.plan,
+      report: next.report ?? null
     }
     return true
   },

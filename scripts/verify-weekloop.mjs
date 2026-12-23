@@ -1310,6 +1310,51 @@ check(
   [true, true]
 )
 
+// ================= 十六、W4：周报摘要与显示 getters =================
+const wRep = makeWeekStore({ clockGameTime: 3 * WEEK_SECONDS + Math.floor(WEEK_SECONDS / 2) })
+wRep.weekLoop = { ...weekLoopState().weekLoop, lastSettledWeek: 3 }
+check('周报 getter：未结算时 weekReport = null', wRep.weekReport, null)
+check('周报 getter：周中（第 4 周中段）⇒ 进度 50%', Math.round(wRep.weekProgressPct), 50)
+check('周报 getter：currentWeek = 4', wRep.currentWeek, 4)
+wRep.clockGameTime = 4 * WEEK_SECONDS - 1
+check('周报 getter：周末最后一秒 ⇒ 进度 > 99.99 且 ≤ 100', wRep.weekProgressPct > 99.99 && wRep.weekProgressPct <= 100, true)
+check('周报 getter：计划百分比默认 12.5 / 20.83 / 66.67', [wRep.weekPlanPercents.artPct, wRep.weekPlanPercents.bodyPct, wRep.weekPlanPercents.cultivationPct], [12.5, 20.83, 66.67])
+check('周报 getter：计划摘要默认 21 / 35 / 112h', [wRep.weekPlanSummary.artHours, wRep.weekPlanSummary.bodyHours, wRep.weekPlanSummary.cultivationHours], [21, 35, 112])
+
+// 16-1 结算写入摘要（只留最近一周、精简字段）
+const wRep2 = makeWeekStore({ clockGameTime: 0 })
+wRep2.weekLoop = { ...weekLoopState().weekLoop, lastSettledWeek: 0 }
+wRep2.advanceWeekLoop(WEEK_SECONDS)
+check('周报：结算后 state 留最近一周摘要（第 1 周）', [wRep2.weekLoop.report?.week, wRep2.weekLoop.report?.eveningTimes, wRep2.weekLoop.report?.away], [1, 3, false])
+check('周报：摘要里百艺每艺只留精简三项', wRep2.weekLoop.report?.art?.alchemy, {
+  completions: 0,
+  roundsToCultivation: 0,
+  blocked: null
+})
+check('周报：摘要不携带产物 / 材料明细（outputs / plan 不进 report.art）', [
+  'outputs' in (wRep2.weekLoop.report?.art?.alchemy || {}),
+  'plan' in (wRep2.weekLoop.report?.art?.alchemy || {})
+], [false, false])
+check('周报：摘要带计划 / 修炼秒数 / 灵力 / 体魄', [
+  wRep2.weekLoop.report?.plan,
+  wRep2.weekLoop.report?.cultivationSeconds,
+  wRep2.weekLoop.report?.spirit,
+  wRep2.weekLoop.report?.bodyGained
+], [{ artRounds: 28, bodyRounds: 35 }, 403200, 448, 0])
+const rRep = wRep2.advanceWeekLoop(WEEK_SECONDS)
+check('周报：同周重入不覆盖摘要', [rRep.skipped, wRep2.weekLoop.report?.week], [true, 1])
+check('周报：迁移原样保留 report', normalizeWeekLoopState({ version: 1, lastSettledWeek: 2, plan: { artRounds: 28, bodyRounds: 35 }, report: { week: 1 } }, 0).report.week, 1)
+check('周报：迁移缺失 report ⇒ null', normalizeWeekLoopState(undefined, 0).report, null)
+
+// 16-2 滑杆写入（百分比 → 吸附整数轮）与 getter 同口径
+const wPct = makeWeekStore({ clockGameTime: 0 })
+wPct.weekLoop = { ...weekLoopState().weekLoop, lastSettledWeek: 0 }
+const p50 = wPct.setWeekPlan(planFromPercents({ artPct: 50, bodyPct: 50 }))
+check('滑杆：50/50 ⇒ 写回 112 / 84 轮', p50, { artRounds: 112, bodyRounds: 84 })
+check('滑杆：getter 百分比回到 50 / 50 / 0', [wPct.weekPlanPercents.artPct, wPct.weekPlanPercents.bodyPct, wPct.weekPlanPercents.cultivationPct], [50, 50, 0])
+check('滑杆：摘要修炼 0h、标脏 1 次', [wPct.weekPlanSummary.cultivationHours, wPct.saves], [0, 1])
+check('滑杆：写计划不动已存摘要（仍为 null）', wPct.weekLoop.report, null)
+
 // ================= 汇总 =================
 if (LIST) {
   for (const label of labels) console.log(`[LIST] ${label}`)

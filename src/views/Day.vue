@@ -25,7 +25,7 @@
           <!-- ============ 双资源 ============ -->
           <!-- B5.5：n-space + `flex: 1 1 auto` 的进度条在 zone-body（flex 列）里会塌成 0 宽，
                改用 grid 的 `.meter-row`：标签 / 进度条 / 数值三列自己定宽。 -->
-          <div class="meter-stack">
+          <div v-if="!isCoreRealm" class="meter-stack">
             <div class="meter-row">
               <n-text depth="3" class="meter-label">体力</n-text>
               <n-progress
@@ -139,10 +139,14 @@
               </div>
             </div>
 
-            <n-text depth="3" style="font-size: 13px">
+            <n-text v-if="!isCoreRealm" depth="3" style="font-size: 13px">
               「练功」：一小时的灵力，当场换成修为。
               炼体走药浴：吃灵材攒五系药力，五系都过线才吸一次，不耗灵力。
               巡视、炼体、炼器占去白天，练功就少，修为也慢。
+            </n-text>
+            <n-text v-else depth="3" style="font-size: 13px">
+              金丹后不再按天排班：一周 168 小时由「周计划」分给百艺、炼体与修炼，周末统一结算一次。
+              练功的工时直接换算成灵力与修为；炼体按药浴方案吸收，不耗灵力。
             </n-text>
 
             <!-- 2026-10-20 引导：修为顶到上限、但被契合度/灵地门槛拦住时，
@@ -198,7 +202,7 @@
           <template v-if="!playerStore.isInjured">
             <!-- ============ 今日进度（筑基 24× / 金丹 168×）：一天只有 4 / 0.57 现实秒，
                  没有进度条就看不出「这一天跑到哪了」 ============ -->
-            <section v-if="ascended" class="zone">
+            <section v-if="ascended && !isCoreRealm" class="zone">
               <div class="zone-head">
                 <span class="zone-title">今日进度</span>
                 <n-text depth="3" style="font-size: 13px">
@@ -224,7 +228,7 @@
                  《时间刻度修订方案》§6.2 #6：加速后一天只有 4 / 0.57 现实秒，
                  实时任务条与流水账肉眼不可读，Day 页降级成「昨日战报」。
                  注意：**小循环引擎照跑**（和离线结算同一条路），只是不再实时展示。 -->
-            <section v-if="ascended" class="zone">
+            <section v-if="ascended && !isCoreRealm" class="zone">
               <div class="zone-head">
                 <span class="zone-title">昨日战报</span>
               </div>
@@ -351,8 +355,184 @@
           </section>
 
           </template>
+          <!-- ============ 金丹周视图（B17-b W4）============
+               金丹 168× 下一周只有 4 现实秒：不展示逐日日程 / 流水 / 战报，
+               改成本周进度 + 周计划（百分比滑杆）+ 上周结算摘要。
+               口径（拆单 §十）：滑杆按百分比显示，底层仍存整数轮（吸附最近整轮）。 -->
+          <template v-if="isCoreRealm">
+            <!-- 本周进度 -->
+            <section class="zone">
+              <div class="zone-head">
+                <span class="zone-title">本周进度</span>
+                <n-text depth="3" style="font-size: 13px">
+                  第 {{ playerStore.currentWeek }} 周 · 还剩 {{ weekRemainText }}
+                </n-text>
+              </div>
+              <div class="zone-body">
+                <n-progress
+                  type="line"
+                  :percentage="weekProgressPct"
+                  color="var(--ui-jade)"
+                  rail-color="var(--ui-track)"
+                  :height="8"
+                  :show-indicator="false"
+                />
+                <n-text depth="3" style="font-size: 13px">
+                  一周 168 游戏小时 = 7 游戏天。到周末 00:00 统一结算一次：封地、内宅、百艺、炼体、修炼与留宿一起入账。
+                </n-text>
+              </div>
+            </section>
+
+            <!-- 周计划 -->
+            <section class="zone">
+              <div class="zone-head">
+                <span class="zone-title">周计划</span>
+                <n-text depth="3" style="font-size: 13px">按百分比分配一周的 168 小时</n-text>
+              </div>
+              <div class="zone-body">
+                <div class="week-plan">
+                  <div class="week-plan-item">
+                    <div class="week-plan-head">
+                      <n-text>百艺</n-text>
+                      <n-text strong>{{ hoursText(weekSummary.artHours) }} 小时</n-text>
+                      <n-text depth="3" class="week-plan-sub">
+                        {{ weekPercent.artRounds }} 轮（45 分/轮）· {{ weekPercent.artPct }}%
+                      </n-text>
+                    </div>
+                    <n-slider
+                      :value="rawArtPct"
+                      :min="0"
+                      :max="100"
+                      :step="1"
+                      :tooltip="false"
+                      @update:value="onArtPctChange"
+                    />
+                  </div>
+                  <div class="week-plan-item">
+                    <div class="week-plan-head">
+                      <n-text>炼体</n-text>
+                      <n-text strong>{{ hoursText(weekSummary.bodyHours) }} 小时</n-text>
+                      <n-text depth="3" class="week-plan-sub">
+                        {{ weekPercent.bodyRounds }} 轮（1 小时/轮）· {{ weekPercent.bodyPct }}%
+                      </n-text>
+                    </div>
+                    <n-slider
+                      :value="rawBodyPct"
+                      :min="0"
+                      :max="100"
+                      :step="1"
+                      :tooltip="false"
+                      @update:value="onBodyPctChange"
+                    />
+                  </div>
+                  <div class="week-plan-item is-cultivation">
+                    <div class="week-plan-head">
+                      <n-text>修炼</n-text>
+                      <n-text strong>{{ hoursText(weekSummary.cultivationHours) }} 小时</n-text>
+                      <n-text depth="3" class="week-plan-sub">
+                        {{ weekPercent.cultivationPct }}% · 剩余时间全归修炼
+                      </n-text>
+                    </div>
+                  </div>
+                </div>
+                <n-text depth="3" style="font-size: 12px">
+                  百艺轮数在下面勾选的艺之间均分；缺料没做成的轮次自动回流修炼（时间不浪费）。
+                  炼体按药浴方案每周吸收，吸满或没料即停。滑杆吸附到最近整轮，小时数按实际轮数显示。
+                  每周自动留宿 {{ weekInteractQuota }} 次（每次全员，不占时间、不耗体力）。
+                </n-text>
+
+                <!-- 百艺勾选（金丹版）：勾选决定周计划轮数分给哪些艺；配方在「百艺」页配好 -->
+                <div class="week-art-list">
+                  <n-text depth="3" style="font-size: 12px">参与周计划的百艺</n-text>
+                  <div v-for="row in artRows" :key="row.art" class="art-row">
+                    <div class="art-row-line">
+                      <n-checkbox
+                        :checked="row.enabled"
+                        :disabled="!row.unlocked"
+                        @update:checked="playerStore.setArtEnabled(row.art, $event)"
+                      >
+                        <template v-if="row.unlocked">{{ row.label }}</template>
+                        <template v-else>🔒{{ row.label }}（去<strong>百艺</strong>看残页进度）</template>
+                      </n-checkbox>
+                      <n-tag v-if="row.unlocked" size="small" :bordered="false">
+                        熟练度 {{ row.skill.rank.name }} · 经验 {{ row.skill.exp }} /
+                        {{ row.skill.next ? row.skill.need : '—' }}
+                      </n-tag>
+                      <n-tag v-if="row.unlocked && !row.recipe" size="small" type="info" :bordered="false">
+                        筑基后开放
+                      </n-tag>
+                    </div>
+                    <div v-if="row.unlocked && row.recipe" class="art-recipe-line">
+                      <n-text depth="3" style="font-size: 12px">周批配方</n-text>
+                      <n-select
+                        size="small"
+                        style="width: 420px"
+                        :value="row.recipeId"
+                        :options="row.options"
+                        @update:value="playerStore.setArtRecipe(row.art, $event)"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 上周结算 -->
+            <section class="zone">
+              <div class="zone-head">
+                <span class="zone-title">上周结算</span>
+                <n-text v-if="weekReport" depth="3" style="font-size: 13px">第 {{ weekReport.week }} 周</n-text>
+              </div>
+              <div class="zone-body">
+                <template v-if="weekReport">
+                  <n-alert v-if="weekReport.away" type="info" :bordered="false" size="small">
+                    桂冈不在镇守（探索 / 秘境）：主角的百艺、炼体、修炼、留宿全停，只结算封地、内宅与药浴池。
+                  </n-alert>
+                  <n-grid :cols="4" :x-gap="12" :y-gap="8">
+                    <n-grid-item>
+                      <n-statistic label="修为" :value="Math.round(weekReport.cultivation)" />
+                    </n-grid-item>
+                    <n-grid-item>
+                      <n-statistic
+                        label="修炼"
+                        :value="hoursText(weekReport.cultivationSeconds / 3600)"
+                        suffix=" 小时"
+                      />
+                    </n-grid-item>
+                    <n-grid-item>
+                      <n-statistic label="百艺完成" :value="weekReport.artCompletions" suffix=" 批" />
+                    </n-grid-item>
+                    <n-grid-item>
+                      <n-statistic label="炼体吸收" :value="weekReport.bodyAbsorbed" suffix=" 轮" />
+                    </n-grid-item>
+                  </n-grid>
+                  <n-descriptions :column="2" size="small" label-placement="left" bordered>
+                    <n-descriptions-item label="体魄">
+                      +{{ Math.round(weekReport.bodyGained).toLocaleString() }}
+                    </n-descriptions-item>
+                    <n-descriptions-item label="灵力">
+                      +{{ Math.round(weekReport.spirit).toLocaleString() }}
+                    </n-descriptions-item>
+                    <n-descriptions-item label="反哺">
+                      {{ hoursText(weekReport.artFeedback) }} 小时修炼
+                    </n-descriptions-item>
+                    <n-descriptions-item label="留宿">
+                      {{ weekReport.eveningTimes }} 次 · 互动 {{ weekReport.eveningInteractions }} 人次
+                    </n-descriptions-item>
+                  </n-descriptions>
+                  <n-text depth="3" style="font-size: 12px">
+                    封地产出与内宅添丁 / 婚配 / 寿终见「内宅 → 内宅周报」；这里只列主角的修行结算。
+                  </n-text>
+                </template>
+                <n-text v-else depth="3" style="font-size: 13px">
+                  本周末（第 {{ playerStore.currentWeek }} 周结束）结算后，这里才有上周的记录。
+                </n-text>
+              </div>
+            </section>
+          </template>
+
           <!-- ============ 介入 ============ -->
-          <section class="zone">
+          <section v-if="!isCoreRealm" class="zone">
             <div class="zone-head">
               <span class="zone-title">调整</span>
             </div>
@@ -501,6 +681,11 @@
     GAME_SECONDS_PER_DAY
   } from '../plugins/dayDate'
   import { patrolHoursOfDay } from '../plugins/dayLoop'
+  import {
+    WEEK_SECONDS,
+    interactPerWeekOf,
+    planFromPercents
+  } from '../plugins/weekLoop.js'
   import { STARTING_GIFT } from '../plugins/salary.js'
   import { BATH_ELEMENTS, BATH_ELEMENT_LABELS } from '../plugins/bath.js'
   import { ARTS, ART_LABELS, TUNING as ARTS_TUNING } from '../plugins/arts.js'
@@ -554,6 +739,55 @@
       : '筑基后一日只值四息（游戏一天 = 4 现实秒）'
   )
   const yesterday = computed(() => playerStore.yesterdayReport)
+  // ---------- 金丹周视图（B17-b W4，方案 A：界面百分比、底层整数轮）----------
+  /** 金丹档（168×）：Day 页换成周视图（本周进度 + 周计划 + 上周结算） */
+  const isCoreRealm = computed(() => playerStore.realmTier === 'core')
+  const weekPercent = computed(() => playerStore.weekPlanPercents)
+  const weekSummary = computed(() => playerStore.weekPlanSummary)
+  const weekReport = computed(() => playerStore.weekReport)
+  const weekProgressPct = computed(() => Math.round(playerStore.weekProgressPct || 0))
+  /** 每周互动配额（P10 开放前 3 次；与周引擎同一真源） */
+  const weekInteractQuota = computed(() => interactPerWeekOf({ p10Unlocked: false }))
+  /** 本周剩余游戏秒 → 「x小时y分」 */
+  const weekRemainText = computed(() => {
+    const t = Number(playerStore.clockGameTime) || 0
+    const remain = WEEK_SECONDS - (t % WEEK_SECONDS)
+    return formatCountdown(remain)
+  })
+  /** 小时文案：整数不带小数（21 / 35 / 112），半轮类保留 1 位（20.5） */
+  const hoursText = value => {
+    const n = Number(value) || 0
+    return Number.isInteger(n) ? String(n) : n.toFixed(1)
+  }
+  /**
+   * 滑杆拖拽值（原始百分比）：拖动时立即跟手，不因「吸附整轮后回到原百分比」弹回。
+   * 只有底层轮数真的变了才用实际百分比重新对齐（含读档 / 切境界）。
+   * 显示的小时数与百分比一律取 `weekPercent` / `weekSummary`（按实际轮数），
+   * 拖拽目标值不直接上屏，避免出现「显示 21% 实际 20.8%」的口径混淆。
+   */
+  const rawArtPct = ref(0)
+  const rawBodyPct = ref(0)
+  watch(
+    () => [weekPercent.value.artRounds, weekPercent.value.bodyRounds, isCoreRealm.value],
+    () => {
+      rawArtPct.value = weekPercent.value.artPct
+      rawBodyPct.value = weekPercent.value.bodyPct
+    },
+    { immediate: true }
+  )
+  const applyWeekPercents = () => {
+    playerStore.setWeekPlan(
+      planFromPercents({ artPct: rawArtPct.value, bodyPct: rawBodyPct.value })
+    )
+  }
+  const onArtPctChange = value => {
+    rawArtPct.value = Number(value) || 0
+    applyWeekPercents()
+  }
+  const onBodyPctChange = value => {
+    rawBodyPct.value = Number(value) || 0
+    applyWeekPercents()
+  }
   /**
    * 今日进度（P59 #7）：加速后一天只占 4 / 0.57 现实秒，没有进度条分不出「跑到哪了」。
    * 按 00:00 起算的一整天（0~100%），与顶栏日期同一个时钟源；练气期也有值但不展示。
@@ -957,6 +1191,44 @@
   .schedule-row .mark {
     width: 18px;
     text-align: center;
+  }
+
+  /* 金丹周计划（W4）：三条分配行，百分比滑杆 + 小时说明 */
+  .week-plan {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .week-plan-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 10px;
+    border-radius: var(--ui-radius);
+    background: var(--ui-paper);
+  }
+
+  .week-plan-item.is-cultivation {
+    background: transparent;
+    padding: 4px 10px;
+  }
+
+  .week-plan-head {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+
+  .week-plan-sub {
+    font-size: 12px;
+  }
+
+  .week-art-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
 
   /* 巡视时长：标签一行、滑杆一行、说明一行 */

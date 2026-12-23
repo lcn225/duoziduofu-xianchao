@@ -64,12 +64,16 @@
                     月钱照旧养着，只是不再留宿了。」
                   </n-text>
                   <!-- 体力是晚间互动的唯一节流阀：18:00 剩多少排多少，每位 20 点、最多 12 位 -->
-                  <n-text depth="3" style="font-size: 12px; display: block">
+                  <n-text v-if="!isCoreRealm" depth="3" style="font-size: 12px; display: block">
                     惠福问：「18:00 一到，我便按规矩挑人。体力剩多少，就留几位；一位
                     {{ TUNING.energy.perInteraction }} 点，至多 {{ TUNING.night.slots }} 位。」
                   </n-text>
+                  <!-- 金丹周引擎：不跑体力 / 精力，留宿按周固定 3 次全员（《日常循环》§十六） -->
+                  <n-text v-else depth="3" style="font-size: 12px; display: block">
+                    惠福笑道：「金丹之后不耗体力：每周自动留宿 3 次，每次全员，不占修炼时间。」
+                  </n-text>
 
-                  <n-space align="center" :wrap="false">
+                  <n-space v-if="!isCoreRealm" align="center" :wrap="false">
                     <n-text depth="3" style="white-space: nowrap">
                       <!-- 体力现在是**按切片小数结算**的（一个 tick 可能只扣 0.75），
                            所以这里要取整 —— 原始值会在界面上抖出一串小数 -->
@@ -84,7 +88,7 @@
                     />
                   </n-space>
 
-                  <n-space align="center">
+                  <n-space v-if="!isCoreRealm" align="center">
                     <n-text depth="3">挑人规则</n-text>
                     <n-select
                       :value="autoRule"
@@ -98,6 +102,9 @@
                       18:00 下班后自动留宿
                     </n-text>
                   </n-space>
+                  <n-text v-else depth="3" style="font-size: 12px">
+                    每周自动留宿 3 次（全员），遇育龄 / 孕中休养者自动跳过
+                  </n-text>
                 </div>
               </section>
 
@@ -172,8 +179,11 @@
 
                       <template #action>
                         <n-text depth="3" style="font-size: 12px">
-                          惠福应道：「18:00 下班后按『{{ autoRuleLabel }}』挑人。
-                          过育龄的转入颐养，不占名额，月饷照发，直到寿终。」
+                          {{
+                            isCoreRealm
+                              ? '惠福应道：「金丹起每周全员留宿 3 次，不占修炼时间、不耗体力。过育龄的转入颐养，不占名额，月饷照发，直到寿终。」'
+                              : `惠福应道：「18:00 下班后按『${autoRuleLabel}』挑人。过育龄的转入颐养，不占名额，月饷照发，直到寿终。」`
+                          }}
                         </n-text>
                       </template>
                     </n-card>
@@ -629,15 +639,15 @@
                               <n-text>境界：{{ realmText(c) }}</n-text>
                               <n-text>灵根：{{ c.rootCount }} 系（{{ elementNames(c.roots) }}）</n-text>
                               <n-text>本命：{{ fateLabelOf(c) }}</n-text>
-                              <n-text>词条：{{ (c.traits || []).map(t => t.name).join('、') || '无' }}</n-text>
+                              <n-text>词条：{{ traitBriefTextOf(c) }}</n-text>
                               <n-text strong type="primary">单个加成 +{{ (c.bonus * 100).toFixed(1) }}%</n-text>
                             </template>
                             <n-text v-else depth="3">
                               {{ growthShortText(c) }} · {{ childStatusText(c) }} ·
                               无灵根，不提供修炼加成
                             </n-text>
-                            <n-text v-if="!c.hasRoot && (c.traits || []).length" depth="3">
-                              词条：{{ (c.traits || []).map(t => `${t.name}（${traitEffectLabelOf(t)}）`).join('、') }}
+                            <n-text v-if="!c.hasRoot && hasAnyTraitOf(c)" depth="3">
+                              词条：{{ traitBriefTextOf(c) }}
                             </n-text>
                             <n-text v-if="c.gender === 'male' && c.status !== 'fallen'" depth="3">
                               配偶：{{ c.spouse ? `${c.spouse.name}（${rankName(c.spouse.rank)} · ${rootCountName(c.spouse.rootCount)}）` : '未婚' }}
@@ -962,6 +972,7 @@
   } from '../plugins/innerCourt'
   import { MODES } from '../plugins/idleMode'
   import { STATUS_META, OFFSPRING_GENDER_META } from '../plugins/innerCourtData'
+  import { traitSetSummaryTextOf } from '../plugins/traitRoll'
   import { ELEMENTS } from '../plugins/wuxing'
   import { formatAmount } from '../plugins/currency'
   // 2026-10-22 P28.5：两套列定义搬到独立文件（P27 #3「列定义抽文件」）
@@ -1096,6 +1107,12 @@
 
   const STATUS = STATUS_META
   const genderOf = c => OFFSPRING_GENDER_META[c.gender] || OFFSPRING_GENDER_META.male
+  /** 词条列表卡一行：新制（traitSet）只报一级 + 条数（二级点名字在详情里展开）；老档按旧 traits */
+  const traitBriefTextOf = c => {
+    if (c?.traitSet) return traitSetSummaryTextOf(c.traitSet)
+    return (c?.traits || []).map(t => `${t.name}（${traitEffectLabelOf(t)}）`).join('、') || '无'
+  }
+  const hasAnyTraitOf = c => !!(c?.traitSet || (c?.traits || []).length)
 
   // 晚间由 dayLoop 在 18:00 下班后接管；`TUNING.night.eveningHour` 只给旧自动模式的守卫用
   // 2026-12-02：手动留宿已删除，晚间只按自动规则挑人（老档 nightMode 不再参与判定）
@@ -1349,8 +1366,22 @@
         text:
           playerStore.idleMode === MODES.GARRISON
             ? '养伤中，晚间互动暂停'
-            : `你在外（${playerStore.idleModeLabel}），今夜不留宿。`
+            : `你在外（${playerStore.idleModeLabel}），${isCoreRealm.value ? '本周' : '今夜'}不留宿。`
       }
+    }
+    // 2026-12-23（B17-b W4）：金丹周引擎不跑体力 / 精力，留宿每周 3 次全员自动结算
+    if (isCoreRealm.value) {
+      const s = summary.value
+      if (!s.total) {
+        return { type: 'warning', text: '内宅已无侍妾。去郑家宝阁纳一位。' }
+      }
+      if (!s.idle) {
+        return {
+          type: 'warning',
+          text: s.idleAll ? '可留宿的都过了育龄。纳新妾才能继续。' : '侍妾都在孕中或休养，本周无人可留宿。'
+        }
+      }
+      return { type: 'default', text: '每周自动留宿 3 次（全员）' }
     }
     // 2026-11-08：先查「到底有没有人能留宿」，否则「自动留宿中 · 0 人」像坏了
     const s = summary.value
@@ -1398,6 +1429,7 @@
 
   /** 名单右上角的一句话提示。今夜已过时不能再显示「今晚约 0 人」——那会被读成「挑不出人」 */
   const listHint = computed(() => {
+    if (isCoreRealm.value) return '每周全员留宿 3 次'
     if (!playerStore.canInteractToday) return '今夜已留宿'
     return `今晚约 ${autoPlan.value.length} 人`
   })
