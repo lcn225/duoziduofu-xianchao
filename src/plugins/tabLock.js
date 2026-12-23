@@ -11,8 +11,9 @@
 //     大者退回 blocked —— 两个页面同时开机时的确定性平手规则。
 //   · blocked 页用户点「在本页继续」⇒ 广播 `takeover`；主页面先停时钟、
 //     兜底 `flushSave()`，再把写盘锁死、回 `frozen`；请求方收到 ack 后刷新页面重新读档。
-//   · 冻结页不再回 probe / claim；`persistSnapshot` 见到 `isFrozen()` 直接跳过，
-//     关页兜底的 `force` 也写不进去。**冻结页的内存态是弃子，不参与任何后续接管**。
+//   · `canWrite()` 只有 primary（含被接管时的最后一次兜底落盘）为真：blocked 页没读档、
+//     冻结页内存是弃子，两者的 `persistSnapshot` / 关页兜底 `force` 一律写不进去，
+//     绝不能用默认新档盖掉主页面的真档。冻结页也不再回 probe / claim，不参与后续接管。
 //   · 没有 BroadcastChannel（很老的浏览器）⇒ 不加锁、直接当 primary，
 //     退化成 L04 之前的单页行为，绝不能让游戏起不来。
 //
@@ -45,6 +46,11 @@ export const createTabLock = ({
   let role = 'idle' // idle | probing | settling | primary | blocked | frozen
   let frozen = false
   let freezing = false
+  // 写盘许可独立于 role：主页面 pagehide 时 `saveOnHide` 先发起异步加密写盘，
+  // `dispose()` 随后才把 role 置 idle；若直接拿 role === 'primary' 当门，
+  // 主页面自己的关页兜底落盘会被拦掉。接管冻结流程中也要保持可写，
+  // 直到 frozenHandler（停时钟 + flushSave）跑完才彻底锁死。
+  let writable = false
   let blockerId = null
   let probeWaiter = null
   let probeTimer = null
@@ -121,6 +127,7 @@ export const createTabLock = ({
       }
     }
     frozen = true
+    writable = false
     freezing = false
     waiter?.resolve('blocked')
     send({ type: 'frozen', to: takerId })
@@ -172,11 +179,13 @@ export const createTabLock = ({
   const acquire = () => {
     if (!ensureChannel()) {
       role = 'primary'
+      writable = true
       return Promise.resolve('primary')
     }
     if (role === 'primary') return Promise.resolve('primary')
     if (role === 'blocked') return Promise.resolve('blocked')
     role = 'probing'
+    writable = false
     claimIds = new Set()
     return new Promise(resolve => {
       probeWaiter = { resolve }
@@ -195,6 +204,7 @@ export const createTabLock = ({
           if (winner) settleBlocked(winner)
           else {
             role = 'primary'
+            writable = true
             resolveProbe('primary')
           }
         }, TAB_CLAIM_SETTLE_MS)
@@ -250,6 +260,12 @@ export const createTabLock = ({
     setFrozenHandler,
     dispose,
     isFrozen: () => frozen,
+    /**
+     * 本页是否允许落盘：只有抢到锁的 primary（含关页放锁后、接管兜底落盘期间）为 true。
+     * blocked 页从没读档，内存是出厂默认 state，必须禁写 —— 否则它关页 / 切后台时
+     * 的 force 兜底会把主页面的真档盖成新档（2026-12-23 修）。
+     */
+    canWrite: () => writable,
     /** 仅供断言：看状态机走到哪一步 */
     getRole: () => role,
     /** 仅供断言：谁占着锁 */

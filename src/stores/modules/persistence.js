@@ -756,9 +756,10 @@ export const actions = {
    * 它也**跟着写盘走** —— 所以离线时长最多偏差一个节流窗口，这是 P58 明码登记的代价。
    */
   async persistSnapshot() {
-    // 多标签页锁（L04）：本页已被另一标签页接管 ⇒ 停时钟后这里也彻底禁写。
-    // 放在序列化之前，冻结页连 toRaw / 加密都不跑；关页兜底的 `force` 同样写不出去。
-    if (tabLock.isFrozen()) return
+    // 多标签页锁（L04）：只有持锁主页面能落盘；blocked（没读档、内存是默认新档）与
+    // frozen 页一律禁写。放在序列化之前，关页 / 切后台兜底的 `force` 也写不出去。
+    // 2026-12-23 修：原先只挡 frozen，后开页直接关掉时用默认档盖掉了主页面的真档。
+    if (!tabLock.canWrite()) return
     // `sessionHydrated` 是会话态：写进档会让下次读档前就以为「已读完」，新手引导再也不弹
     const { sessionHydrated, ...persisted } = toRaw(this.$state)
     const envelope = {

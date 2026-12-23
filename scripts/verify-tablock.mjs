@@ -6,7 +6,7 @@
 //
 // 测的是 `src/plugins/tabLock.js` 的状态机：probe / claim 平手 / takeover / 冻结后不再应答。
 // 通道与定时器全部注入（假总线 + 假时钟），不碰浏览器、不起 IndexedDB。
-// 另外两条静态扫描：persistence 的禁写门、App.vue 的「抢到锁才读档」。
+// 另外三条静态扫描：persistence / saveOnHide 的写盘许可门、App.vue 的「抢到锁才读档」。
 
 import { readFileSync } from 'node:fs'
 import {
@@ -123,6 +123,10 @@ const makeLock = (bus, clock, id) =>
   check('单页：无对手 → primary', result, 'primary')
   check('单页：状态机停在 primary', a.getRole(), 'primary')
   check('单页：没有冻结', a.isFrozen(), false)
+  check('单页：primary 允许写盘', a.canWrite(), true)
+  a.dispose()
+  // pagehide 里 saveOnHide 先发起异步写盘、dispose 随后放锁，写盘真正执行时 role 已是 idle
+  check('单页：关页放锁后仍可完成已排队的兜底落盘', a.canWrite(), true)
 }
 
 // ================= 二、第二页探测到 alive =================
@@ -142,6 +146,9 @@ const makeLock = (bus, clock, id) =>
   await clock.advance(10)
   check('第二页：收到 alive → blocked', result, 'blocked')
   check('第二页：状态机是 blocked', b.getRole(), 'blocked')
+  // 2026-12-23 修：blocked 页没读档、内存是出厂默认 state，关页 / 切后台绝不能写盘
+  check('第二页：没读档，禁写盘', b.canWrite(), false)
+  check('主页面：仍允许写盘', a.canWrite(), true)
   check('第二页：记下占锁方', b.getBlockerId(), 'a')
   check('第二页：probe 定时器已清掉', clock.pending(), 0)
 
@@ -149,6 +156,7 @@ const makeLock = (bus, clock, id) =>
   let frozenCalls = 0
   a.setFrozenHandler(async () => {
     frozenCalls += 1
+    check('接管：兜底落盘期间主页面仍可写', a.canWrite(), true)
   })
   let takeoverDone = false
   b.requestTakeover().then(() => {
@@ -158,6 +166,7 @@ const makeLock = (bus, clock, id) =>
   check('接管：主页面冻结回调跑了一次', frozenCalls, 1)
   check('接管：主页面进入 frozen', a.getRole(), 'frozen')
   check('接管：主页面写盘锁死', a.isFrozen(), true)
+  check('接管：冻结后禁写盘', a.canWrite(), false)
   check('接管：请求方收到 ack', takeoverDone, true)
 
   // ================= 四、冻结页不再应答 =================
@@ -219,6 +228,7 @@ const makeLock = (bus, clock, id) =>
   await settle()
   check('无 BroadcastChannel：直接当 primary（不拦游戏）', result, 'primary')
   check('无 BroadcastChannel：isFrozen 恒 false', lock.isFrozen(), false)
+  check('无 BroadcastChannel：允许写盘', lock.canWrite(), true)
 }
 
 // ================= 八、静态扫描 =================
@@ -228,14 +238,19 @@ const makeLock = (bus, clock, id) =>
     'utf8'
   )
   check(
-    '静态：persistSnapshot 开头有冻结禁写门',
-    /async persistSnapshot\(\) \{\s*\n\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*if \(tabLock\.isFrozen\(\)\) return/.test(
+    '静态：persistSnapshot 开头有写盘许可门',
+    /async persistSnapshot\(\) \{\s*\n\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*if \(!tabLock\.canWrite\(\)\) return/.test(
       persistenceSource
     ),
     true
   )
 
   const appSource = readFileSync(new URL('../src/App.vue', import.meta.url), 'utf8')
+  check(
+    '静态：saveOnHide 也过写盘许可门',
+    /const saveOnHide = \(\) => \{[\s\S]{0,160}if \(!tabLock\.canWrite\(\)\) return/.test(appSource),
+    true
+  )
   check('静态：App 开机先 tabLock.acquire()', /tabLock\s*\n?\s*\.acquire\(\)/.test(appSource), true)
   check('静态：只有抢到锁才 startGame', /if \(result === 'primary'\) startGame\(\)/.test(appSource), true)
   check('静态：App 注册了冻结回调（停时钟 + flushSave）', /setFrozenHandler\(async \(\) =>/.test(appSource), true)
@@ -256,7 +271,7 @@ if (LIST) {
 const pad = (s, n) => String(s).padEnd(n)
 const width = Math.max(...results.map(r => [...r.label].length)) + 2
 
-console.log('\n多标签页存档锁断言（L04：probe / claim / takeover / 冻结禁写）\n')
+console.log('\n多标签页存档锁断言（L04：probe / claim / takeover / 写盘许可门）\n')
 for (const r of results) {
   const mark = r.ok ? '  ok  ' : ' FAIL '
   console.log(`[${mark}] ${pad(r.label, width)} ${r.actual}`)
