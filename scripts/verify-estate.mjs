@@ -74,7 +74,7 @@ import { SELLABLE_CATEGORIES, isSellable, sellPriceOf } from '../src/plugins/sho
 import { createItemInstance, qualityOfBaseOf } from '../src/plugins/items.js'
 import { countUnits, gainInto, stackKeyOf, unitsOf } from '../src/plugins/stacks.js'
 // 运行时层：只用来验「入账 / 入口校验」，与 verify-offline.mjs mock store 的做法一致
-import { actions as estateActions } from '../src/stores/modules/estate.js'
+import { actions as estateActions, getters as estateGetters } from '../src/stores/modules/estate.js'
 
 const DAY = GAME_SECONDS_PER_DAY
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -1352,6 +1352,40 @@ check('运行时：取回不动钱袋', runtimeWithdraw.currency.spiritual, 0)
 // 再取一次：仓里还剩 490，药力没变 → 仍然先补木系，且能继续扣
 const withdrawAgain = runtimeWithdraw.withdrawEstateStorage('herb')
 check('运行时：可以连续取回', [withdrawAgain.ok, runtimeWithdraw.estate.storage.herb], [true, 480])
+
+// ================= 十一、人口层计数（批次 21 第 3 节） =================
+// 人口层启用后：总人口 / 税收 / 徭役的人口分母 = 个体层 + 人口层（内宅 `offspringPopulation`）
+const popCtx = {
+  offspring: {
+    list: [{ status: 'alive' }, { status: 'alive' }, { status: 'passed_away' }],
+    population: { version: 1, totalAlive: 998 }
+  }
+}
+Object.defineProperty(popCtx, 'offspringPopulation', {
+  get() {
+    const alive = this.offspring.list.filter(c => c.status !== 'passed_away' && c.status !== 'fallen').length
+    return alive + this.offspring.population.totalAlive
+  }
+})
+check('人口层：estateOffspringCount 走 offspringPopulation（个体 2 + 层 998 = 1,000）',
+  estateGetters.estateOffspringCount.call(popCtx), 1000)
+const popNoLayerCtx = {
+  offspring: {
+    list: [{ status: 'alive' }, { status: 'alive' }, { status: 'fallen' }],
+    population: { version: 0, totalAlive: 0 }
+  }
+}
+check('人口层：无该 getter（层未启用 / mock）退回个体层过滤（2）',
+  estateGetters.estateOffspringCount.call(popNoLayerCtx), 2)
+const popEstate = makeState({
+  buildings: { ...createEstateState().buildings, manor: 3 },
+  villagers: 500
+})
+const popCount = estateGetters.estateOffspringCount.call(popCtx)
+check('人口层：税收按月人口口径计入层内凡人（与传 1,000 同值）',
+  taxMonthlyStone1Of(popEstate, popCount), taxMonthlyStone1Of(popEstate, 1000))
+check('人口层：徭役按总人口 25%（村民 500 + 子嗣 1,000）',
+  laborTotalOf(popEstate, popCount), Math.round((500 + 1000) * ESTATE_TUNING.laborRate))
 
 // ================= 输出 =================
 if (LIST) {

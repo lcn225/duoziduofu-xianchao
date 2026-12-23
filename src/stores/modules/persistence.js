@@ -252,6 +252,10 @@ export const actions = {
     // 必须早于 `normalizeInnerCourtOnLoad` —— 那边的老死判定/阶段回填都按新刻度
     // 读 `birthTime`，先迁才不会误判超龄。
     const ageScaleMigrated = this.migrateAgeScale()
+    // 2026-12-23（批次 21）：子嗣人口层折叠。必须晚于 `migrateAgeScale`（年龄按新刻度算）、
+    // 早于 `normalizeInnerCourtOnLoad`（被折叠条目不再补字段）与离线结算（离线块按人口层跑）。
+    // 第 3 节开关已开（`POPULATION_FOLD_ENABLED = true`）：>800 老档读档即折叠；未过线 / 已启用幂等返回 false。
+    const offspringPopulationMigrated = this.migrateOffspringPopulation()
     // 2026-10-30：18 级 → 30 级（每个大境界 10 层）。必须早于同样的那些判定：
     //   寿终 / 离线分段看 `realmTierOf`、子嗣修炼看 `offspringLevelCostOf`。
     const realmScaleMigrated = this.migrateRealmScale()
@@ -294,6 +298,7 @@ export const actions = {
       petsRelinked ||
       attributeScaleMigrated ||
       ageScaleMigrated ||
+      offspringPopulationMigrated ||
       realmScaleMigrated ||
       paceScaleMigrated ||
       stacksMigrated ||

@@ -3068,6 +3068,47 @@ export const familyJobBonusOf = (child, jobId = child?.job) => {
 }
 
 /**
+ * 凡人**期望岗位词条加成**（批次 21 人口层 · 《模块二》§7.4.1）：人口层不逐人存词条，
+ * 岗位产出按「每个凡人从 `MORTAL_TRAIT_POOL` 抽 `mortalDraws` 条」的期望折算。
+ *
+ * ⚠ 自动排班是「**词条优先** → 人数均摊」：抽到本岗词条（+10%）的人一定会被放到对应岗位，
+ *   人少均摊只分配剩下没词条 / 词条对不上的人。所以本岗在岗者里「带本岗词条」的占比
+ *   = (本岗词条数 × draws / 池大小) ÷ (本岗人数占比 1 / 岗位数)，
+ *   即每名在岗凡人的期望加成 = 岗位数 × 本岗词条效果之和 × draws ÷ 池大小。
+ *   例：凡人池 21 条 / 6 岗各 1 条 +10% ⇒ 6 × 0.1 ÷ 21 ≈ 2.857%（不是 0.1 ÷ 21）。
+ * 与 `familyJobBonusOf` 同源（都读 `traitEffectOf(..., 'job')`），改词条池或岗位数会自动跟随。
+ */
+export const familyJobExpectedBonusOf = (jobId, tuning = TUNING) => {
+  const pool = MORTAL_TRAIT_POOL
+  if (!pool.length) return 0
+  const jobs = tuning.familyJobs?.jobs || []
+  const jobCount = Math.max(jobs.length, 1)
+  const draws = Math.min(Math.max(Number(tuning.traits?.mortalDraws) || 1, 0), pool.length)
+  let sum = 0
+  for (const trait of pool) {
+    if (trait?.jobId !== jobId) continue
+    sum += traitEffectOf(trait, 'job')
+  }
+  return (sum * draws * jobCount) / pool.length
+}
+
+/**
+ * 家族工作的年龄门槛（岁）：`minAge` = 上工起点；`femaleMaxAge` = 女性外嫁上限（婚配阶段边界）。
+ * 逐人判定在 `canDoFamilyJobOf`，人口层按同一组门槛从年龄桶折算出可上工人数
+ * （`offspringPopulation.populationWorkableCountOf`）—— 两处必须同源，防止一边改了另一边没改。
+ */
+export const familyJobAgeLimitsOf = (tuning = TUNING) => {
+  const idx = OFFSPRING_STAGES.findIndex(stage => stage.key === tuning.growth.marryStage)
+  const bounds = tuning.growth.boundaries?.mortal || []
+  const boundaryDays = Number(bounds[Math.max(idx - 1, 0)]) || 0
+  const daysPerAge = Number(tuning.growth.daysPerAge?.mortal) || 365
+  return {
+    minAge: Number(tuning.familyJobs.minAgeYears) || 0,
+    femaleMaxAge: boundaryDays / daysPerAge
+  }
+}
+
+/**
  * **家族工作一块的产出**（纯函数，P62 阶段 C）：日产出 × 词条加成 × 实际天数 + 余数。
  *
  * `days` 由 `blockWorkDaysOf` 给：在线逐日恒为 1，离线块化是块长，

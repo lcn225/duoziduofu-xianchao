@@ -1,0 +1,1082 @@
+#!/usr/bin/env node
+/**
+ * 子嗣人口层断言（批次 21 · 《模块二》§7.4.1）
+ *
+ * 第 1 节（2026-12-23）：数据结构 / 触发判定 / 迁移折叠。
+ * 第 2 节（2026-12-23）：期望引擎 —— 育龄窗口 / 孕期与休养队列 / 婚配对列 / 人口上限只拦新受孕 /
+ *   随机舍入无偏 / 迁移 pending 一次性事件。
+ * 第 3 节（2026-12-23）：在线日结接入 —— 繁育 / 寿终 / 上限 / 灵根物化 / 家族工作自动排岗 /
+ *   期望词条加成产出 / 封地人口计数（税收徭役读计数由 verify-estate 覆盖）；读档开关已开启。
+ *
+ *   node scripts/verify-population.mjs           完整输出
+ *   node scripts/verify-population.mjs --list    只列断言标题
+ *   VERIFY_FILTER=折叠 node scripts/verify-population.mjs --quiet
+ */
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+  FAMILY_JOBS,
+  GAME_SECONDS_PER_DAY,
+  TUNING,
+  familyJobAgeLimitsOf,
+  familyJobExpectedBonusOf,
+  offspringDeathSecondsOf,
+  recoveryDaysOf
+} from '../src/plugins/innerCourt.js'
+import { buildInitialOffspring, newOffspring } from '../src/plugins/innerCourtData.js'
+import {
+  POPULATION_FOLD_ENABLED,
+  POPULATION_LAYER_MIN_GENERATION,
+  POPULATION_LAYER_THRESHOLD,
+  POPULATION_LAYER_VERSION,
+  POPULATION_MARRY_AGE,
+  addOffspringBirthToPopulationLayer,
+  advancePopulationLayer,
+  aliveOffspringCountOf,
+  assignPopulationJobsOf,
+  emptyPopulationLayer,
+  foldOffspringIntoPopulation,
+  isPopulationCandidateOf,
+  populationAliveCountOf,
+  populationCycleDaysOf,
+  populationFertileBoundsOf,
+  populationFertileWeightOf,
+  populationSummaryOf,
+  populationWorkableCountOf,
+  settlePopulationJobsOf,
+  shouldFoldOffspringIntoPopulation
+} from '../src/plugins/offspringPopulation.js'
+import {
+  actions as innerCourtActions,
+  getters as innerCourtGetters
+} from '../src/stores/modules/innerCourt.js'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+let failures = 0
+let skipped = 0
+const results = []
+const labels = []
+const FILTER = (process.env.VERIFY_FILTER || '').toLowerCase()
+const LIST = process.argv.includes('--list')
+
+const eq = (a, b) => {
+  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) < 1e-6
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((v, i) => eq(v, b[i]))
+  }
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    const ak = Object.keys(a)
+    const bk = Object.keys(b)
+    return ak.length === bk.length && ak.every(key => eq(a[key], b[key]))
+  }
+  return a === b
+}
+const check = (label, actual, expected) => {
+  if (FILTER && !label.toLowerCase().includes(FILTER)) {
+    skipped += 1
+    return
+  }
+  labels.push(label)
+  if (LIST) return
+  const ok = eq(actual, expected)
+  if (!ok) failures += 1
+  results.push({ ok, label, actual, expected })
+}
+
+const DAY = GAME_SECONDS_PER_DAY
+const YEAR = 365 * DAY
+const NOW = 1_000_000 * DAY
+const ageBirth = age => NOW - age * YEAR
+
+/** 800 条 gen2 凡人填充（男 400 女 400，age 10，无配偶） */
+const filler = () => {
+  const list = []
+  for (let i = 0; i < 400; i += 1) {
+    list.push(
+      newOffspring({
+        id: `m${i}`,
+        name: `桂大郎${i}`,
+        gender: 'male',
+        generation: 2,
+        branchNo: 1,
+        birthTime: ageBirth(10),
+        hasRoot: false
+      })
+    )
+    list.push(
+      newOffspring({
+        id: `f${i}`,
+        name: `桂大娘${i}`,
+        gender: 'female',
+        generation: 2,
+        branchNo: 1,
+        birthTime: ageBirth(10),
+        hasRoot: false
+      })
+    )
+  }
+  return list
+}
+
+// ================= 一、数据结构与常量 =================
+check('常量：版本 1', POPULATION_LAYER_VERSION, 1)
+check('常量：阈值 800', POPULATION_LAYER_THRESHOLD, 800)
+check('常量：最小代码代 2（孙辈）', POPULATION_LAYER_MIN_GENERATION, 2)
+check('常量：第 3 节读档开关已开启（true）', POPULATION_FOLD_ENABLED, true)
+
+const emptyLayer = emptyPopulationLayer()
+check('结构：新层 version 0 / 计数 0 / 四个空容器', [
+  emptyLayer.version,
+  emptyLayer.totalAlive,
+  emptyLayer.totalDead,
+  emptyLayer.cohorts.length,
+  emptyLayer.deathQueue.length,
+  emptyLayer.pending.length,
+  Object.keys(emptyLayer.jobs).length
+], [0, 0, 0, 0, 0, 0, 0])
+check('结构：emptyPopulationLayer 与 buildInitialOffspring().population 键一致', Object.keys(emptyLayer).sort(), Object.keys(buildInitialOffspring().population).sort())
+check('结构：新档 population.version = 0（未启用，等 >800 再折叠）', buildInitialOffspring().population.version, 0)
+
+// ================= 二、触发判定 =================
+const list800 = filler()
+check('触发：800 人存活 → 不触发（须严格大于 800）', shouldFoldOffspringIntoPopulation(list800), false)
+check('触发：801 人存活 → 触发', shouldFoldOffspringIntoPopulation([...list800, newOffspring({ id: 'x1' })]), true)
+const listWithDead = [
+  ...list800,
+  ...Array.from({ length: 50 }, (_, i) =>
+    newOffspring({ id: `d${i}`, status: 'passed_away', generation: 2 })
+  )
+]
+check('触发：只数存活（800 活 + 50 已故 = 不触发）', [
+  aliveOffspringCountOf(listWithDead),
+  shouldFoldOffspringIntoPopulation(listWithDead)
+], [800, false])
+check('判定：gen1 凡人保留（不折叠）', isPopulationCandidateOf(newOffspring({ generation: 1, hasRoot: false })), false)
+check('判定：gen2 有灵根保留（不折叠）', isPopulationCandidateOf(newOffspring({ generation: 2, hasRoot: true })), false)
+check('判定：gen2 无灵根 → 折叠', isPopulationCandidateOf(newOffspring({ generation: 2, hasRoot: false })), true)
+check('判定：gen3 无灵根 → 折叠', isPopulationCandidateOf(newOffspring({ generation: 3, hasRoot: false })), true)
+check('判定：generation 缺失按 1（不折叠）', isPopulationCandidateOf({ id: 'noGen', hasRoot: false }), false)
+
+// ================= 三、折叠 =================
+const untriggered = foldOffspringIntoPopulation(list800, NOW)
+check('折叠：未触发时原样返回（kept 同引用 / 无移除 / population=null）', [
+  untriggered.triggered,
+  untriggered.kept === list800,
+  untriggered.removedCount,
+  untriggered.population,
+  untriggered.returnedItems.length
+], [false, true, 0, null, 0])
+
+const gen1Mortal = newOffspring({ id: 's_gen1_mortal', name: '桂甲', gender: 'male', generation: 1, hasRoot: false })
+const gen1Root = newOffspring({ id: 's_gen1_root', name: '桂乙', gender: 'male', generation: 1, hasRoot: true })
+const gen2Root = newOffspring({ id: 's_gen2_root', name: '桂丙', gender: 'male', generation: 2, hasRoot: true })
+const married25 = newOffspring({
+  id: 's_married25',
+  name: '桂丁',
+  gender: 'male',
+  generation: 2,
+  branchNo: 1,
+  birthTime: ageBirth(25),
+  spouse: { name: '王氏', kind: 'mortal', rank: 2 }
+})
+const pregnant30 = newOffspring({
+  id: 's_pregnant30',
+  name: '桂戊',
+  gender: 'male',
+  generation: 2,
+  branchNo: 1,
+  birthTime: ageBirth(30),
+  spouse: { name: '李氏', kind: 'mortal', rank: 1 },
+  spouseStatus: 'pregnant',
+  spouseStatusEndTime: NOW + 280 * DAY
+})
+const recovering30 = newOffspring({
+  id: 's_recovering30',
+  name: '桂己',
+  gender: 'male',
+  generation: 2,
+  branchNo: 1,
+  birthTime: ageBirth(30),
+  spouse: { name: '赵氏', kind: 'mortal', rank: 3 },
+  spouseStatus: 'recovering',
+  spouseStatusEndTime: NOW + 100 * DAY
+})
+const weaponItem = { id: 'w1', name: '桃木剑', category: '灵器', equipSlot: 'weapon', quality: '下', tier: 1 }
+const bodyItem = { id: 'b1', name: '粗布衣', category: '灵器', equipSlot: 'body', quality: '下', tier: 1 }
+const equipped12 = newOffspring({
+  id: 's_equipped12',
+  name: '桂庚',
+  gender: 'male',
+  generation: 2,
+  branchNo: 1,
+  birthTime: ageBirth(12),
+  equipment: { weapon: weaponItem, body: bodyItem }
+})
+const deadItem = { id: 'w2', name: '旧木刀', category: '灵器', equipSlot: 'weapon', quality: '下', tier: 1 }
+const dead2 = newOffspring({
+  id: 's_dead2',
+  name: '桂辛',
+  gender: 'male',
+  generation: 2,
+  branchNo: 1,
+  birthTime: ageBirth(70),
+  status: 'passed_away',
+  equipment: { weapon: deadItem, body: null }
+})
+const workerFemale20 = newOffspring({
+  id: 's_worker20',
+  name: '桂壬',
+  gender: 'female',
+  generation: 2,
+  branchNo: 1,
+  birthTime: ageBirth(20),
+  job: 'woodcutter',
+  traits: [{ id: 't1' }],
+  achievementIds: ['first_child']
+})
+const gen3Mortal5 = newOffspring({
+  id: 's_gen3',
+  name: '桂癸',
+  gender: 'male',
+  generation: 3,
+  branchNo: 2,
+  birthTime: ageBirth(5),
+  hasRoot: false
+})
+
+const list = [
+  ...list800,
+  gen1Mortal,
+  gen1Root,
+  gen2Root,
+  married25,
+  pregnant30,
+  recovering30,
+  equipped12,
+  dead2,
+  workerFemale20,
+  gen3Mortal5
+]
+const folded = foldOffspringIntoPopulation(list, NOW)
+const layer = folded.population
+const cohortOf = (branchNo, generation, gender) =>
+  layer.cohorts.find(c => c.branchNo === branchNo && c.generation === generation && c.gender === gender)
+
+check('折叠：触发并产出 version 1', [folded.triggered, layer.version], [true, 1])
+check('折叠：kept = 3 条个体（gen1 凡人 / gen1 有灵根 / gen2 有灵根）', folded.kept.map(c => c.id), [
+  's_gen1_mortal',
+  's_gen1_root',
+  's_gen2_root'
+])
+check('折叠：removed 807 条（800 填充 + 7 个孙辈凡人）', [folded.removedCount, folded.removedIds.length], [807, 807])
+check('折叠：totalAlive 806 / totalDead 1', [layer.totalAlive, layer.totalDead], [806, 1])
+check('折叠：populationAliveCountOf = 806', populationAliveCountOf(layer), 806)
+
+const maleCohort = cohortOf(1, 2, 'male')
+const femaleCohort = cohortOf(1, 2, 'female')
+const gen3Cohort = cohortOf(2, 3, 'male')
+check('折叠：男 cohort（支脉 1 · 代 2）年龄桶', [
+  maleCohort.ages['10'],
+  maleCohort.ages['12'],
+  maleCohort.ages['25'],
+  maleCohort.ages['30']
+], [400, 1, 1, 2])
+check('折叠：已婚只数有配偶的男性（25 岁 1 / 30 岁 2）', [
+  maleCohort.marriedAges['10'],
+  maleCohort.marriedAges['25'],
+  maleCohort.marriedAges['30']
+], [undefined, 1, 2])
+check('折叠：女 cohort（支脉 1 · 代 2）年龄桶 10 岁 400 / 20 岁 1', [
+  femaleCohort.ages['10'],
+  femaleCohort.ages['20'],
+  Object.keys(femaleCohort.marriedAges).length
+], [400, 1, 0])
+check('折叠：gen3 进自己的 cohort（支脉 2 · 代 3 · 男 5 岁）', [
+  gen3Cohort.ages['5'],
+  layer.cohorts.length
+], [1, 3])
+check('折叠：cohort 不残留已故条目（dead2 不进任何桶）', [
+  maleCohort.ages['70'],
+  layer.cohorts.reduce((n, c) => n + (c.ages['70'] || 0), 0)
+], [undefined, 0])
+
+check('折叠：pending = 2 条按到期时刻升序（recovering 100 天 → pregnant 280 天）', layer.pending, [
+  { at: NOW + 100 * DAY, kind: 'recovering', branchNo: 1, generation: 2 },
+  { at: NOW + 280 * DAY, kind: 'pregnant', branchNo: 1, generation: 2 }
+])
+check('折叠：deathQueue 按 at 升序', layer.deathQueue.every((d, i, arr) => i === 0 || arr[i - 1].at <= d.at), true)
+check('折叠：deathQueue 总人数 = 806（存活凡人全在队）', layer.deathQueue.reduce((n, d) => n + d.count, 0), 806)
+const marriedDeath = offspringDeathSecondsOf(married25)
+const deathHit = layer.deathQueue.find(d => Math.abs(d.at - marriedDeath) < 1e-6)
+check('折叠：寿终到期时刻沿用逐人寿命（含 ±5% 偏移）', !!deathHit && deathHit.branchNo === 1 && deathHit.generation === 2 && deathHit.gender === 'male', true)
+const dead2Death = offspringDeathSecondsOf(dead2)
+check('折叠：已故条目不进 deathQueue', layer.deathQueue.some(d => Math.abs(d.at - dead2Death) < 1e-6), false)
+
+check('折叠：装备退回（equipped12 两件 + dead2 一件 = 3 件）', folded.returnedItems.map(r => `${r.childId}:${r.slot}`), [
+  's_equipped12:weapon',
+  's_equipped12:body',
+  's_dead2:weapon'
+])
+check('折叠：被折叠条目的装备槽已清空', [equipped12.equipment.weapon, equipped12.equipment.body, dead2.equipment.weapon], [null, null, null])
+check('折叠：岗位 / 词条 / 成就随条目丢弃（jobs 为空对象）', [
+  Object.keys(layer.jobs).length,
+  folded.kept.includes(workerFemale20),
+  folded.removedIds.includes('s_worker20')
+], [0, false, true])
+check('折叠：汇总按代（2 代 805 / 3 代 1 / 合计 806）', populationSummaryOf(layer), {
+  total: 806,
+  byGeneration: { 2: 805, 3: 1 }
+})
+
+// ================= 四、store 迁移（开关 / 幂等 / 保留计数） =================
+const makeStore = over => ({
+  clockGameTime: NOW,
+  items: [],
+  offspring: {
+    list: over.list,
+    gacha: { totalDraws: 123, pityNoRoot: 4 },
+    nextChildSeq: 999,
+    population: emptyPopulationLayer()
+  },
+  migrateOffspringPopulation: innerCourtActions.migrateOffspringPopulation
+})
+
+const offStore = makeStore({ list: filler() })
+check('store：显式关闭开关（enabled=false）不折叠，返回 false', offStore.migrateOffspringPopulation({ enabled: false }), false)
+check('store：显式关闭后 list / items / version 原样', [
+  offStore.offspring.list.length,
+  offStore.items.length,
+  offStore.offspring.population.version
+], [800, 0, 0])
+
+const defaultOnStore = makeStore({
+  list: [
+    ...filler(),
+    newOffspring({
+      id: 'extra_default',
+      gender: 'male',
+      generation: 2,
+      branchNo: 1,
+      birthTime: ageBirth(10),
+      hasRoot: false
+    })
+  ]
+})
+check('store：默认开关（true）下 >800 读档自动折叠（801 条全折）', [
+  defaultOnStore.migrateOffspringPopulation(),
+  defaultOnStore.offspring.list.length,
+  defaultOnStore.offspring.population.version,
+  defaultOnStore.offspring.population.totalAlive
+], [true, 0, 1, 801])
+
+const onStore = makeStore({
+  list: [
+    ...filler(),
+    newOffspring({
+      id: 'extra',
+      gender: 'male',
+      generation: 2,
+      branchNo: 1,
+      birthTime: ageBirth(10),
+      hasRoot: false
+    })
+  ]
+})
+const onChanged = onStore.migrateOffspringPopulation({ enabled: true })
+check('store：启用后折叠（801 条无灵根全折）', [onChanged, onStore.offspring.list.length], [true, 0])
+check('store：population 版本置 1 并记 801 存活', [
+  onStore.offspring.population.version,
+  onStore.offspring.population.totalAlive
+], [1, 801])
+check('store：nextChildSeq / gacha 计数不动', [
+  onStore.offspring.nextChildSeq,
+  onStore.offspring.gacha.totalDraws,
+  onStore.offspring.gacha.pityNoRoot
+], [999, 123, 4])
+check('store：单向幂等（二次启用调用返回 false）', onStore.migrateOffspringPopulation({ enabled: true }), false)
+check('store：版本 1 后跌回 800 以下也不恢复（层保留）', onStore.offspring.population.totalAlive, 801)
+
+const underStore = makeStore({ list: filler().slice(0, 799) })
+check('store：未过线（799）启用也不折叠', underStore.migrateOffspringPopulation({ enabled: true }), false)
+
+const gearStore = makeStore({
+  list: [
+    ...filler(),
+    newOffspring({
+      id: 'g_equipped',
+      gender: 'male',
+      generation: 2,
+      branchNo: 1,
+      birthTime: ageBirth(12),
+      equipment: { weapon: { ...weaponItem }, body: null }
+    })
+  ]
+})
+const gearChanged = gearStore.migrateOffspringPopulation({ enabled: true })
+check('store：装备退回背包（items 从 0 → 1）', [gearChanged, gearStore.items.length, gearStore.items[0].name], [true, 1, '桃木剑'])
+check('store：原个体层只剩保留项（此例 0 条）', gearStore.offspring.list.length, 0)
+
+// ================= 五、静态扫描 =================
+const source = readFileSync(join(root, 'src/plugins/offspringPopulation.js'), 'utf8')
+check('静态：offspringPopulation.js 不 import Vue', /from ['"]vue['"]/.test(source), false)
+check('静态：offspringPopulation.js 不 import Pinia', /pinia/.test(source), false)
+check('静态：offspringPopulation.js 不 import store', /stores\//.test(source), false)
+
+// ================= 六、期望引擎（第 2 节） =================
+const PREG = Number(TUNING.pregnancy?.days) || 280
+const RECOV = recoveryDaysOf('mortal')
+
+/** 常数 rng（控制受孕取整 / 抽母亲位阶 / 子嗣性别走向） */
+const constRng = v => () => v
+
+/** 最小层：单支脉 1、代 2、指定年龄的 1 男 1 女（默认已婚） */
+const engineLayer = ({ age = 14, married = true, generation = 2, males = 1, females = 1 } = {}) => {
+  const layer = emptyPopulationLayer()
+  layer.version = 1
+  layer.cohorts = [
+    {
+      branchNo: 1,
+      generation,
+      gender: 'male',
+      ages: { [age]: males },
+      marriedAges: married ? { [age]: males } : {},
+      phaseMean: 0
+    },
+    { branchNo: 1, generation, gender: 'female', ages: { [age]: females }, marriedAges: {}, phaseMean: 0 }
+  ]
+  layer.totalAlive = males + females
+  return layer
+}
+
+/** 逐日推进，返回 [{ day, res }]（day 从 1 起；res 为该日结果） */
+const runDays = (layerInput, { days, rng = constRng(0.99), cap = Infinity, gacha = null, breedMaxGeneration = Infinity }) => {
+  const state = { layer: layerInput, gacha: gacha || { totalDraws: 1, pityNoRoot: 0 } }
+  const trace = []
+  for (let day = 1; day <= days; day += 1) {
+    const res = advancePopulationLayer(state.layer, {
+      fromSeconds: (day - 1) * DAY,
+      toSeconds: day * DAY,
+      populationCap: cap,
+      breedMaxGeneration,
+      gacha: state.gacha,
+      rng
+    })
+    state.layer = res.layer
+    state.gacha = res.gacha
+    trace.push({ day, res })
+  }
+  return trace
+}
+const layerAt = (trace, day) => trace[day - 1].res.layer
+const firstDayWhere = (trace, pred) => trace.find(pred)?.day ?? null
+const pregCountOf = layer => layer.pregnancies.reduce((s, p) => s + (Number(p.count) || 0), 0)
+const marriedCountOf = layer =>
+  layer.cohorts
+    .filter(c => c.gender === 'male')
+    .reduce((s, c) => s + Object.values(c.marriedAges).reduce((n, v) => n + (Number(v) || 0), 0), 0)
+
+// —— 育龄窗口与周期口径 ——
+const bounds = populationFertileBoundsOf()
+check('引擎：育龄窗口边界（减一个孕期）', [
+  Number(bounds.fullEnd.toFixed(4)),
+  Number(bounds.zeroAt.toFixed(4))
+], [Number((14 + 50 - 22 - PREG / 365).toFixed(4)), Number((14 + 50 - 16 - PREG / 365).toFixed(4))])
+check('引擎：育龄权重（婚龄起满系数 → 线性 → 育龄终点 0）', [
+  populationFertileWeightOf(POPULATION_MARRY_AGE - 0.1, bounds),
+  populationFertileWeightOf(20, bounds),
+  populationFertileWeightOf((bounds.fullEnd + bounds.zeroAt) / 2, bounds),
+  populationFertileWeightOf(bounds.zeroAt, bounds)
+], [0, 1, 0.5, 0])
+check('引擎：单胎周期口径 = 孕期 + 休养 + 1/p', Number(populationCycleDaysOf().toFixed(4)), Number((PREG + RECOV + 1 / TUNING.breeding.naturalChance.mortal).toFixed(4)))
+
+// —— 孕期 / 休养队列 ——
+const t1 = runDays(engineLayer(), { days: 900 })
+const firstPregDay = firstDayWhere(t1, x => x.res.layer.pregnancies.length > 0)
+const firstBirthDay = firstDayWhere(t1, x => x.res.births.length > 0)
+check('引擎：孕期恰好 280 天（受孕日 → 出生日）', [firstPregDay, firstBirthDay, firstBirthDay - firstPregDay], [4, 284, PREG])
+check('引擎：出生当天入产后休养队列（234 天后到期）', layerAt(t1, firstBirthDay).recoveries, [
+  { at: (firstBirthDay + RECOV) * DAY, branchNo: 1, generation: 2, count: 1 }
+])
+check('引擎：休养期间不再受孕（出生后到休养到期前无在孕）', (
+  t1.filter(x => x.day > firstBirthDay && x.day <= firstBirthDay + RECOV).every(x => x.res.layer.pregnancies.length === 0)
+), true)
+check('引擎：休养到期当天仍不可受孕（严格小于出队），次日才解禁', [
+  layerAt(t1, firstBirthDay + RECOV).recoveries.length,
+  layerAt(t1, firstBirthDay + RECOV + 1).recoveries.length
+], [1, 0])
+const secondPregDay = firstDayWhere(t1, x => x.day > firstBirthDay && x.res.layer.pregnancies.length > 0)
+check('引擎：第二轮受孕发生在休养到期之后', secondPregDay > firstBirthDay + RECOV, true)
+const birthEvent = t1[firstBirthDay - 1].res.births[0]
+const newCohort = layerAt(t1, firstBirthDay).cohorts.find(c => c.generation === 3)
+check('引擎：出生（无灵根）落 0 岁桶 + totalAlive +1 + 记录出生位相', [
+  birthEvent.hasRoot,
+  !!newCohort,
+  newCohort?.ages['0'],
+  layerAt(t1, firstBirthDay).totalAlive,
+  Number(newCohort?.phaseMean)
+], [false, true, 1, 3, firstBirthDay % 365])
+
+// —— 婚配对列 ——
+const t2 = runDays(engineLayer({ age: 0, married: false }), {
+  days: 14 * 365 + 2,
+  rng: constRng(0.99),
+  // 补一条婚配队列：出生（第 0 天）起满 14 年
+})
+check('引擎：未婚层（无婚配对列）一直不成婚', marriedCountOf(layerAt(t2, 14 * 365 + 2)), 0)
+const mkUnmarried = () => {
+  const layer = engineLayer({ age: 0, married: false })
+  layer.marryQueue = [{ at: 14 * 365 * DAY, branchNo: 1, generation: 2, count: 1 }]
+  return layer
+}
+const t3 = runDays(mkUnmarried(), { days: 14 * 365 + 2, rng: constRng(0.99) })
+check('引擎：满 14 岁当天才转已婚（前一日仍是未婚）', [
+  marriedCountOf(layerAt(t3, 14 * 365 - 1)),
+  marriedCountOf(layerAt(t3, 14 * 365)),
+  layerAt(t3, 14 * 365).cohorts.find(c => c.gender === 'male' && c.generation === 2).marriedAges
+], [0, 1, { 14: 1 }])
+check('引擎：婚配计入返回的 married 计数', t3[14 * 365 - 1].res.married, 1)
+
+// —— marryQueue 不给死亡者办喜事 ——
+const deadBeforeMarry = () => {
+  const layer = engineLayer({ age: 0, married: false, males: 2, females: 1 })
+  layer.deathQueue = [{ at: 5 * 365 * DAY, age: 5, branchNo: 1, generation: 2, gender: 'male', count: 1 }]
+  layer.marryQueue = [{ at: 14 * 365 * DAY, branchNo: 1, generation: 2, count: 2 }]
+  return layer
+}
+const t4 = runDays(deadBeforeMarry(), { days: 14 * 365 + 1, rng: constRng(0.99) })
+check('引擎：早亡一人后只给活着的办婚配（2 条队列 → 1 人已婚）', [
+  marriedCountOf(layerAt(t4, 14 * 365)),
+  t4[14 * 365 - 1].res.married,
+  layerAt(t4, 14 * 365).totalAlive
+], [1, 1, 2])
+check('引擎：全族死亡时婚配队列不成婚（无活人可配）', (() => {
+  const layer = engineLayer({ age: 0, married: false })
+  layer.deathQueue = [{ at: 3 * 365 * DAY, age: 3, branchNo: 1, generation: 2, gender: 'male', count: 1 }]
+  layer.marryQueue = [{ at: 14 * 365 * DAY, branchNo: 1, generation: 2, count: 1 }]
+  const tr = runDays(layer, { days: 14 * 365 + 1, rng: constRng(0.99) })
+  return marriedCountOf(layerAt(tr, 14 * 365 + 1))
+})(), 0)
+
+// —— 人口上限只拦新受孕（+ 满员不婚配、在途照常出生、腾出名额后补办） ——
+const capLayer = engineLayer()
+check('上限：满员（totalAlive = cap）不受孕 —— 400 天零出生、零在孕、逐日计满员', (() => {
+  const tr = runDays(capLayer, { days: 400, rng: constRng(0.99), cap: 2 })
+  const last = tr[tr.length - 1].res
+  return [
+    last.births.length,
+    last.layer.pregnancies.length,
+    tr.reduce((s, x) => s + x.res.cappedDays, 0),
+    tr.reduce((s, x) => s + x.res.births.length, 0)
+  ]
+})(), [0, 0, 400, 0])
+const inFlightLayer = () => {
+  const layer = engineLayer()
+  layer.pregnancies = [{ at: 6 * DAY, branchNo: 1, generation: 2, count: 1 }]
+  return layer
+}
+const t5 = runDays(inFlightLayer(), { days: 20, rng: constRng(0.99), cap: 2 })
+check('上限：满员时在途孕照常出生，且不引起新受孕', [
+  t5.reduce((s, x) => s + x.res.births.length, 0),
+  firstDayWhere(t5, x => x.res.births.length > 0),
+  layerAt(t5, 20).totalAlive,
+  t5.reduce((s, x) => s + x.res.cappedDays, 0),
+  t5[19].res.layer.pregnancies.length
+], [1, 6, 3, 20, 0])
+check('上限：在途出生后照样进休养队列（不受满员影响）', layerAt(t5, 20).recoveries, [
+  { at: (6 + RECOV) * DAY, branchNo: 1, generation: 2, count: 1 }
+])
+const capMarryLayer = () => {
+  const layer = engineLayer({ age: 0, married: false })
+  layer.marryQueue = [{ at: 14 * 365 * DAY, branchNo: 1, generation: 2, count: 1 }]
+  return layer
+}
+const tm = runDays(capMarryLayer(), { days: 14 * 365 + 5, rng: constRng(0.99), cap: 2 })
+check('上限：满员不婚配（队列留队）', [
+  marriedCountOf(layerAt(tm, 14 * 365 + 5)),
+  layerAt(tm, 14 * 365 + 5).marryQueue.length
+], [0, 1])
+check('上限：腾出名额后队列补办婚配', (() => {
+  const layer = layerAt(tm, 14 * 365 + 5)
+  layer.totalAlive = 1
+  const res = advancePopulationLayer(layer, {
+    fromSeconds: (14 * 365 + 5) * DAY,
+    toSeconds: (14 * 365 + 6) * DAY,
+    populationCap: 2,
+    rng: constRng(0.99)
+  })
+  return [marriedCountOf(res.layer), res.layer.marryQueue.length, res.married]
+})(), [1, 0, 1])
+
+// —— 随机舍入无偏 ——
+const roundingCheck = rngValue => {
+  const couples = 300
+  const days = 12
+  const tr = runDays(engineLayer({ males: couples, females: couples }), { days, rng: constRng(rngValue) })
+  let cum = 0
+  let sumAvail = 0
+  for (const { res } of tr) {
+    sumAvail += Math.max(couples - cum, 0)
+    cum = pregCountOf(res.layer)
+  }
+  return {
+    diff: Math.abs(cum - sumAvail * TUNING.breeding.naturalChance.mortal),
+    carry: Math.abs(tr[days - 1].res.layer.birthCarry),
+    cum
+  }
+}
+const roundLow = roundingCheck(0)
+const roundHigh = roundingCheck(0.9999)
+check('舍入：长期受孕数 = 每日受孕期望之和（±1 内），进位余量留 (−1, 1)', [
+  roundLow.diff <= 1,
+  roundHigh.diff <= 1,
+  roundLow.carry < 1,
+  roundHigh.carry < 1,
+  roundLow.cum > roundHigh.cum || roundLow.cum === roundHigh.cum
+], [true, true, true, true, true])
+check('舍入：极端取整方向下总受孕数仍一致（相差 ≤ 1）', Math.abs(roundLow.cum - roundHigh.cum) <= 1, true)
+
+// —— 迁移 pending 一次性事件 ——
+const pendingLayer = () => {
+  const layer = engineLayer({ age: 50 }) // 已过育龄 → 不会自己受孕，出生只能来自 pending
+  layer.pending = [
+    { at: 5 * DAY, kind: 'recovering', branchNo: 1, generation: 2 },
+    { at: 10 * DAY, kind: 'pregnant', branchNo: 1, generation: 2 }
+  ]
+  return layer
+}
+const t6 = runDays(pendingLayer(), { days: 400, rng: constRng(0.99) })
+const pendingBirths = t6.flatMap(x => x.res.births.map(b => x.day))
+check('迁移 pending：pregnant 到期出 1 胎（recovering 条目不生）', [pendingBirths.length, pendingBirths[0]], [1, 10])
+check('迁移 pending：到期即出队（一次性，后续不再重放）', [
+  layerAt(t6, 5).pending.map(p => p.kind),
+  layerAt(t6, 10).pending.length,
+  t6.filter(x => x.day > 10).reduce((s, x) => s + x.res.births.length, 0)
+], [['pregnant'], 0, 0])
+check('迁移 pending：已孕出生后同样入产后休养队列，到期次日清队', [
+  layerAt(t6, 10).recoveries,
+  layerAt(t6, 10 + 1 + RECOV).recoveries.length
+], [[{ at: (10 + RECOV) * DAY, branchNo: 1, generation: 2, count: 1 }], 0])
+const pendingBusyLayer = () => {
+  const layer = engineLayer()
+  layer.pending = [{ at: 10 * DAY, kind: 'recovering', branchNo: 1, generation: 2 }]
+  return layer
+}
+const t7 = runDays(pendingBusyLayer(), { days: 20, rng: constRng(0.99) })
+const pendingBusyPregDay = firstDayWhere(t7, x => x.res.layer.pregnancies.length > 0)
+check('迁移 pending：休养条目到期前算忙碌（不算空闲受孕）', pendingBusyPregDay > 10, true)
+
+// ================= 七、在线日结核心接入（第 3 节 · 一） =================
+const LIFE_YEARS = Number(TUNING.lifecycle?.mortalLifespan) || 80
+const makeDailyStore = ({
+  population = null,
+  list = [],
+  gacha = { totalDraws: 1, pityNoRoot: 0 },
+  cap = 100000
+} = {}) => {
+  const ctx = {
+    clockGameTime: 0,
+    name: '桂冈',
+    shrineRootChanceBonus: 0,
+    offspringPopulationCap: cap,
+    offspring: {
+      list,
+      population: population || emptyPopulationLayer(),
+      gacha: { ...gacha },
+      nextChildSeq: 1,
+      pendingBirthIds: []
+    },
+    logs: [],
+    weeks: [],
+    pushCourtLog(text) {
+      this.logs.push(text)
+    },
+    recordCourtWeek(patch, at) {
+      this.weeks.push({ patch, at })
+    },
+    offspringBirthRankOf: () => 1,
+    noteOffspringBirthAchievements: () => {}
+  }
+  ctx.materializePopulationRootBirth = innerCourtActions.materializePopulationRootBirth
+  ctx.deliverGrandchild = innerCourtActions.deliverGrandchild
+  return ctx
+}
+
+// 1) 单笔凡人出生入层（纯函数）
+const seedLayer = engineLayer({ age: 14, males: 1, females: 1 })
+const addedLayer = addOffspringBirthToPopulationLayer(seedLayer, {
+  branchNo: 1,
+  generation: 3,
+  gender: 'male',
+  at: 7 * DAY
+})
+const addedCohort = addedLayer.cohorts.find(c => c.generation === 3 && c.gender === 'male')
+check('日结：单笔无灵根出生入层（不改入参 / 0 岁桶 / 寿终与婚配队列）', [
+  seedLayer.totalAlive,
+  seedLayer.cohorts.some(c => c.generation === 3),
+  addedLayer.totalAlive,
+  addedCohort?.ages['0'],
+  addedLayer.deathQueue.some(
+    d => d.at === 7 * DAY + LIFE_YEARS * 365 * DAY && d.generation === 3 && d.count === 1
+  ),
+  addedLayer.marryQueue.some(
+    m => m.at === 7 * DAY + POPULATION_MARRY_AGE * 365 * DAY && m.generation === 3 && m.count === 1
+  )
+], [2, false, 3, 1, true, true])
+
+// 2) 在线日结：无灵根出生只进人口层
+const pendingOnlyLayer = engineLayer({ age: 50 })
+pendingOnlyLayer.pending = [{ at: 5 * DAY, kind: 'pregnant', branchNo: 1, generation: 2, count: 1 }]
+const pendingOnlyStore = makeDailyStore({
+  population: pendingOnlyLayer,
+  gacha: { totalDraws: 1, pityNoRoot: 0 }
+})
+const pendingOnlyRes = innerCourtActions.advanceOffspringPopulationLayer.call(
+  pendingOnlyStore,
+  10 * DAY,
+  10,
+  { fromSeconds: 0, rng: constRng(0.99) }
+)
+check('日结：无灵根出生只入人口层（不建条目 / gacha 记抽 / 周报记添丁）', [
+  pendingOnlyRes.births,
+  pendingOnlyRes.rooted,
+  pendingOnlyStore.offspring.list.length,
+  pendingOnlyStore.offspring.population.totalAlive,
+  pendingOnlyStore.offspring.gacha.totalDraws,
+  pendingOnlyStore.offspring.gacha.pityNoRoot,
+  pendingOnlyStore.weeks.some(w => w.patch.grandchildren === 1 && w.at === 10 * DAY),
+  pendingOnlyStore.logs.some(line => line.includes('家族添丁 1 人'))
+], [1, 0, 0, 3, 2, 1, true, true])
+
+// 3) 灵根出生物化进个体层（临时凡人父亲 a_<seq> + 母亲信息 + roll 不重掷）
+const rootLayer = engineLayer({ age: 50 })
+rootLayer.pending = [{ at: 5 * DAY, kind: 'pregnant', branchNo: 1, generation: 2, count: 1 }]
+const pityStart = Math.max((Number(TUNING.draw?.pityRootLimit) || 20) - 1, 0)
+const rootStore = makeDailyStore({
+  population: rootLayer,
+  gacha: { totalDraws: 5, pityNoRoot: pityStart }
+})
+const rootRes = innerCourtActions.advanceOffspringPopulationLayer.call(
+  rootStore,
+  10 * DAY,
+  10,
+  { fromSeconds: 0, rng: constRng(0.99) }
+)
+const rootChild = rootStore.offspring.list[0]
+check('日结：灵根出生物化进个体层（父亲 a_+seq / 母亲信息 / 只进个体层）', [
+  rootRes.births,
+  rootRes.rooted,
+  rootStore.offspring.list.length,
+  rootChild?.hasRoot,
+  rootChild?.generation,
+  rootChild?.branchNo,
+  rootChild?.fatherId,
+  rootChild?.fatherName,
+  typeof rootChild?.motherName === 'string' && rootChild.motherName.length > 0,
+  rootChild?.motherRankAtBirth >= 1 && rootChild?.motherRankAtBirth <= 3,
+  rootChild?.birthTime,
+  rootChild?.name?.charAt(0),
+  rootStore.offspring.population.totalAlive,
+  rootStore.offspring.nextChildSeq,
+  rootStore.offspring.gacha.totalDraws,
+  rootStore.offspring.gacha.pityNoRoot
+], [1, 1, 1, true, 3, 1, 'a_0001', '桂氏凡人', true, true, 5 * DAY, '桂', 2, 2, 6, 0])
+
+// 4) 人口上限：层内满员 / 个体层占满均不新受孕
+const capLayerStore = makeDailyStore({
+  population: engineLayer({ age: 14 }),
+  cap: 2
+})
+const capLayerRes = innerCourtActions.advanceOffspringPopulationLayer.call(
+  capLayerStore,
+  400 * DAY,
+  400,
+  { fromSeconds: 0, rng: constRng(0.99) }
+)
+check('日结：层满员（cap=2）400 天零出生零在孕', [
+  capLayerRes.births,
+  capLayerStore.offspring.population.totalAlive,
+  capLayerStore.offspring.population.pregnancies.length
+], [0, 2, 0])
+const indivAlive = [
+  newOffspring({ id: 'ind1', name: '桂甲', gender: 'male', generation: 1 }),
+  newOffspring({ id: 'ind2', name: '桂乙', gender: 'female', generation: 1 })
+]
+const capIndivStore = makeDailyStore({
+  population: engineLayer({ age: 14 }),
+  list: indivAlive,
+  cap: 2
+})
+const capIndivRes = innerCourtActions.advanceOffspringPopulationLayer.call(
+  capIndivStore,
+  400 * DAY,
+  400,
+  { fromSeconds: 0, rng: constRng(0.99) }
+)
+check('日结：个体层已占满上限 → 人口层 0 出生', [
+  capIndivRes.births,
+  capIndivStore.offspring.population.pregnancies.length
+], [0, 0])
+
+// 5) 个体层生育的孙辈凡人直接进人口层；层未启用时行为不变
+const foldSon = newOffspring({
+  id: 's_fold',
+  name: '桂大郎',
+  gender: 'male',
+  generation: 1,
+  branchNo: 1,
+  hasRoot: false,
+  spouse: { name: '王氏', kind: 'mortal', rank: 1, rootCount: 0, roots: [], birthTime: -10 * 365 * DAY }
+})
+const foldBirthStore = makeDailyStore({
+  population: engineLayer({ age: 14 }),
+  gacha: { totalDraws: 50, pityNoRoot: 0 }
+})
+const foldBirthOut = innerCourtActions.deliverGrandchild.call(
+  foldBirthStore,
+  foldSon,
+  3 * DAY,
+  constRng(0.99)
+)
+const foldBirthLayer = foldBirthStore.offspring.population
+const gen2Zero = foldBirthLayer.cohorts
+  .filter(c => c.generation === 2)
+  .reduce((n, c) => n + (Number(c.ages['0']) || 0), 0)
+check('日结：个体层生育的孙辈凡人直接进人口层（不建条目 / 不占 seq）', [
+  foldBirthOut?.folded,
+  foldBirthStore.offspring.list.length,
+  foldBirthStore.offspring.nextChildSeq,
+  foldBirthLayer.totalAlive,
+  gen2Zero,
+  foldBirthStore.offspring.gacha.totalDraws
+], [true, 0, 1, 3, 1, 51])
+const noLayerStore = makeDailyStore({ gacha: { totalDraws: 50, pityNoRoot: 0 } })
+const noLayerOut = innerCourtActions.deliverGrandchild.call(
+  noLayerStore,
+  foldSon,
+  3 * DAY,
+  constRng(0.99)
+)
+check('日结：人口层未启用时 deliverGrandchild 照旧建个体条目', [
+  !!noLayerOut?.id && noLayerOut.id.startsWith('c_'),
+  noLayerOut?.generation,
+  noLayerOut?.hasRoot,
+  noLayerStore.offspring.list.length,
+  noLayerStore.offspring.nextChildSeq
+], [true, 2, false, 1, 2])
+
+// 6) 人口数量 / 上限 getter 计入人口层
+const aliveCtx = {
+  livingOffspring: [{}, {}, {}],
+  offspring: { population: { version: 1, totalAlive: 30 } },
+  offspringPopulationCap: 33
+}
+check('getter：全族人口 = 个体层 + 人口层', innerCourtGetters.offspringPopulation.call(aliveCtx), 33)
+check('getter：populationLayerActive / populationLayerAlive', [
+  innerCourtGetters.populationLayerActive.call(aliveCtx),
+  innerCourtGetters.populationLayerAlive.call(aliveCtx)
+], [true, 30])
+const inactiveCtx = {
+  livingOffspring: [{}, {}],
+  offspring: { population: { version: 0, totalAlive: 999 } }
+}
+check('getter：层未启用时人口层计数恒 0', [
+  innerCourtGetters.populationLayerActive.call(inactiveCtx),
+  innerCourtGetters.populationLayerAlive.call(inactiveCtx),
+  innerCourtGetters.offspringPopulation.call(inactiveCtx)
+], [false, 0, 2])
+Object.defineProperty(aliveCtx, 'offspringPopulation', {
+  get() {
+    return innerCourtGetters.offspringPopulation.call(this)
+  }
+})
+check('getter：达到上限（个体 + 人口层 ≥ cap）', innerCourtGetters.offspringAtPopulationCap.call(aliveCtx), true)
+aliveCtx.offspringPopulationCap = 34
+check('getter：未达上限（个体 + 人口层 < cap）', innerCourtGetters.offspringAtPopulationCap.call(aliveCtx), false)
+
+// ================= 八、家族工作 / 税收人口（第 3 节 · 二） =================
+const JOB_EB = (6 * 0.1) / 21
+const EB1 = 1 + JOB_EB
+check('岗位：期望词条加成 = 岗位数 × 单岗词条效果 ÷ 凡人词条池（6 × 0.1 ÷ 21）', [
+  Number(familyJobExpectedBonusOf('steward').toFixed(6)),
+  FAMILY_JOBS.every(job => Math.abs(familyJobExpectedBonusOf(job.id) - JOB_EB) < 1e-9)
+], [Number(JOB_EB.toFixed(6)), true])
+check('岗位：年龄门槛与逐人同源（上工 10 岁 / 女性 14 岁外嫁）', familyJobAgeLimitsOf(), {
+  minAge: 10,
+  femaleMaxAge: 14
+})
+
+const workLayer = emptyPopulationLayer()
+workLayer.cohorts = [
+  { branchNo: 1, generation: 2, gender: 'male', ages: { 9: 5, 10: 10, 11: 7, 14: 8 }, marriedAges: {}, phaseMean: 0 },
+  { branchNo: 1, generation: 2, gender: 'female', ages: { 10: 10, 13: 3, 14: 10, 15: 4 }, marriedAges: {}, phaseMean: 0 }
+]
+check('岗位：可上工人数按年龄桶折算（男 ≥10 / 女 10~14 前，边界桶按 frac）', [
+  populationWorkableCountOf(workLayer, { frac: 0.5 }),
+  populationWorkableCountOf(workLayer, { frac: 0 })
+], [33, 28])
+check('岗位：按人数均摊（14 人 → 前 2 岗各 +1）', assignPopulationJobsOf(14, { rotation: 0 }), {
+  steward: 3,
+  accountant: 3,
+  caravan: 2,
+  miner: 2,
+  farmer: 2,
+  artisan: 2
+})
+check('岗位：余数按 rotation 轮换（rotation=1 从账房起）', assignPopulationJobsOf(14, { rotation: 1 }), {
+  steward: 2,
+  accountant: 3,
+  caravan: 3,
+  miner: 2,
+  farmer: 2,
+  artisan: 2
+})
+check('岗位：无人可上工 → 六岗全 0', assignPopulationJobsOf(0), {
+  steward: 0,
+  accountant: 0,
+  caravan: 0,
+  miner: 0,
+  farmer: 0,
+  artisan: 0
+})
+
+const settleBase = emptyPopulationLayer()
+settleBase.version = 1
+settleBase.totalAlive = 6
+settleBase.cohorts = [
+  { branchNo: 1, generation: 2, gender: 'male', ages: { 20: 6 }, marriedAges: {}, phaseMean: 0 }
+]
+const spirRaw1 = (0.5 + 5 + 2 + 2) * EB1
+const herbRaw1 = 1 * EB1
+const settle1 = settlePopulationJobsOf(settleBase, { days: 1, rotation: 0 })
+check('岗位：6 人按 6 岗各 1 人结算（现银取整，灵石 / 灵植入余数）', [
+  settle1.workers,
+  settle1.layer.jobs.steward,
+  settle1.output.secular,
+  settle1.output.spiritual,
+  settle1.output.herbs,
+  Number(settle1.layer.jobProgress.spiritual.toFixed(6)),
+  Number(settle1.layer.jobProgress.herbs.toFixed(6))
+], [
+  6,
+  1,
+  Math.round(150 * EB1),
+  Math.floor(spirRaw1),
+  Math.floor(herbRaw1),
+  Number((spirRaw1 - Math.floor(spirRaw1)).toFixed(6)),
+  Number((herbRaw1 - Math.floor(herbRaw1)).toFixed(6))
+])
+check('岗位：结算不改入参（原层 jobs 仍空 / 余数仍 0）', [
+  Object.keys(settleBase.jobs).length,
+  settleBase.jobProgress.spiritual,
+  settleBase.jobProgress.herbs,
+  settleBase.jobProgress.forgeItems
+], [0, 0, 0, 0])
+const spirRaw2 = spirRaw1 * 2
+const settle2 = settlePopulationJobsOf(settleBase, { days: 2, rotation: 0 })
+check('岗位：多天一次结算与逐日入余数等价（2 天现银 309 / 灵石凑整 19 + 余 0.5429）', [
+  settle2.output.secular,
+  settle2.output.spiritual,
+  Number(settle2.layer.jobProgress.spiritual.toFixed(4))
+], [
+  Math.round(300 * EB1),
+  Math.floor(spirRaw2),
+  Number((spirRaw2 - Math.floor(spirRaw2)).toFixed(4))
+])
+
+const jobStoreLayer = emptyPopulationLayer()
+jobStoreLayer.version = 1
+jobStoreLayer.totalAlive = 6
+jobStoreLayer.cohorts = [
+  { branchNo: 1, generation: 2, gender: 'male', ages: { 20: 6 }, marriedAges: {}, phaseMean: 0 }
+]
+const jobStore = {
+  clockGameTime: 0,
+  offspring: { list: [], population: jobStoreLayer },
+  currency: { secular: 0, spiritual: 0, strategic: 0 },
+  logs: [],
+  gained: [],
+  pushCourtLog(text) {
+    this.logs.push(text)
+  },
+  gainItemCount(item, units) {
+    this.gained.push({ item, units })
+  }
+}
+const jobResult = innerCourtActions.advanceFamilyJobs.call(jobStore, 0, 1)
+check('日结：层启用时家族工作按人数自动结算（入账 / 岗位人数 / 流水 / 灵植入包挂点）', [
+  jobResult.workers,
+  jobResult.output.secular,
+  jobResult.output.spiritual,
+  jobResult.output.herbs,
+  jobStore.currency.secular,
+  jobStore.currency.spiritual,
+  jobStore.offspring.population.jobs.steward,
+  jobStore.logs.some(line => line.includes('家族产业：6 人当值')),
+  jobStore.gained.length > 0
+], [
+  6,
+  Math.round(150 * EB1),
+  Math.floor(spirRaw1),
+  Math.floor(herbRaw1),
+  Math.round(150 * EB1),
+  Math.floor(spirRaw1),
+  1,
+  true,
+  true
+])
+const noJobStore = {
+  clockGameTime: 0,
+  offspring: { list: [], population: emptyPopulationLayer() },
+  currency: { secular: 0, spiritual: 0, strategic: 0 }
+}
+const noJobResult = innerCourtActions.advanceFamilyJobs.call(noJobStore, 0, 1)
+check('日结：层未启用时空列表家族工作返回零值（行为不变）', [
+  noJobResult.workers,
+  noJobResult.output,
+  noJobResult.deferredSpiritual
+], [0, null, 0])
+
+const summaryCtx = {
+  clockGameTime: 0,
+  workableOffspring: [],
+  offspring: { list: [], population: jobStoreLayer }
+}
+const summary = innerCourtGetters.familyWorkSummary.call(summaryCtx)
+check('getter：家族工作汇总计入人口层（可安排 / 当值 / 六岗人数 / 日入预览）', [
+  summary.workable,
+  summary.workers,
+  summary.jobs.map(job => job.count),
+  Number(summary.output.secular.toFixed(2)),
+  Number(summary.output.spiritual.toFixed(2)),
+  summary.outputText.length > 0
+], [
+  6,
+  6,
+  [1, 1, 1, 1, 1, 1],
+  Number((150 * EB1).toFixed(2)),
+  Number((9.5 * EB1).toFixed(2)),
+  true
+])
+
+// ================= 输出 =================
+if (LIST) {
+  for (const label of labels) console.log(`[LIST] ${label}`)
+  console.log(`\n共 ${labels.length} 条断言`)
+  process.exit(0)
+}
+
+const width = Math.max(...results.map(r => r.label.length), 10)
+console.log('\n子嗣人口层断言（《模块二》§7.4.1 · 第 1 节：结构 / 触发 / 迁移折叠）\n')
+for (const r of results) {
+  const mark = r.ok ? '  ok  ' : ' FAIL '
+  console.log(`[${mark}] ${r.label.padEnd(width)} ${JSON.stringify(r.actual)}`)
+}
+const passed = results.length - failures
+console.log(`\n${passed}/${results.length} 通过`)
+if (failures > 0) {
+  console.error(`\n${failures} 条断言失败\n`)
+  process.exit(1)
+}
+console.log('全部通过 ✅\n')
+if (skipped) console.log(`（${skipped} 条被 VERIFY_FILTER 跳过）`)

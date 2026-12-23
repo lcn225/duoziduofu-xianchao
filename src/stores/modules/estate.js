@@ -82,8 +82,11 @@ export const getters = {
     return this.estatePatrolledToday ? patrolHoursOfDay(this.dayLoop) : 0
   },
 
-  /** 活着的子嗣数（总人口 / 徭役 / 税收的分母） */
+  /** 活着的子嗣数（总人口 / 徭役 / 税收的分母；批次 21 起含人口层凡人） */
   estateOffspringCount() {
+    // 人口层启用（孙辈凡人折叠）后由内宅的 `offspringPopulation` 统一给「个体层 + 人口层」；
+    // 断言 / mock 里没有该 getter 或层未启用时，退回逐条过滤（与旧口径一致）。
+    if (typeof this.offspringPopulation === 'number') return this.offspringPopulation
     return (this.offspring?.list || []).filter(isAliveOffspringOf).length
   },
 

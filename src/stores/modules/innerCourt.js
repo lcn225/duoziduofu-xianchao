@@ -71,7 +71,6 @@ import {
   recoveryDaysOf,
   spouseAgeYearsOf,
   legacySpouseBirthTimeOf,
-  populationCapReached,
   populationCapOf,
   householdCapOf,
   offspringGrowthOf,
@@ -106,6 +105,7 @@ import {
   familyJobOutputOf,
   familyJobBlockOutputOf,
   familyJobBonusOf,
+  familyJobExpectedBonusOf,
   traitArtOf,
   specialtyOf,
   EXPEDITION_MODES,
@@ -149,6 +149,20 @@ import {
   canOffspringEquip,
   emptyOffspringEquipment
 } from '../../plugins/offspringEquipment.js'
+// 子嗣人口层（批次 21）：纯函数在插件层，store 只做读档折叠与在线日结接入
+import {
+  POPULATION_FOLD_ENABLED,
+  POPULATION_LAYER_VERSION,
+  emptyPopulationLayer,
+  foldOffspringIntoPopulation,
+  advancePopulationLayer,
+  addOffspringBirthToPopulationLayer,
+  isPopulationCandidateOf,
+  populationAliveCountOf,
+  populationWorkableCountOf,
+  assignPopulationJobsOf,
+  settlePopulationJobsOf
+} from '../../plugins/offspringPopulation.js'
 import { RECIPES, buildCraftedItem } from '../../plugins/arts.js'
 import { createItemInstance } from '../../plugins/items.js'
 import {
@@ -195,6 +209,13 @@ import { isPlainStore } from './plainStore.js'
  * ⚠ 在线路径永远拿到 `null`：索引只由 `runOfflineSimulation` 在开始 / 结束时开合。
  */
 let offlineCourtIndex = null
+
+/** 人口层是否已启用（单向：version >= 1 后不回退） */
+const populationLayerActiveOf = store =>
+  Number(store?.offspring?.population?.version) >= POPULATION_LAYER_VERSION
+/** 人口层存活总数（未启用时恒 0） */
+const populationLayerAliveOf = store =>
+  populationLayerActiveOf(store) ? populationAliveCountOf(store.offspring.population) : 0
 
 /**
  * 子嗣**原始**加成的记忆化格子（P62 阶段 L，2026-11-15 · 《模块九》§3.18）。
@@ -618,15 +639,31 @@ export const getters = {
     const now = this.clockGameTime
     const workable = this.workableOffspring
     const workers = workable.filter(c => !!c.job)
+    // 批次 21：人口层凡人无逐个条目，按人数自动排岗；计入岗位人数与日入预览
+    const layerActive = populationLayerActiveOf(this)
+    const layerJobs = layerActive
+      ? assignPopulationJobsOf(populationWorkableCountOf(this.offspring?.population), {
+          rotation: Math.floor((Number(now) || 0) / GAME_SECONDS_PER_DAY)
+        })
+      : {}
+    let layerWorkers = 0
+    for (const n of Object.values(layerJobs)) layerWorkers += Math.max(Number(n) || 0, 0)
     const jobs = FAMILY_JOBS.map(job => ({
       ...job,
-      count: workers.filter(c => c.job === job.id).length,
+      count: workers.filter(c => c.job === job.id).length + (Number(layerJobs[job.id]) || 0),
       output: familyJobOutputOf(job)
     }))
     const output = { secular: 0, spiritual: 0, herbs: 0, forgeItems: 0 }
     for (const worker of workers) {
       const out = familyJobOutputOf(familyJobById(worker.job))
       for (const key of Object.keys(output)) output[key] += out[key]
+    }
+    for (const job of FAMILY_JOBS) {
+      const count = Number(layerJobs[job.id]) || 0
+      if (!count) continue
+      const out = familyJobOutputOf(job)
+      const mult = 1 + familyJobExpectedBonusOf(job.id)
+      for (const key of Object.keys(output)) output[key] += out[key] * mult * count
     }
     const parts = []
     if (output.secular) parts.push(formatSecular(output.secular))
@@ -641,8 +678,8 @@ export const getters = {
     if (output.herbs) parts.push(`${output.herbs} 灵植`)
     if (output.forgeItems) parts.push(`${output.forgeItems} 法器`)
     return {
-      workable: workable.length,
-      workers: workers.length,
+      workable: workable.length + layerWorkers,
+      workers: workers.length + layerWorkers,
       jobs,
       output,
       outputText: parts.join('、')
@@ -673,9 +710,17 @@ export const getters = {
     }
   },
 
-  /** 全族活着的子嗣数（人口上限的分子；陨落者腾出名额） */
+  /** 人口层是否已启用（批次 21：>800 折叠后单向开启） */
+  populationLayerActive() {
+    return populationLayerActiveOf(this)
+  },
+  /** 人口层存活凡人总数（未启用时 0） */
+  populationLayerAlive() {
+    return populationLayerAliveOf(this)
+  },
+  /** 全族活着的子嗣数（人口上限的分子；个体层 + 人口层，陨落者腾出名额） */
   offspringPopulation() {
-    return this.livingOffspring.length
+    return this.livingOffspring.length + populationLayerAliveOf(this)
   },
   /**
    * 当前大境界（`qi` / `foundation` / `core`）—— 子嗣与内宅上限都按它解锁。
@@ -689,7 +734,7 @@ export const getters = {
     return populationCapOf(this.realmTier)
   },
   offspringAtPopulationCap() {
-    return populationCapReached(this.offspring?.list || [], this.offspringPopulationCap)
+    return this.offspringPopulation >= this.offspringPopulationCap
   },
   /**
    * **系统奖励期**（《模块二》§17.3，B17-a）：前 5 个有灵根的一代子嗣。
@@ -1282,7 +1327,10 @@ export const actions = {
    *   **非响应式**变量 —— computed 没有依赖不会失效，会把第一次的 `null` 缓存一辈子。
    */
   offlineCourtAliveCountOf() {
-    return offlineCourtIndex ? offlineCourtIndex.aliveCount : null
+    if (!offlineCourtIndex) return null
+    // 批次 21：人口层启用后，封地税收 / 徭役的人口分母还要加上层内凡人；
+    // 内宅已先按整块结算完，这里读到的 layer 是块末状态（块粒度近似，第 5 节再精算）。
+    return offlineCourtIndex.aliveCount + populationLayerAliveOf(this)
   },
 
   /**
@@ -1430,6 +1478,12 @@ export const actions = {
     // P14：子嗣成长 → 婚配 → 受孕 → 添孙（设计 §7.4）
     this.advanceOffspringBreeding(gameTime, span, { fromSeconds: blockFrom })
 
+    // 批次 21 第 3 节：人口层期望引擎接入在线日结（孙辈凡人聚合繁育 / 寿终 / 上限 / 灵根物化）
+    // 层未启用（version 0）时零行为变化；个体层与人口层共用 gacha 与人口上限。
+    if (populationLayerActiveOf(this)) {
+      this.advanceOffspringPopulationLayer(gameTime, span, { fromSeconds: blockFrom })
+    }
+
     // 2026-10-20：无灵根子嗣的家族工作（设计 §8，MVP 6 岗）
     // P62 阶段 B：灵石通道可延后（离线块末入账），其余三通道照旧在块末落
     const familyIncomeOfDay =
@@ -1464,6 +1518,131 @@ export const actions = {
     if (needsBirthModal && !birthSilent) this.pauseClockForEvent('birth')
     // 返回值只给离线块化用（在线调用方忽略）：`deferFamilyIncome` 时把扣下的灵石交回去
     return { familyIncome: { spiritual: Number(familyIncomeOfDay?.deferredSpiritual) || 0 } }
+  },
+
+  /**
+   * **灵根出生物化**（批次 21 第 3 节，《模块二》§7.4.1）：人口层引擎只产出
+   * 统计与抽卡结果，灵根出生由这里变成个体层条目。
+   *
+   * 口径：
+   *   · 合成一个临时凡人父亲（`a_<seq>`，不落表）→ `generateSpouse` 生成凡人配偶 →
+   *     组装孩子（`roll` 由引擎给，不重掷）；
+   *   · 只把**灵根子嗣**入列，临时父母丢弃；孩子留 `fatherId/fatherName/motherName/
+   *     motherRankAtBirth/branchNo/generation`，家族树按 `fatherId` 不在表时合成虚拟节点；
+   *   · 不写 `pendingBirthIds`（孙辈不弹诞生窗），不 push `father.childrenIds`（无实体父亲）。
+   *
+   * @returns {object|null} 新子嗣对象；无灵根/入参为空返回 null
+   */
+  materializePopulationRootBirth(birth, rng = Math.random) {
+    if (!birth?.hasRoot) return null
+    const off = this.offspring
+    if (!off) return null
+    const now = Number(birth.at) || Number(this.clockGameTime) || 0
+    const generation = Math.max(Math.floor(Number(birth.generation) || 1), 1)
+    const branchNo = Number(birth.branchNo) || 0
+    const gender = birth.gender === 'female' ? 'female' : 'male'
+    const seq = Number(off.nextChildSeq) || 1
+    const familyChar = String(this.name || '桂').trim().charAt(0) || '桂'
+    const fatherId = `a_${String(seq).padStart(4, '0')}`
+    const fatherName = `${familyChar}氏凡人`
+    const father = {
+      id: fatherId,
+      name: fatherName,
+      gender: 'male',
+      hasRoot: false,
+      rootCount: 0,
+      generation: Math.max(generation - 1, 0),
+      branchNo
+    }
+    const spouse = generateSpouse({ child: father, now, rng })
+    const birthRank = this.offspringBirthRankOf({ branchNo, generation })
+    const roll = birth.roll || {}
+    const child = newOffspring({
+      id: `c_${String(seq).padStart(4, '0')}`,
+      name: randomOffspringName(fatherName, {
+        existing: offlineCourtIndex ? offlineCourtIndex.names : (off.list || []).map(c => c.name),
+        existingCount: offlineCourtIndex ? offlineCourtIndex.nameCount : null,
+        rng,
+        gender,
+        generation,
+        hasRoot: true,
+        motherId: '',
+        motherName: spouse.name,
+        birthRank,
+        branchNo
+      }),
+      gender,
+      generation,
+      branchNo,
+      lineage: 'y',
+      fatherId,
+      fatherName,
+      motherId: '',
+      motherName: spouse.name,
+      motherRankAtBirth: Number(birth.rank) || spouse.rank,
+      birthTime: now,
+      ...roll
+    })
+    // 出生成就计数器必须在 push 之前判（口径 = 本次出生之前）
+    this.noteOffspringBirthAchievements?.(child, now)
+    off.list.push(child)
+    off.nextChildSeq = seq + 1
+    noteOffspringBornInIndex(child)
+    return child
+  },
+
+  /**
+   * **人口层在线日结推进**（批次 21 第 3 节，《模块二》§7.4.1）—— 由 `advanceInnerCourtDay` 调用。
+   *
+   * 一层一天：寿终 → 在孕/休养到期 → 年龄推进 → 婚配 → 受孕 → 出生。
+   * · 无灵根出生：引擎直接计入人口层 cohort（不建个体条目）；
+   * · 灵根出生：引擎返回 `births`，这里调 `materializePopulationRootBirth` 物化进个体层；
+   * · gacha 与个体层共用（`offspring.gacha`，按**全部出生**累计，含无灵根）；
+   * · 人口上限 = 全族上限 − 个体层存活数（上限只拦新受孕 / 新婚配，在途照常出生）；
+   * · 不自己 saveData()：上层 `advanceInnerCourtDay` 统一落盘。
+   *
+   * @returns {{births:number, rooted:number, deaths:number, married:number}}
+   */
+  advanceOffspringPopulationLayer(gameTime, days = 1, { fromSeconds = null, rng = Math.random } = {}) {
+    if (!populationLayerActiveOf(this)) return { births: 0, rooted: 0, deaths: 0, married: 0 }
+    const off = this.offspring
+    const span = Math.max(Math.floor(Number(days)) || 1, 1)
+    const now = Number(gameTime) || 0
+    const blockFrom =
+      fromSeconds == null ? now - span * GAME_SECONDS_PER_DAY : Number(fromSeconds) || 0
+    const capRaw = Number(this.offspringPopulationCap)
+    const cap =
+      Number.isFinite(capRaw) && capRaw > 0 ? capRaw : populationCapOf(this.realmTier || 'qi')
+    const individualAlive = (off.list || []).filter(c => isAliveOffspringOf(c)).length
+    const layerCap = Math.max(cap - individualAlive, 0)
+    const gachaIn = off.gacha || { totalDraws: 0, pityNoRoot: 0 }
+    const res = advancePopulationLayer(off.population, {
+      fromSeconds: blockFrom,
+      toSeconds: now,
+      populationCap: layerCap,
+      gacha: gachaIn,
+      rootBonus: Number(this.shrineRootChanceBonus) || 0,
+      rng
+    })
+    off.population = res.layer
+    off.gacha = { ...gachaIn, totalDraws: res.gacha.totalDraws, pityNoRoot: res.gacha.pityNoRoot }
+
+    let rooted = 0
+    for (const birth of res.births) {
+      if (!birth.hasRoot) continue
+      if (this.materializePopulationRootBirth(birth, rng)) rooted += 1
+    }
+    const totalBorn = res.births.length
+    if (totalBorn) {
+      this.pushCourtLog(`家族添丁 ${totalBorn} 人${rooted ? `（灵根 ${rooted} 人）` : ''}`)
+      this.recordCourtWeek({ grandchildren: totalBorn }, now)
+    }
+    if (res.married) this.recordCourtWeek({ marriages: res.married }, now)
+    if (res.deaths) {
+      this.pushCourtLog(`孙辈凡人寿终 ${res.deaths} 人`)
+      this.recordCourtWeek({ offspringDeaths: res.deaths }, now)
+    }
+    return { births: totalBorn, rooted, deaths: res.deaths, married: res.married }
   },
 
   /**
@@ -1512,7 +1691,9 @@ export const actions = {
     // 2026-10-31：人口上限按宿主大境界解锁（练气 626 / 筑基 1,500 / 金丹 2,400）。
     // 本函数在日结里只拿得到 gameTime，拿不到 level，所以走 store getter。
     const populationCap = this.offspringPopulationCap
-    let population = index ? index.aliveCount : list.filter(c => isAliveOffspringOf(c)).length
+    let population =
+      (index ? index.aliveCount : list.filter(c => isAliveOffspringOf(c)).length) +
+      populationLayerAliveOf(this)
     let married = 0
     let born = 0
     // 阶段 G：到期闸门。`null` = 没有索引（在线逐日），行为与改前完全一致。
@@ -2187,7 +2368,8 @@ export const actions = {
     //   死亡按「存活天数」收尾结清（C4）—— 块内刚死的人还在桶里，见下面的 workDays。
     const index = offlineCourtIndex
     const list = index ? index.workers : this.offspring?.list || []
-    if (!list.length) return { workers: 0, output: null, deferredSpiritual: 0 }
+    const layerActive = populationLayerActiveOf(this)
+    if (!list.length && !layerActive) return { workers: 0, output: null, deferredSpiritual: 0 }
 
     // ⚠ 离线重放时 `clockGameTime` 是游标，可能还没推到 00:00 边界，
     //   所以时间**必须由调用方显式传入**（`advanceInnerCourtDay` 会传边界时刻），
@@ -2199,6 +2381,19 @@ export const actions = {
       fromSeconds == null ? now - span * GAME_SECONDS_PER_DAY : Number(fromSeconds) || 0
     const total = { secular: 0, spiritual: 0, herbs: 0, forgeItems: 0 }
     let workers = 0
+
+    // 批次 21：人口层凡人无逐个条目，按人数自动排岗 + 期望词条加成结算（层未启用时零行为变化）。
+    // ⚠ 离线块化路径下这里拿到的是**块首**层状态（先于层推进结算），块内新增 / 寿终人口不参与
+    //   本块排岗 —— 块粒度近似，离线块精算归第 5 节。
+    if (layerActive) {
+      const settled = settlePopulationJobsOf(this.offspring.population, {
+        days: span,
+        rotation: Math.floor(now / GAME_SECONDS_PER_DAY)
+      })
+      this.offspring.population = settled.layer
+      for (const key of Object.keys(total)) total[key] += Number(settled.output?.[key]) || 0
+      workers += settled.workers
+    }
 
     for (const child of list) {
       if (!child.job) continue
@@ -2449,7 +2644,7 @@ export const actions = {
    *
    * @returns 新子嗣对象；不满足条件（没配偶）时返回 null（胎数上限已删除，人口满照常出生）
    */
-  deliverGrandchild(son, gameTime) {
+  deliverGrandchild(son, gameTime, rng = Math.random) {
     const off = this.offspring
     const spouse = son?.spouse
     if (!spouse) return null
@@ -2464,18 +2659,33 @@ export const actions = {
       pityNoRoot: off.gacha.pityNoRoot,
       rootBonus: this.shrineRootChanceBonus,
       // P15.5(b)：血脉遗传只看子嗣繁育的父母 —— 母亲就是儿子的配偶
-      motherRootCount: spouse.rootCount || 0
+      motherRootCount: spouse.rootCount || 0,
+      rng
     })
     off.gacha.totalDraws += 1
     off.gacha.pityNoRoot = roll.hasRoot ? 0 : off.gacha.pityNoRoot + 1
 
     const seq = off.nextChildSeq
-    const gender = rollOffspringGender()
+    const gender = rollOffspringGender(rng)
     // 辈分字按**子嗣的代数**取（孙辈 = 父代 + 1）—— 与「按代取字、不按出生序号」一致
     const generation = (Number(son.generation) || 1) + 1
     // 姓名系统（2026-12-22）：孙辈及以下随父系继承房号，本房排行按房号 + 代计数，
     // 后缀按本房惯例 + 性别取（不按生母）
     const branchNo = Number(son.branchNo) || 0
+
+    // 批次 21 第 3 节：人口层启用后，孙辈起无灵根凡人直接记进人口层
+    // （不建个体条目、不取名、不占 nextChildSeq）。已怀的胎照常出生，不受人口上限影响。
+    if (populationLayerActiveOf(this) && isPopulationCandidateOf({ generation, hasRoot: roll.hasRoot })) {
+      off.population = addOffspringBirthToPopulationLayer(off.population, {
+        branchNo,
+        generation,
+        gender,
+        at: gameTime
+      })
+      this.recordCourtWeek({ grandchildren: 1 }, gameTime)
+      return { id: null, folded: true }
+    }
+
     const birthRank = this.offspringBirthRankOf({
       branchNo,
       generation
@@ -2557,6 +2767,36 @@ export const actions = {
       for (const child of this.offspring?.list || []) rebase(child)
     }
     this.ageScaleVersion = AGE_SCALE_VERSION
+    return true
+  },
+
+  /**
+   * 子嗣人口层迁移（批次 21，2026-12-23）：存活子嗣 > 800 且尚未启用时，
+   * 把孙辈起（generation >= 2）的无灵根凡人折叠进人口层（《模块二》§7.4.1）。
+   *
+   * · 折叠后被折叠条目的装备回背包（`gainInto`，炼器产物并回堆）；
+   * · 岗位 / 词条 / 成就 id 随条目丢弃；`nextChildSeq` / `gacha` / 成就计数器不动；
+   * · 单向：`population.version` 置 1 后不再折叠（跌回 800 以下也不恢复）。
+   * · 第 3 节（2026-12-23）起 `POPULATION_FOLD_ENABLED = true`：读档 >800 自动折叠；
+   *   单测 / 回滚可用 `{ enabled: false }` 显式关闭（此时恒返回 false）。
+   *
+   * ⚠ 必须晚于 `migrateAgeScale`（年龄按新刻度算）、早于 `normalizeInnerCourtOnLoad`
+   *   （被折叠的条目不再补字段）与离线结算（离线块按人口层跑）。
+   *
+   * @returns 是否有改动（由 persistence.initializePlayer 决定是否强制落盘）
+   */
+  migrateOffspringPopulation({ enabled = POPULATION_FOLD_ENABLED } = {}) {
+    if (!enabled) return false
+    const off = this.offspring
+    if (!off) return false
+    const layer =
+      off.population && typeof off.population === 'object' ? off.population : emptyPopulationLayer()
+    if (Number(layer.version) >= POPULATION_LAYER_VERSION) return false
+    const result = foldOffspringIntoPopulation(off.list || [], Number(this.clockGameTime) || 0)
+    if (!result.triggered) return false
+    for (const { item } of result.returnedItems) gainInto(this.items, item)
+    off.list = result.kept
+    off.population = { ...result.population, version: POPULATION_LAYER_VERSION }
     return true
   },
 

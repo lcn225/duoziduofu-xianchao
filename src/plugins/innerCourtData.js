@@ -979,5 +979,26 @@ export const buildInitialOffspring = () => ({
   gacha: { totalDraws: 0, pityNoRoot: 0 },
   nextChildSeq: 1,
   /** 最近一天的子嗣历练汇总（只留一天，不存流水账） */
-  expeditionReport: null
+  expeditionReport: null,
+  /**
+   * 子嗣人口层（批次 21，2026-12-23）：孙辈起无灵根凡人的计数 + 到期队列。
+   * ⚠ 字面量必须与 `plugins/offspringPopulation.js` 的 `emptyPopulationLayer()` 同形
+   *   （这里不能 import 它：innerCourtData → offspringPopulation → innerCourt → innerCourtData 会成环）。
+   * version 0 = 未启用；存活子嗣 > 800 折叠时置 1（单向）。
+   */
+  population: {
+    version: 0,
+    totalAlive: 0,
+    totalDead: 0,
+    ageDays: 0,
+    birthCarry: 0,
+    pregnancies: [],
+    recoveries: [],
+    marryQueue: [],
+    cohorts: [],
+    deathQueue: [],
+    pending: [],
+    jobs: {},
+    jobProgress: { spiritual: 0, herbs: 0, forgeItems: 0 }
+  }
 })
