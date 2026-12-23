@@ -719,10 +719,13 @@ check('周反哺：0h / 无配方 → 0', [fb2.grantArtFeedbackWeek('alchemy', 0
 // 且断料回修炼 / 反哺按实际轮次折算 / 多艺均分 / 计划覆盖不落盘。
 
 const makeWeekStore = (patch = {}) => {
+  // `energy` 与真实 store 一致：只读 getter（= 上限 − spentToday），写它会直接抛错 ——
+  // 周引擎曾写 `this.energy = need` 临时给足，在真实 store 上静默失效（2026-12-23 走查发现）。
   const base = {
     weekLoop: weekLoopState().weekLoop,
     clockGameTime: 0,
-    energy: 0,
+    energySpent: 0,
+    energyMaxMock: 166,
     saves: 0,
     arts: { selected: ['alchemy'] },
     availableWives: [{ id: 'w1' }, { id: 'w2' }],
@@ -774,6 +777,12 @@ const makeWeekStore = (patch = {}) => {
       return { success: true, results: ids.map(() => ({})) }
     }
   }
+  Object.defineProperty(base, 'energy', {
+    get() {
+      return Math.max(this.energyMaxMock - this.energySpent, 0)
+    },
+    enumerable: true
+  })
   Object.assign(base, weekLoopActions)
   for (const [key, fn] of Object.entries(weekLoopGetters)) {
     Object.defineProperty(base, key, {
@@ -800,10 +809,10 @@ check('周引擎：药浴池推进 1 次（周末秒）', w1.calls.bath, [WEEK_S
 check('周引擎：修炼 = 168 − 21 − 35 = 112h（403200s）', w1.calls.spirit, [403200])
 check('周引擎：打坐 1 次（与练功同段同秒数）', w1.calls.meditate, [[403200, { offline: false }]])
 check('周引擎：晚间留宿 3 次（每周配额）', w1.calls.evening.length, 3)
-check('周引擎：每次全员 2 位（auto 自动）', w1.calls.evening.map(x => [x[0], x[1]]), [
-  [2, { auto: true, silent: false }],
-  [2, { auto: true, silent: false }],
-  [2, { auto: true, silent: false }]
+check('周引擎：每次全员 2 位（auto 自动 + 跳过体力闸门）', w1.calls.evening.map(x => [x[0], x[1]]), [
+  [2, { auto: true, silent: false, ignoreStamina: true }],
+  [2, { auto: true, silent: false, ignoreStamina: true }],
+  [2, { auto: true, silent: false, ignoreStamina: true }]
 ])
 check(
   '周引擎：3 次留宿落在 3 个不同游戏天（18:00）',
@@ -885,9 +894,12 @@ check('周引擎：未勾艺 → 百艺工时全归修炼（168h）', wNoArt.cal
 const wNoWife = makeWeekStore({ availableWives: [] })
 wNoWife.advanceWeekLoop(WEEK_SECONDS)
 check('周引擎：无侍妾 → 不调互动', wNoWife.calls.evening.length, 0)
-const wEnergy = makeWeekStore({ energy: 5 })
+// 体力耗到 0（spentToday = 上限）也要照常全员留宿：闸门被跳过，不扣也不补
+const wEnergy = makeWeekStore({ energySpent: 166 })
 wEnergy.advanceWeekLoop(WEEK_SECONDS)
-check('周引擎：留宿后体力还原为原值（金丹无体力，存档值不改）', wEnergy.energy, 5)
+check('周引擎：体力 0 时仍留宿 3 次（不靠写只读 energy）', wEnergy.calls.evening.length, 3)
+check('周引擎：留宿带 ignoreStamina（存档体力不改）', wEnergy.calls.evening.every(c => c[1].ignoreStamina === true), true)
+check('周引擎：留宿后体力已耗原值不变（0 体力仍为 0）', [wEnergy.energy, wEnergy.energySpent], [0, 166])
 
 // 11-9 setWeekPlan：规范化 + 写回 + 标脏；getter 与 state 同口径
 const wSet = makeWeekStore()

@@ -24,14 +24,11 @@ import {
   weekPlanSummaryOf,
   weekStartOf
 } from '../../plugins/weekLoop.js'
-// 互动闸门的体力消耗（`energy >= picked × perInteraction`）只有一份真源
-import { TUNING as COURT_TUNING } from '../../plugins/innerCourt.js'
 import { MODES } from '../../plugins/idleMode.js'
 
 const DAY_SECONDS = WEEK_SECONDS / WEEK_DAYS
 /** 周内安排晚间留宿用的时刻：每天 18:00（与日循环晚间同一段） */
 const EVENING_OFFSET_SECONDS = 18 * HOUR_SECONDS
-const ENERGY_PER_INTERACTION = Number(COURT_TUNING?.energy?.perInteraction) || 0
 /**
  * 单次 `advanceWeekClock` 最多补结算的周数。
  * 168× 下一次 tick（现实 ≤ 5 秒）最多跨 1.25 周；超过这个数说明中间某条路径
@@ -249,24 +246,24 @@ export const actions = {
 
       // ⑦ 晚间留宿：每周 3 次（P10 后 4 次）、每次全员；分到不同的游戏天
       //    （`canInteractToday` 每游戏天只认一次）。金丹周引擎不跑体力 / 精力
-      //    （《日常循环》§十六）：互动闸门的体力按「临时给足、结束后还原」处理 ——
-      //    存档里的体力值一个数都不改。
+      //    （《日常循环》§十六）：interactEvening 带 `ignoreStamina` 跳过体力闸门，
+      //    不扣也不补 —— 存档里的体力一个数都不改（`energy` 是只读 getter，也不能写）。
       const quota = interactPerWeekOf({ p10Unlocked: false })
       if (quota > 0) {
-        const savedEnergy = this.energy
         for (let i = 0; i < quota; i += 1) {
           this.clockGameTime = start + i * DAY_SECONDS + EVENING_OFFSET_SECONDS
           const wifeIds = (this.availableWives || []).map(w => w.id)
           if (!wifeIds.length) continue
-          const need = wifeIds.length * ENERGY_PER_INTERACTION
-          if (Number(this.energy) < need) this.energy = need
-          const res = this.interactEvening(wifeIds, { auto: true, silent: offline })
+          const res = this.interactEvening(wifeIds, {
+            auto: true,
+            silent: offline,
+            ignoreStamina: true
+          })
           if (res?.success) {
             out.eveningTimes += 1
             out.eveningInteractions += (res.results || []).length
           }
         }
-        this.energy = savedEnergy
       }
     } else {
       // 不在镇守：药浴池（设施）照转，其余主角活动全停

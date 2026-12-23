@@ -1351,9 +1351,11 @@ export const actions = {
    *
    * @param wifeIds 选中的侍妾 id 数组
    * @param opts.auto 自动模式（-5% 怀孕率，设计 §5.2）
+   * @param opts.ignoreStamina 跳过体力闸门、不扣体力（仅金丹周引擎用：周引擎不跑体力，
+   *   《日常循环》§十六 —— 不扣也不补，存档里的 `energy.spentToday` 一个数都不改）
    * @returns {{success, message, results}} results 逐人给出「是否当场有喜」
    */
-  interactEvening(wifeIds = [], { auto = false, silent = false } = {}) {
+  interactEvening(wifeIds = [], { auto = false, silent = false, ignoreStamina = false } = {}) {
     if (!this.canInteractToday) {
       return { success: false, message: '今日已过晚间，明日请早', results: [] }
     }
@@ -1374,11 +1376,12 @@ export const actions = {
     }
 
     const cost = picked.length * TUNING.energy.perInteraction
-    if (this.energy < cost) {
-      return { success: false, message: `体力不足（需 ${cost}，余 ${this.energy}）`, results: [] }
+    if (!ignoreStamina) {
+      if (this.energy < cost) {
+        return { success: false, message: `体力不足（需 ${cost}，余 ${this.energy}）`, results: [] }
+      }
+      this.spendStamina(cost)
     }
-
-    this.spendStamina(cost)
     // ⚠ 2026-11-12：受孕率只看位阶 + 育龄系数（凡人 30%/次）——
     //   好感、手动/自动、奖励期都不再参与。奖励期只剩「孕期 90/10」这一个效果。
     // ⚠ 2026-11-08：**全族人口上限不再挡这里** —— 上限只限制子嗣的婚配/受孕。
