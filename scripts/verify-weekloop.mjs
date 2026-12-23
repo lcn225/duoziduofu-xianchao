@@ -29,12 +29,14 @@ import {
   INTERACT_PER_WEEK_P10,
   WEEK_DAYS,
   WEEK_HOURS,
+  WEEK_LOOP_VERSION,
   WEEK_SECONDS,
   allocatedSecondsOf,
   artRoundsByArtOf,
   createWeekPlan,
   cultivationSecondsOf,
   interactPerWeekOf,
+  normalizeWeekLoopState,
   normalizeWeekPlan,
   weekBoundsOf,
   weekEndOf,
@@ -69,6 +71,15 @@ import {
   getters as weekLoopGetters,
   actions as weekLoopActions
 } from '../src/stores/modules/weekLoop.js'
+import { actions as clockActions } from '../src/stores/modules/clock.js'
+import {
+  advance as clockAdvance,
+  clockState,
+  stop as stopGameClock,
+  clearTimeScale
+} from '../src/plugins/gameClock.js'
+import { MODES } from '../src/plugins/idleMode.js'
+import { realmTierOf } from '../src/plugins/realm.js'
 
 let failures = 0
 let skipped = 0
@@ -775,7 +786,7 @@ const makeWeekStore = (patch = {}) => {
 const w1 = makeWeekStore()
 const r1 = w1.advanceWeekLoop(WEEK_SECONDS)
 check('周引擎：第 1 周结算成功', [r1.week, r1.settled, r1.skipped], [1, true, false])
-check('周引擎：封地 7 天一整块（from=0）', w1.calls.estate, [{ from: 0, days: 7 }])
+check('周引擎：封地 7 天一整块（from=0，巡视强制 S=0）', w1.calls.estate, [{ from: 0, days: 7, patrolHours: 0 }])
 check('周引擎：内宅 7 天（末秒 / from=周首 / days=7）', w1.calls.court, [
   [WEEK_SECONDS - 1, { days: 7, fromSeconds: 0, silent: false }]
 ])
@@ -814,7 +825,7 @@ check('周引擎：重入不重复结算（各模块调用数不变）', [
 
 // 11-3 第 2 周：块起点推进
 const r2 = w1.advanceWeekLoop(2 * WEEK_SECONDS)
-check('周引擎：第 2 周封地从周首起', w1.calls.estate[1], { from: WEEK_SECONDS, days: 7 })
+check('周引擎：第 2 周封地从周首起', w1.calls.estate[1], { from: WEEK_SECONDS, days: 7, patrolHours: 0 })
 check('周引擎：第 2 周内宅 from=604800', w1.calls.court[1], [
   2 * WEEK_SECONDS - 1,
   { days: 7, fromSeconds: WEEK_SECONDS, silent: false }
@@ -888,6 +899,333 @@ check('周计划：currentWeek 跟随 clockGameTime（第 3 周中段）', (wSet
 const weekStoreSrc = readFileSync(join(root, 'src/stores/modules/weekLoop.js'), 'utf8')
 const weekStoreCode = weekStoreSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 check('周 store：不 import usePlayerStore', /usePlayerStore/.test(weekStoreCode), false)
+
+// ================= 十二、W3：周游标对齐（迁移 / 读档 / 离线归来） =================
+//
+// 目的：老档 / 离线归来 / 突破进金丹时不追溯补算；游标只抬不降；计划随归一化裁剪。
+
+const midWeek50 = 49 * WEEK_SECONDS + 12345
+const migrated = normalizeWeekLoopState(undefined, midWeek50)
+check('游标迁移：老档无 weekLoop ⇒ version 1', migrated.version, WEEK_LOOP_VERSION)
+check('游标迁移：老档无 weekLoop ⇒ 游标抬到当前周 − 1（49）', migrated.lastSettledWeek, 49)
+check('游标迁移：老档无 weekLoop ⇒ 计划补默认 28 / 35', migrated.plan, { artRounds: 28, bodyRounds: 35 })
+check('游标迁移：老档有改动 ⇒ changed = true', migrated.changed, true)
+const migratedAgain = normalizeWeekLoopState(migrated, midWeek50)
+check('游标迁移：已对齐的存档再归一化 ⇒ changed = false（幂等）', migratedAgain.changed, false)
+check('游标迁移：已对齐的存档游标不变', migratedAgain.lastSettledWeek, 49)
+const ahead = normalizeWeekLoopState({ version: 1, lastSettledWeek: 60, plan: { artRounds: 28, bodyRounds: 35 } }, midWeek50)
+check('游标迁移：游标只抬不降（60 不被 49 拉回）', [ahead.lastSettledWeek, ahead.changed], [60, false])
+const clipped = normalizeWeekLoopState({ version: 1, lastSettledWeek: 0, plan: { artRounds: 224, bodyRounds: 168 } }, 0)
+check('游标迁移：越预算计划过规范化（先压百艺）', clipped.plan, { artRounds: 0, bodyRounds: 168 })
+check('游标迁移：新档 0 秒 ⇒ 游标 0', clipped.lastSettledWeek, 0)
+check('游标迁移：负数 / 缺省秒 ⇒ 游标 0', normalizeWeekLoopState(undefined, -999).lastSettledWeek, 0)
+check('游标迁移：缺 plan 只补计划不改已有游标', normalizeWeekLoopState({ lastSettledWeek: 7 }, 0).lastSettledWeek, 7)
+
+const makeCursorStore = (lastSettledWeek = 0) =>
+  makeWeekStore({
+    weekLoop: { version: 1, lastSettledWeek, plan: { artRounds: 28, bodyRounds: 35 } }
+  })
+
+// 周中（第 4 周中段）：对齐 ⇒ 跳过当前半周，游标 = 4
+const cur1 = makeCursorStore(3)
+const cur4Now = 3 * WEEK_SECONDS + 200000
+check('游标对齐：周中 ⇒ 游标跳到当前周（4）', [cur1.alignWeekLoopCursor(cur4Now), cur1.weekLoop.lastSettledWeek], [true, 4])
+check('游标对齐：再次对齐是 no-op', [cur1.alignWeekLoopCursor(cur4Now), cur1.weekLoop.lastSettledWeek], [false, 4])
+// 恰好周首（now = 4 × WEEK，即第 5 周首秒）：刚过去的第 4 周游标 = 4（已完成周）
+const cur2 = makeCursorStore(2)
+check('游标对齐：恰在周首 ⇒ 游标 = 刚过去的那一周（4）', [cur2.alignWeekLoopCursor(4 * WEEK_SECONDS), cur2.weekLoop.lastSettledWeek], [true, 4])
+// 游标已在前面：不动
+const cur3 = makeCursorStore(10)
+check('游标对齐：游标在更前面 ⇒ 不倒退', [cur3.alignWeekLoopCursor(cur4Now), cur3.weekLoop.lastSettledWeek], [false, 10])
+// 0 秒：不跳过第 1 周
+const cur0 = makeCursorStore(0)
+check('游标对齐：0 秒 ⇒ 游标 0（不跳过第 1 周）', [cur0.alignWeekLoopCursor(0), cur0.weekLoop.lastSettledWeek], [false, 0])
+
+// ================= 十三、W3：advanceWeekClock（跨周路由 + 在线 / 离家） =================
+//
+// 目的：时钟层只认「已走完的周」——未满一周不结；跨多周逐周结且周键递增；
+// 同周重复调用幂等；离家（探索）只结封地 / 内宅 / 药浴池；游标异常落后不追溯补算。
+
+const wkA = makeWeekStore({ idleMode: MODES.GARRISON })
+const clockBeforeWeek = wkA.advanceWeekClock(WEEK_SECONDS - 1)
+check('周钟：未满一周不结算', [clockBeforeWeek.settled, clockBeforeWeek.weeks], [0, []])
+check('周钟：未满一周不碰封地 / 内宅 / 百艺', [wkA.calls.estate.length, wkA.calls.court.length, wkA.calls.art.length], [0, 0, 0])
+check('周钟：未满一周也把时钟还原到当前秒', wkA.clockGameTime, WEEK_SECONDS - 1)
+
+const clockWeek1 = wkA.advanceWeekClock(WEEK_SECONDS)
+check('周钟：满第 1 周 ⇒ 结 1 次，周键 [1]', [clockWeek1.settled, clockWeek1.weeks], [1, [1]])
+check('周钟：封地强制 S=0（patrolHours: 0）', wkA.calls.estate, [{ from: 0, days: 7, patrolHours: 0 }])
+check('周钟：结算后游标 = 1、时钟还原到 now', [wkA.weekLoop.lastSettledWeek, wkA.clockGameTime], [1, WEEK_SECONDS])
+const clockWeek1Again = wkA.advanceWeekClock(WEEK_SECONDS)
+check('周钟：同一时刻重调幂等（不重复结算）', [clockWeek1Again.settled, wkA.calls.estate.length, wkA.calls.court.length], [0, 1, 1])
+
+// 一次 tick 跨两周（8 现实秒的极端跳变 ⇒ 断档）：逐周结算、周键递增
+const wkB = makeWeekStore({ idleMode: MODES.GARRISON })
+const clockJump = wkB.advanceWeekClock(2 * WEEK_SECONDS + 100)
+check('周钟：一次跳两周 ⇒ 结算 2 次，周键 [1, 2]', [clockJump.settled, clockJump.weeks], [2, [1, 2]])
+check('周钟：两周封地块起点递增', wkB.calls.estate.map(x => x.from), [0, WEEK_SECONDS])
+check('周钟：两周内宅末秒递增', wkB.calls.court.map(x => x[0]), [WEEK_SECONDS - 1, 2 * WEEK_SECONDS - 1])
+check('周钟：结算后游标 = 2、时钟还原到 now', [wkB.weekLoop.lastSettledWeek, wkB.clockGameTime], [2, 2 * WEEK_SECONDS + 100])
+
+// 游标异常落后（> MAX_WEEKS_PER_TICK = 3）：不追溯补算，直接对齐当前周
+const wkGap = makeCursorStore(0)
+const clockGap = wkGap.advanceWeekClock(10 * WEEK_SECONDS + 5)
+check('周钟：游标落后超过上限 ⇒ 不追溯补算（0 次结算）', [clockGap.settled, wkGap.calls.estate.length], [0, 0])
+check('周钟：游标直接对齐到当前周上界（11）', wkGap.weekLoop.lastSettledWeek, 11)
+
+// 离家（探索 / 秘境）：主角活动全停，封地 + 内宅 + 药浴池照常
+const wkAway = makeWeekStore({ idleMode: MODES.EXPLORATION })
+const awayClock = wkAway.advanceWeekClock(WEEK_SECONDS)
+check('周钟：探索中满一周仍结算', [awayClock.settled, awayClock.weeks], [1, [1]])
+check('周钟：探索中封地 / 内宅照常', [wkAway.calls.estate.length, wkAway.calls.court.length], [1, 1])
+check('周钟：探索中药浴池照常转（周末秒）', wkAway.calls.bath, [WEEK_SECONDS])
+check(
+  '周钟：探索中百艺 / 反哺 / 炼体 / 修炼 / 留宿全停',
+  [wkAway.calls.art.length, wkAway.calls.feedback.length, wkAway.calls.body.length, wkAway.calls.spirit.length, wkAway.calls.meditate.length, wkAway.calls.evening.length],
+  [0, 0, 0, 0, 0, 0]
+)
+check('周钟：探索中周游标照常前进', wkAway.weekLoop.lastSettledWeek, 1)
+// away 摘要口径
+const wkAway2 = makeWeekStore()
+const awayRes = wkAway2.advanceWeekLoop(WEEK_SECONDS, { away: true })
+check('周钟：away 摘要标 away=true、修炼秒数 0', [awayRes.away, awayRes.cultivationSeconds, awayRes.artCompletions], [true, 0, 0])
+
+// ================= 十四、W3：时钟路由集成（真实 clock.js 钩子 + gameClock.advance） =================
+//
+// 目的：金丹档 tick 不再调 advanceDayLoop、day 钩子不再推进内宅 / 封地、hour 钩子不再留宿；
+// 练气 / 筑基路径原样；满一周 settleWeek = 1 / stepDay = 0；突破进金丹对齐游标。
+
+const makeClockRouteMock = (level = 11) => {
+  const emptyCalls = () => ({
+    dayLoop: [],
+    weekClock: [],
+    hour: [],
+    court: [],
+    estateDay: [],
+    estateBlock: [],
+    faction: 0,
+    salary: [],
+    stipends: [],
+    bath: [],
+    art: [],
+    feedback: [],
+    body: [],
+    spirit: [],
+    meditate: [],
+    evening: [],
+    injury: [],
+    exploration: []
+  })
+  const rt = {
+    level,
+    clockGameTime: 0,
+    idleMode: MODES.GARRISON,
+    injuryUntilSeconds: 0,
+    weekLoop: weekLoopState().weekLoop,
+    energy: 0,
+    arts: { selected: ['alchemy'] },
+    availableWives: [],
+    ascendedNoticeShown: true,
+    offlineReport: null,
+    saveCalls: 0,
+    calls: emptyCalls(),
+    saveData() {
+      this.saveCalls += 1
+    },
+    syncDanLunNotice() {},
+    expireNarratives() {},
+    settleBathPool(t) {
+      this.calls.bath.push(t)
+    },
+    advanceDayLoop(t) {
+      this.calls.dayLoop.push(t)
+    },
+    advanceInjury(t) {
+      this.calls.injury.push(t)
+    },
+    advanceExploration(t) {
+      this.calls.exploration.push(t)
+    },
+    onInnerCourtHour(t) {
+      this.calls.hour.push(t)
+    },
+    advanceInnerCourtDay(t, opts) {
+      this.calls.court.push([t, opts ?? null])
+    },
+    advanceEstateDay(t) {
+      this.calls.estateDay.push(t)
+    },
+    advanceFactionReal() {
+      this.calls.faction += 1
+    },
+    onMonthlyReportBoundary() {},
+    paySalaryUpTo(t) {
+      this.calls.salary.push(t)
+    },
+    payWifeStipendsUpTo(t) {
+      this.calls.stipends.push(t)
+    },
+    advanceEstateBlock(arg) {
+      this.calls.estateBlock.push(arg)
+      return { days: Number(arg?.days) || 0, settled: Number(arg?.days) || 0 }
+    },
+    settleArtWeek(art, opts) {
+      this.calls.art.push([art, opts])
+      return { completions: 0, roundsToCultivation: 0 }
+    },
+    grantArtFeedbackWeek(art, hours, opts) {
+      this.calls.feedback.push([art, hours, opts])
+      return 0
+    },
+    settleBodyWeek(rounds, opts) {
+      this.calls.body.push([rounds, opts])
+      return { absorbedCount: 0, gained: 0 }
+    },
+    gainSpirit(sec) {
+      this.calls.spirit.push(sec)
+      return 0
+    },
+    meditateInSlice(sec, opts) {
+      this.calls.meditate.push([sec, opts])
+      return { gained: 0 }
+    },
+    interactEvening(ids, opts) {
+      this.calls.evening.push([ids.length, opts])
+      return { success: true, results: [] }
+    }
+  }
+  Object.defineProperty(rt, 'realmTier', {
+    get() {
+      return realmTierOf(this.level)
+    },
+    enumerable: true,
+    configurable: true
+  })
+  rt.syncClockRealm = function () {
+    return clockActions.syncClockRealm.call(this)
+  }
+  rt.alignWeekLoopCursor = function (now) {
+    return weekLoopActions.alignWeekLoopCursor.call(this, now)
+  }
+  rt.advanceWeekClock = function (now) {
+    this.calls.weekClock.push(now)
+    return weekLoopActions.advanceWeekClock.call(this, now)
+  }
+  rt.advanceWeekLoop = weekLoopActions.advanceWeekLoop
+  rt.resetCalls = function () {
+    this.calls = emptyCalls()
+    this.saveCalls = 0
+  }
+  return rt
+}
+
+const rt = makeClockRouteMock(11)
+clearTimeScale()
+clockState.currentTime = 0
+clockActions.startClock.call(rt)
+stopGameClock()
+
+// 14-1 筑基档（对照）：tick 仍走 advanceDayLoop、逐小时吐药浴池、hour 钩子照旧
+rt.resetCalls()
+rt.level = 11
+rt.idleMode = MODES.GARRISON
+rt.clockGameTime = 0
+clockState.currentTime = 0
+const dFound = clockAdvance(1)
+check('路由·筑基：1 现实秒 = 6 游戏小时', dFound, 6 * 3600)
+check('路由·筑基：tick 走 advanceDayLoop', rt.calls.dayLoop, [21600])
+check('路由·筑基：不调周引擎', rt.calls.weekClock, [])
+check('路由·筑基：药浴池由 tick 逐次转', rt.calls.bath, [21600])
+check('路由·筑基：hour 钩子照常（6 个整点）', rt.calls.hour.length, 6)
+check('路由·筑基：day 钩子不触发（未跨天）', [rt.calls.court.length, rt.calls.estateDay.length], [0, 0])
+
+// 14-2 切金丹：tick 改周引擎，逐日路径全停
+rt.resetCalls()
+rt.level = 21
+rt.weekLoop = weekLoopState().weekLoop
+rt.clockGameTime = 0
+clockState.currentTime = 0
+rt.syncClockRealm() // 筑基 → 金丹：0 秒对齐（无改动）
+check('路由·切金丹：0 秒对齐不改游标、不落盘', [rt.weekLoop.lastSettledWeek, rt.saveCalls], [0, 0])
+
+const coreTicks = []
+for (let i = 0; i < 4; i += 1) coreTicks.push(clockAdvance(1))
+check('路由·金丹：4 现实秒 = 1 游戏周（每次 42 游戏小时）', coreTicks, [151200, 151200, 151200, 151200])
+check('路由·金丹：4 tick 后时钟落在第 1 周周末 604800', clockState.currentTime, 604800)
+check('路由·金丹：一周 tick 4 次、settleWeek 只发生 1 次', [rt.calls.weekClock.length, rt.calls.estateBlock.length, rt.calls.court.length], [4, 1, 1])
+check('路由·金丹：stepDay / advanceDayLoop 0 次', rt.calls.dayLoop, [])
+check('路由·金丹：逐日 advanceEstateDay 0 次', rt.calls.estateDay, [])
+check('路由·金丹：hour 钩子不再推进留宿（onInnerCourtHour 0 次）', rt.calls.hour, [])
+check(
+  '路由·金丹：day 钩子只留飞鹰门（7 天 7 次；内宅 / 封地逐日 0 次）',
+  [rt.calls.faction, rt.calls.court.length, rt.calls.estateDay.length],
+  [7, 1, 0]
+)
+check('路由·金丹：封地 7 天一块、S=0', rt.calls.estateBlock, [{ from: 0, days: 7, patrolHours: 0 }])
+check('路由·金丹：内宅 7 天一块（末秒 / from 周首）', rt.calls.court, [[604799, { days: 7, fromSeconds: 0, silent: false }]])
+check('路由·金丹：百艺每艺 1 次（28 轮）', rt.calls.art, [['alchemy', { rounds: 28 }]])
+check('路由·金丹：反哺 21h', rt.calls.feedback, [['alchemy', 21, { week: 1 }]])
+check('路由·金丹：炼体 1 次批量 35 轮', rt.calls.body, [[35, { offline: false }]])
+check('路由·金丹：修炼 112h = 403200s', [rt.calls.spirit, rt.calls.meditate], [[403200], [[403200, { offline: false }]]])
+check('路由·金丹：药浴池只在周末转一次（不是每 tick）', rt.calls.bath, [604800])
+check('路由·金丹：周后游标 = 1、clockGameTime = 604800', [rt.weekLoop.lastSettledWeek, rt.clockGameTime], [1, 604800])
+
+// 14-3 第 2 周：再走 4 个 tick 到周末 ⇒ 封地块从周首起
+rt.resetCalls()
+clockAdvance(1) // 756000
+check('路由·金丹：第 2 周内未到周末不结算', [rt.calls.weekClock.length, rt.calls.estateBlock.length], [1, 0])
+clockAdvance(1)
+clockAdvance(1)
+clockAdvance(1) // 1209600
+check('路由·金丹：第 2 周满 ⇒ 再结 1 次，封地从 604800 起', rt.calls.estateBlock, [{ from: WEEK_SECONDS, days: 7, patrolHours: 0 }])
+check('路由·金丹：第 2 周后游标 = 2', rt.weekLoop.lastSettledWeek, 2)
+
+// 14-4 单个 tick 跨周界（从第 1 周内发车，落到第 2 周）：只结刚走完的第 1 周，时钟落 now
+rt.resetCalls()
+rt.weekLoop = weekLoopState().weekLoop
+rt.clockGameTime = 504000
+clockState.currentTime = 504000
+const dCross = clockAdvance(1)
+check('路由·金丹：单 tick 跨周界落点 = 655200', dCross, 151200)
+check('路由·金丹：跨周只结第 1 周、封地从 0 起', rt.calls.estateBlock, [{ from: 0, days: 7, patrolHours: 0 }])
+check('路由·金丹：药浴池推到周末 604800', rt.calls.bath, [604800])
+check('路由·金丹：结算后时钟还原到 tick 落点', rt.clockGameTime, 655200)
+
+// 14-5 探索中（核心）：周引擎照常跑、只结封地 / 内宅 / 药浴池，桂冈活动全停
+rt.resetCalls()
+rt.idleMode = MODES.EXPLORATION
+rt.weekLoop = weekLoopState().weekLoop
+rt.clockGameTime = 0
+clockState.currentTime = 0
+for (let i = 0; i < 4; i += 1) clockAdvance(1)
+check('路由·金丹探索：探索推进每 tick 1 次', rt.calls.exploration.length, 4)
+check('路由·金丹探索：封地 / 内宅各 1 块', [rt.calls.estateBlock.length, rt.calls.court.length], [1, 1])
+check('路由·金丹探索：药浴池周末转 1 次', rt.calls.bath, [WEEK_SECONDS])
+check(
+  '路由·金丹探索：百艺 / 反哺 / 炼体 / 修炼 / 留宿 / 逐日循环全 0',
+  [rt.calls.art.length, rt.calls.feedback.length, rt.calls.body.length, rt.calls.spirit.length, rt.calls.meditate.length, rt.calls.evening.length, rt.calls.dayLoop.length],
+  [0, 0, 0, 0, 0, 0, 0]
+)
+
+// 14-6 突破进金丹那一刻：周游标对齐当前周（当前半周跳过，下个完整周起接管）
+rt.idleMode = MODES.GARRISON
+rt.level = 11
+rt.weekLoop = { version: 1, lastSettledWeek: 2, plan: { artRounds: 28, bodyRounds: 35 } }
+clockState.currentTime = 3 * WEEK_SECONDS + 200000
+rt.clockGameTime = clockState.currentTime
+rt.resetCalls()
+rt.syncClockRealm() // 金丹 → 筑基（上一次同步是 core，不算进入）
+check('路由·突破：切回筑基不动周游标', rt.weekLoop.lastSettledWeek, 2)
+rt.level = 21
+rt.syncClockRealm() // 筑基 → 金丹：对齐到第 4 周
+check('路由·突破：进入金丹对齐游标到当前周（4）', rt.weekLoop.lastSettledWeek, 4)
+check('路由·突破：对齐有改动 ⇒ 落盘 1 次（force）', rt.saveCalls, 1)
+rt.resetCalls()
+const skippedWeek4 = rt.advanceWeekClock(4 * WEEK_SECONDS)
+check('路由·突破：被跳过的第 4 周周末不结算', [skippedWeek4.settled, rt.calls.estateBlock.length], [0, 0])
+const nextWeek = rt.advanceWeekClock(5 * WEEK_SECONDS)
+check('路由·突破：第 5 周起正常结算（周键 [5]）', [nextWeek.weeks, rt.calls.estateBlock.length], [[5], 1])
+check('路由·突破：第 5 周封地从 4 × WEEK 起、S=0', rt.calls.estateBlock, [{ from: 4 * WEEK_SECONDS, days: 7, patrolHours: 0 }])
 
 // ================= 汇总 =================
 if (LIST) {

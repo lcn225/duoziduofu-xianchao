@@ -20,6 +20,7 @@ import { QI_ART_MAP, artGradeOf } from '../../plugins/cultivationData'
 import { STARTER_RECIPE_IDS } from '../../plugins/arts'
 import { HINT_KEYS } from '../../plugins/uiHints'
 import { qiArtCumulativeHoursOf, qiArtLevelCostOf } from '../../plugins/harmony'
+import { normalizeWeekLoopState } from '../../plugins/weekLoop'
 /**
  * 清档标记的 localStorage 键。
  * **刻意不放 store state** —— 那样它会被写进新档、永久为真，
@@ -288,6 +289,10 @@ export const actions = {
     // 2026-12-08：在研配方字段 `focus` 与精力字段撞键，改名 `focusRecipe`。
     // 11-30 ~ 12-08 的档要在这里把对象搬回去，并把精力恢复成数字。
     const artsV5Migrated = this.migrateArtsV5()
+    // 2026-12-23（B17-b W3）：金丹周引擎状态归一。老档没有 `weekLoop` ⇒ 补默认计划 +
+    // 游标抬到「当前周 − 1」（已过去的周不追溯补算）。必须早于离线结算 ——
+    // 离线归来后还要再对齐一次（离线块已经结过当前半周，见下方 alignWeekLoopCursor）。
+    const weekLoopMigrated = this.migrateWeekLoopState()
     if (
       qiArtsMigrated ||
       qiArtPaceMigrated ||
@@ -311,7 +316,8 @@ export const actions = {
       artsMigrated ||
       artsV3Migrated ||
       artsV4Migrated ||
-      artsV5Migrated
+      artsV5Migrated ||
+      weekLoopMigrated
     ) {
       // 读档路径上的落盘一律 force：迁移结果必须当场进库，
       // 不能等节流窗口（这期间玩家可能直接关页，虽然 pagehide 会兜底，但没必要赌）
@@ -344,6 +350,15 @@ export const actions = {
     //   会把 dayLoop / 探索锚点 / 养伤状态全部按「现在」重置，
     //   重放就没有下线瞬间的配置可续了。
     const settled = await this.settleOfflineOnLoad()
+
+    /**
+     * 离线归来（B17-b W3）：离线块已把当前这一周的已经过天数结过了；
+     * 把周游标对齐到「刚过去的那一周」——当前半周跳过，下一个完整周起由周引擎接管。
+     * ⚠ 只在真的重放过时对齐：没离线时当前周还没被任何人结过，要留给周末整周结算。
+     */
+    if (settled && this.alignWeekLoopCursor?.(this.clockGameTime)) {
+      await this.saveData({ force: true })
+    }
 
     if (!settled) {
       // 「桂冈的一天」的当日状态锚在**绝对游戏秒**上，读档时必须清成「未初始化」，
@@ -657,6 +672,27 @@ export const actions = {
   },
 
   /**
+   * **金丹周引擎状态归一**（B17-b W3，2026-12-23）。
+   *
+   * 老档没有 `weekLoop` 字段（deepMerge 后就是 state 默认值：version 1 / 游标 0 / 默认计划），
+   * 若游标停在 0，金丹档下一次 tick 会把历史几百周逐周补结 —— 必须在这里抬到「当前周 − 1」
+   * （已过去的周不追溯补算，用户 2026-12-23 口径）。计划缺字段 / 越预算一并规范化。
+   * 纯函数在 `plugins/weekLoop.js` 的 `normalizeWeekLoopState`。
+   *
+   * @returns 是否有改动（有则走 initializePlayer 的统一落盘）
+   */
+  migrateWeekLoopState() {
+    const next = normalizeWeekLoopState(this.weekLoop, this.clockGameTime)
+    if (!next.changed) return false
+    this.weekLoop = {
+      version: next.version,
+      lastSettledWeek: next.lastSettledWeek,
+      plan: next.plan
+    }
+    return true
+  },
+
+  /**
    * 读档时的离线结算入口。
    *
    * @returns 是否真的重放了（false = 老档没有墙钟基线 / 离开不足 1 分钟 / 出错）
@@ -715,6 +751,8 @@ export const actions = {
         this.clockGameTime = report.toGameSeconds
         // 时钟骨架里的当前时刻也要跟着推进，否则回到前台的下一 tick 仍从旧时刻走
         setCurrentTime(this.clockGameTime)
+        // B17-b W3：离线块已结过当前半周 ⇒ 周游标对齐（不追溯补算，下周起重结）
+        this.alignWeekLoopCursor?.(this.clockGameTime)
         // 与 initializePlayer 的 settled 分支同口径：非镇守模式的 dayLoop 是上一段镇守的旧状态
         if (this.idleMode !== MODES.GARRISON) this.resetDayLoop()
         this.startMonthlyReportCleanSlate()

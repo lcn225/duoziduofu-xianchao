@@ -14,9 +14,9 @@ import {
   // 加下划线别名：这两个与下面的 action 方法同名，别名开避免读代码时混淆
   pauseForEvent as _pauseForEvent,
   resumeFromEvent as _resumeFromEvent
-} from '../../plugins/gameClock'
-import { MODES } from '../../plugins/idleMode'
-import { isAscendedLevelOf, realmTierOf } from '../../plugins/realm'
+} from '../../plugins/gameClock.js'
+import { MODES } from '../../plugins/idleMode.js'
+import { isAscendedLevelOf, realmTierOf } from '../../plugins/realm.js'
 
 /**
  * 只存**可序列化的游戏时间**。计时器句柄与钩子表活在 gameClock.js 的模块闭包里，
@@ -66,6 +66,18 @@ let hooked = false
  * 168× 下 tick 约 1.75 次/现实秒，不去重会把控制台刷爆。
  */
 let dayLoopFailureLogged = false
+/**
+ * 金丹周引擎抛错只打印一次（同 dayLoopFailureLogged 的理由：168× 下每秒刷屏）。
+ */
+let weekLoopFailureLogged = false
+/**
+ * 上一次 syncClockRealm 同步到的境界段（模块闭包，不进 state）。
+ *
+ * 只用来识别「普通段 → 金丹」这一次**突破瞬间**：那一刻要把周游标对齐到当前周
+ * （跳过本半周，避免旧逐日路径已算过的天被周引擎再算一次）。
+ * 首次调用（读档后第一帧）是 null ⇒ 不算突破，读档由 persistence 迁移对齐游标。
+ */
+let lastSyncedRealmTier = null
 
 export const getters = {
   /** 时间状态（reactive 影子对象）：currentTime / state / pausedBy */
@@ -129,8 +141,32 @@ export const actions = {
          * 探索 / 秘境时 dayLoop 冻结，池子照样要转（《炼体药浴》§9.2）。
          * 懒结算：按「上次结算 → 现在」的整小时数转，没到整小时就什么都不做。
          * 离线重放不走 tick，由 `advanceDayLoop` 补一次（同一个 action，幂等）。
+         *
+         * ⚠ 金丹周引擎（B17-b W3）：池子改由 `advanceWeekLoop` 在周末推一次
+         *   （`settleBathPool(end)`），tick 不再逐帧转 —— 否则一周被扫很多遍。
          */
-        this.settleBathPool(clockState.currentTime)
+        const isCoreTier = this.realmTier === 'core'
+        if (!isCoreTier) this.settleBathPool(clockState.currentTime)
+        /**
+         * 金丹周引擎（B17-b W3）：`realmTier === 'core'` 时**不跑逐日 `advanceDayLoop`**，
+         * 改由 `advanceWeekClock` 在跨过周末时结算整周（封地 / 内宅 / 百艺 / 炼体 /
+         * 修炼 / 留宿），一次事务。
+         *
+         * ⚠ 放在镇守分支**之外**：内宅 + 封地改由周引擎统一推进后，`day` 钩子在金丹档
+         *   不再推进它们（见下），所以探索 / 秘境时也得让周引擎照常跑 —— 桂冈不在家时
+         *   `advanceWeekClock` 会把 `away` 标志带进 `advanceWeekLoop`（主角活动全停，
+         *   封地 / 内宅 / 药浴池照常，对应《三大挂机》§1.1）。
+         */
+        if (isCoreTier) {
+          try {
+            this.advanceWeekClock(clockState.currentTime)
+          } catch (error) {
+            if (!weekLoopFailureLogged) {
+              weekLoopFailureLogged = true
+              console.error('[clock] 金丹周引擎推进失败：本周未结算，下一 tick 重试', error)
+            }
+          }
+        }
         /**
          * 「桂冈的一天」接管了每秒结算。
          *
@@ -148,7 +184,7 @@ export const actions = {
           // ⚠ 判据是 `injuryUntilSeconds > 0`（还有养伤记录），不是 `isInjured` ——
           //   后者在到期那一 tick 已经是 false，会漏掉收尾。
           if (Number(this.injuryUntilSeconds) > 0) this.advanceInjury(clockState.currentTime)
-          else {
+          else if (!isCoreTier) {
             /**
              * ⚠ 2026-11-08：这里**必须兜异常**。
              *   `advance()` 的顺序是「先 fire('tick')，再 checkBoundary 逐日补日结」——
@@ -191,10 +227,17 @@ export const actions = {
        * 接口留在 gameClock.register。
        */
       register('day', gameTime => {
-        this.advanceInnerCourtDay(gameTime)
-        // 模块四封地：与内宅同一处 00:00 边界。巡视 ×2 由 estate 自己读 dayLoop 判定
-        // （tick 先于边界钩子触发，所以此刻 dayLoop 已推进到该刻）。
-        this.advanceEstateDay(gameTime)
+        /**
+         * 金丹周引擎（B17-b W3）：内宅 + 封地改由 `advanceWeekLoop` 在跨周末时 7 天一块结算
+         * （一次配平 / 一次入包 / 一次落盘），逐日 `day` 钩子不再推进它们 —— 否则同一周
+         * 会被「逐日 + 周批结」各算一遍。飞鹰门按墙钟累计，照旧每边界推进（它只是触发信号）。
+         */
+        if (this.realmTier !== 'core') {
+          this.advanceInnerCourtDay(gameTime)
+          // 模块四封地：与内宅同一处 00:00 边界。巡视 ×2 由 estate 自己读 dayLoop 判定
+          // （tick 先于边界钩子触发，所以此刻 dayLoop 已推进到该刻）。
+          this.advanceEstateDay(gameTime)
+        }
         // 模块五飞鹰门：任务到点结算 + 周/月任务池刷新。
         // ⚠ 它自己按**墙钟**累计现实秒（96 现实秒 = 一游戏天，跨境界不变），
         //   `gameTime` 只是触发信号 —— 筑基后 24× 不能让飞鹰门跟着 24 倍速。
@@ -228,6 +271,9 @@ export const actions = {
         // 不在镇守时晚间互动停止（《三大挂机》§1.1）。日内其他推进（孕程、位阶）
         // 仍走 day 钩子，不受影响。
         if (this.idleMode !== MODES.GARRISON) return
+        // 金丹周引擎：留宿改为每周 3 次全员（advanceWeekLoop ⑦），不再挂在 20:00 小时钩子上；
+        // 而且 168× 下每 tick 要补触发 42 次 hour 边界，这里直接返回省掉空转。
+        if (this.realmTier === 'core') return
         this.onInnerCourtHour(gameTime)
       })
     }
@@ -248,6 +294,17 @@ export const actions = {
     const tier = realmTierOf(this.level)
     const ascended = isAscendedLevelOf(this.level)
     setClockTier(tier)
+    /**
+     * 突破进金丹的那一瞬间（普通段 → core）：把周游标对齐到当前周（不追溯补算）。
+     * 本半周在突破前是按逐日 dayLoop 算的，周引擎周末若从周首整周重算会双算；对齐后
+     * 当前半周跳过、从下一个完整周起由周引擎接管。
+     * ⚠ 只在「上一次同步不是 core」时做：读档后第一帧 lastSyncedRealmTier 为 null，
+     *   不算突破（游标由 persistence 迁移 / 存档原值负责，否则每次刷新都会丢本半周）。
+     */
+    if (tier === 'core' && lastSyncedRealmTier !== null && lastSyncedRealmTier !== 'core') {
+      if (this.alignWeekLoopCursor?.(clockState.currentTime)) this.saveData({ force: true })
+    }
+    lastSyncedRealmTier = tier
     /**
      * 「仙凡永别」：**进了筑基且一辈子没看过**就弹，不看是不是「刚刚切进来的」——
      * 这样「离线期间破境」也能补上（那一路没有实时过渡，`was` 恒为 true）。

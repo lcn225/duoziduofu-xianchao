@@ -42,6 +42,37 @@ export const INTERACT_PER_WEEK_P10 = 4
 export const FEEDBACK_WEEKLY_CAP_HOURS =
   Number(ARTS_TUNING.feedbackDailyCapHours) * WEEK_DAYS
 
+/** 周计划状态版本（存档 `weekLoop.version`） */
+export const WEEK_LOOP_VERSION = 1
+
+// ======================= 周游标（读档迁移） =======================
+
+/**
+ * 读档时的周引擎状态归一化（纯函数，persistence.migrateWeekLoopState 用）。
+ *
+ * - `version` 固定到当前版本；`plan` 过一遍 `normalizeWeekPlan`（缺字段补默认、超预算裁剪）；
+ * - `lastSettledWeek` 只抬不降：下限 = **当前周 − 1**（已过去的周视为「旧路径已处理」，
+ *   不追溯补算，与「老档进入金丹同理」）。
+ *
+ * @param saved 存档里的 `weekLoop`（老档可能是 undefined）
+ * @param nowSeconds 当前游戏秒
+ * @returns {{version:number,lastSettledWeek:number,plan:{artRounds:number,bodyRounds:number},changed:boolean}}
+ */
+export const normalizeWeekLoopState = (saved, nowSeconds = 0) => {
+  const s = saved && typeof saved === 'object' ? saved : {}
+  const plan = normalizeWeekPlan(s.plan || {})
+  const floor = Math.max(weekIndexOf(Math.max(Number(nowSeconds) || 0, 0)) - 1, 0)
+  const lastRaw = Math.max(Math.floor(Number(s.lastSettledWeek) || 0), 0)
+  const lastSettledWeek = Math.max(lastRaw, floor)
+  const changed =
+    Number(s.version) !== WEEK_LOOP_VERSION ||
+    lastSettledWeek !== lastRaw ||
+    !s.plan ||
+    Number(s.plan.artRounds) !== plan.artRounds ||
+    Number(s.plan.bodyRounds) !== plan.bodyRounds
+  return { version: WEEK_LOOP_VERSION, lastSettledWeek, plan, changed }
+}
+
 // ======================= 周界 =======================
 
 /** 游戏秒 → 第几游戏周（1 起，与内宅周报 `courtWeekOf` 同一把尺子） */
