@@ -30,6 +30,8 @@ import * as debug from './debug'
 import * as estate from './estate'
 import * as bath from './bath'
 import * as faction from './faction'
+// 2026-12-23：金丹周引擎（B17-b W2b，尚未接运行时）
+import * as weekLoop from './weekLoop'
 
 const modules = {
   persistence,
@@ -54,7 +56,8 @@ const modules = {
   debug,
   estate,
   bath,
-  faction
+  faction,
+  weekLoop
 }
 
 // 名字冲突会让后加载的模块静默覆盖前一个，开发期直接在控制台报出来

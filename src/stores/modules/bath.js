@@ -27,6 +27,7 @@ import {
   medicinePctOf,
   normalizeBathPool,
   planBathRound,
+  planBathRounds,
   planPoolFill
 } from '../../plugins/bath.js'
 import { REALM_MAX_LEVEL } from '../../plugins/realm.js'
@@ -312,6 +313,40 @@ export const actions = {
     } else {
       // 只吃了料、没吸收到：`dayLoop` 末尾那条 save 条件在有练功切片时会跳过，
       // 所以这一笔必须自己落盘，否则刷新就丢了吃掉的材料
+      this.saveData()
+    }
+    return plan
+  },
+
+  /**
+   * **一周炼体批量结算**（金丹周引擎 B17-b W2b，2026-12-23）：
+   * 一次配平 + `rounds` 轮吸收（`planBathRounds`，等价连续调 `rounds` 次 `settleBodyRound`），
+   * 扣料 / 写药力 / `cultivateBody` / 落盘各只做一次（逐轮是 35 次）。
+   *
+   * ⚠ 周粒度近似（同离线块）：`bathParams` 取结算时的外功等级，周内突破后的新 `floor / gain`
+   *   从下一周生效。
+   */
+  settleBodyWeek(rounds = 0, { offline = false } = {}) {
+    // 离线账本激活时只累计扣料（块末一次性写回背包），口径同 settleBodyRound
+    const useLedger = offlineMaterialBagActive() && !this.bathPoolBuilt
+    const opts = useLedger
+      ? { ...this.bathPlanOptions, items: offlineMaterialBagItems() }
+      : this.bathPlanOptions
+    const plan = planBathRounds(opts, rounds)
+    // 没吃也没吸 —— 不动 state，也不落盘
+    if (!plan.consumed.length && !plan.absorbedCount) return plan
+
+    if (plan.consumed.length) {
+      const taken = planFromUnits(plan.consumed)
+      if (!takeOfflineMaterialUnits(taken)) this.items = takeUnits(this.items || [], taken)
+    }
+    this.bath = { ...(this.bath || {}), medicine: plan.medicine }
+
+    if (plan.absorbedCount > 0) {
+      // cultivateBody 内部会 clamp / 突破 / saveData —— 这里不要重复存
+      this.cultivateBody(plan.gained, { countTime: !offline })
+    } else {
+      // 只吃了料、没吸收到：必须自己落盘，否则刷新就丢了吃掉的材料
       this.saveData()
     }
     return plan

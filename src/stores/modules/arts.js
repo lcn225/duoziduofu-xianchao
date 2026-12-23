@@ -49,6 +49,8 @@ import { AUTO_ART_LINES } from '../../plugins/estate.js'
 import { takeUnits } from '../../plugins/stacks.js'
 // 巡视时长的默认值只有一份（`plugins/dayLoop.js` 的 TUNING），这里不抄数字
 import { TUNING as DAY_TUNING } from '../../plugins/dayLoop.js'
+// B17-b W2b：周批结反哺的周封顶（21h）与周键 —— 与周引擎同一把尺子，不另写数字
+import { FEEDBACK_WEEKLY_CAP_HOURS, weekIndexOf } from '../../plugins/weekLoop.js'
 
 export const state = () => ({
   arts: {
@@ -938,6 +940,38 @@ export const actions = {
     record.hours = (Number(record.hours) || 0) + take
     record.gained = (Number(record.gained) || 0) + gained
     this.arts.feedback = record
+    this.cultivate(gained, { countTime: false })
+    return gained
+  },
+
+  /**
+   * **周批结版「道法万物」反哺**（B17-b W2b，2026-12-23）：
+   * 与 `grantArtFeedback` 同算式，但额度按**周封顶 21h**（`FEEDBACK_WEEKLY_CAP_HOURS = 3h × 7`，
+   * 四艺合计），记录放 `arts.feedbackWeek = { week, hours, gained }`（不与日版 `feedback` 混用）。
+   *
+   * 为什么另开一份：金丹周引擎一周只结算一次，日版记录按 `gameDay` 归零 ——
+   * 一周只会吃掉第 1 天的 3h，后面 6 天全被吞。日版留给练气/筑基（逐轮）继续用，行为不变。
+   */
+  grantArtFeedbackWeek(art, hours, { week = null } = {}) {
+    const h = Number(hours) || 0
+    if (h <= 0) return 0
+    const recipe = this.activeRecipeOf(art)
+    if (!recipe) return 0
+    const rank = proficiencyOf(Number(this.arts?.skill?.[art]) || 0, recipe.tier)
+    const rate = Number(rank.feedback) || 0
+    if (rate <= 0) return 0
+    const weekKey = Number(week) || weekIndexOf(this.clockGameTime)
+    const record =
+      this.arts.feedbackWeek && Number(this.arts.feedbackWeek.week) === weekKey
+        ? this.arts.feedbackWeek
+        : { week: weekKey, hours: 0, gained: 0 }
+    const cap = Number(FEEDBACK_WEEKLY_CAP_HOURS) || 21
+    const take = Math.min(h, Math.max(0, cap - (Number(record.hours) || 0)))
+    if (take <= 0) return 0
+    const gained = this.artFeedbackBaselineOf() * rate * take
+    record.hours = (Number(record.hours) || 0) + take
+    record.gained = (Number(record.gained) || 0) + gained
+    this.arts.feedbackWeek = record
     this.cultivate(gained, { countTime: false })
     return gained
   },

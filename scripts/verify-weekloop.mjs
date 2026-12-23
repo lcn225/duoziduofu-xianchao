@@ -49,12 +49,26 @@ import {
   endOfflineMaterialBag,
   offlineMaterialBagActive
 } from '../src/plugins/arts.js'
-import { gainInto, stackKeyOf, takeUnits, unitsOf } from '../src/plugins/stacks.js'
+import { gainInto, planFromUnits, stackKeyOf, takeUnits, unitsOf } from '../src/plugins/stacks.js'
+import {
+  BATH_ELEMENTS,
+  bathParamsOf,
+  emptyMedicine,
+  planBathRound,
+  planBathRounds,
+  planPoolFill
+} from '../src/plugins/bath.js'
+import { actions as bathActions, getters as bathGetters } from '../src/stores/modules/bath.js'
 import {
   state as artsState,
   getters as artsGetters,
   actions as artsActions
 } from '../src/stores/modules/arts.js'
+import {
+  state as weekLoopState,
+  getters as weekLoopGetters,
+  actions as weekLoopActions
+} from '../src/stores/modules/weekLoop.js'
 
 let failures = 0
 let skipped = 0
@@ -468,6 +482,412 @@ insightStore.arts.craftInsight.forge = 7
 const insightHits = insightStore.noteCraftCompletions('forge', 13)
 check('周批结：逐批心得 7 + 批量 13 = 20 触发并归零', insightStore.arts.craftInsight.forge, 0)
 check('周批结：跨 20 时触发恰好 1 次心得（返回数组 ≤ 1）', Array.isArray(insightHits) && insightHits.length <= 1, true)
+
+// ================= 九、W2b：炼体周批量（planBathRounds / settleBodyWeek） =================
+//
+// 目的：`planBathRounds` 与「连续 N 次 `planBathRound`」逐位等价（药力 / 消耗序列 / 吸收次数 / 修为），
+// 且 store 侧 `settleBodyWeek` 一次调用 ≡ N 次 `settleBodyRound`。
+
+const bathItem = (id, el, tier, quality, count) => ({
+  id,
+  baseId: `base_${id}`,
+  name: id,
+  category: '灵材',
+  tier,
+  quality,
+  fateElement: el,
+  count,
+  location: 'inventory'
+})
+
+const bathBagLarge = () => [
+  bathItem('m1', 'metal', 1, '中', 200),
+  bathItem('w1', 'wood', 1, '中', 200),
+  bathItem('wa1', 'water', 1, '中', 200),
+  bathItem('f1', 'fire', 1, '中', 200),
+  bathItem('e1', 'earth', 1, '中', 200),
+  // 混入高阶 / 不同成色，验证排序与逐轮重排一致
+  bathItem('m2', 'metal', 2, '下', 20),
+  bathItem('w2', 'wood', 1, '极', 10),
+  bathItem('f2', 'fire', 3, '上', 5)
+]
+
+const runBathRoundByRound = (opts, rounds) => {
+  let items = (opts.items || []).map(it => ({ ...it }))
+  let medicine = { ...emptyMedicine(), ...(opts.medicine || {}) }
+  const consumedIds = []
+  let gained = 0
+  let absorbedCount = 0
+  for (let i = 0; i < rounds; i += 1) {
+    const p = planBathRound({ ...opts, items, medicine })
+    consumedIds.push(...p.consumed.map(it => it.id))
+    medicine = p.medicine
+    if (p.consumed.length) items = takeUnits(items, planFromUnits(p.consumed))
+    if (p.absorbed) {
+      absorbedCount += 1
+      gained += p.gained
+    }
+  }
+  return { medicine, consumedIds, gained, absorbedCount }
+}
+
+const cmpBath = (opts, rounds) => {
+  const batch = planBathRounds(opts, rounds)
+  const seq = runBathRoundByRound(opts, rounds)
+  return {
+    batch,
+    batchConsumedIds: batch.consumed.map(it => it.id),
+    seq
+  }
+}
+
+// 9-1 料足：35 轮（默认周炼体）
+const b1 = cmpBath({ items: bathBagLarge(), medicine: emptyMedicine(), bodyLevel: 5 }, 35)
+check('周炼体：料足 35 轮吸收次数与逐轮一致', b1.batch.absorbedCount, b1.seq.absorbedCount)
+check('周炼体：料足 35 轮修为与逐轮一致', b1.batch.gained, b1.seq.gained)
+check('周炼体：料足 35 轮药力与逐轮一致', b1.batch.medicine, b1.seq.medicine)
+check('周炼体：料足 35 轮消耗序列与逐轮一致', b1.batchConsumedIds, b1.seq.consumedIds)
+check('周炼体：35 轮确实跑满（无料荒）', b1.batch.absorbedCount, 35)
+
+// 9-2 中途缺料：小袋（只剩前几轮吃）
+const b2 = cmpBath(
+  {
+    items: [bathItem('m1', 'metal', 1, '中', 6), bathItem('w1', 'wood', 1, '中', 4), bathItem('wa1', 'water', 1, '中', 8)],
+    medicine: emptyMedicine(),
+    bodyLevel: 1
+  },
+  20
+)
+check('周炼体：缺料场景消耗序列与逐轮一致', b2.batchConsumedIds, b2.seq.consumedIds)
+check('周炼体：缺料场景药力与逐轮一致', b2.batch.medicine, b2.seq.medicine)
+check('周炼体：缺料场景吸收次数与逐轮一致', [b2.batch.absorbedCount, b2.seq.absorbedCount], [0, 0])
+
+// 9-3 无料 / 0 轮 / 满级（maxed 不吸不吃）
+const b3 = cmpBath({ items: [], medicine: emptyMedicine(), bodyLevel: 1 }, 10)
+check('周炼体：无料 10 轮 0 消耗 0 吸收', [b3.batch.consumed.length, b3.batch.absorbedCount, b3.batch.gained], [0, 0, 0])
+const b4 = planBathRounds({ items: bathBagLarge(), medicine: emptyMedicine(), bodyLevel: 5 }, 0)
+check('周炼体：0 轮不动药力', [b4.rounds, b4.consumed.length, b4.absorbedCount], [0, 0, 0])
+const b5 = planBathRounds({ items: bathBagLarge(), medicine: { ...emptyMedicine(), metal: 9 }, bodyLevel: 5, maxed: true }, 7)
+check('周炼体：满级不吃不吸（药力原样）', [b5.rounds, b5.consumed.length, b5.absorbedCount, b5.medicine.metal], [0, 0, 0, 9])
+
+// 9-4 药浴池口径（instantTopUp:false）：只吸不补
+const poolMed = { metal: 300, wood: 300, water: 300, fire: 300, earth: 300 }
+const b6 = cmpBath({ items: bathBagLarge(), medicine: poolMed, bodyLevel: 5, instantTopUp: false }, 12)
+check('周炼体：建池只吸不补 12 轮吸收次数与逐轮一致', b6.batch.absorbedCount, b6.seq.absorbedCount)
+check('周炼体：建池只吸不补 0 消耗', [b6.batch.consumed.length, b6.batchConsumedIds.length], [0, 0])
+check('周炼体：建池只吸不补药力与逐轮一致', b6.batch.medicine, b6.seq.medicine)
+
+// 9-5 store 侧：settleBodyWeek(35) ≡ 35 次 settleBodyRound
+const makeBathWeekStore = (patch = {}) => {
+  const base = {
+    bath: { medicine: emptyMedicine() },
+    items: [],
+    bodyLevel: 1,
+    bodyRealm: '炼体一层',
+    bodyCultivation: 0,
+    maxBodyCultivation: 100000,
+    bodyScaleVersion: 1,
+    level: 1,
+    cultivation: 0,
+    maxCultivation: 100,
+    spirit: 0,
+    luck: 1,
+    rebirthCultivationMultiplier: 1,
+    totalCultivationTime: 0,
+    isBreakthroughBlocked: false,
+    lockedSpecies: [],
+    recipeLockedSpecies: [],
+    activePet: null,
+    practice: { fateItems: { active: null } },
+    estate: { buildings: {} },
+    saved: 0,
+    gained: 0,
+    saveData() {
+      this.saved += 1
+    },
+    cultivateBody(amount) {
+      this.gained += Number(amount) || 0
+      this.bodyCultivation += Number(amount) || 0
+      // 真版 `core.cultivateBody` 内部会 saveData —— 夹具同步计数
+      this.saved += 1
+    }
+  }
+  Object.assign(base, bathActions)
+  for (const [key, fn] of Object.entries(bathGetters)) {
+    Object.defineProperty(base, key, {
+      get: () => fn.call(base),
+      enumerable: true,
+      configurable: true
+    })
+  }
+  return Object.assign(base, patch)
+}
+
+const svBatch = makeBathWeekStore({ items: bathBagLarge(), bodyLevel: 5 })
+const svRound = makeBathWeekStore({ items: bathBagLarge(), bodyLevel: 5 })
+const svOut = svBatch.settleBodyWeek(35)
+for (let i = 0; i < 35; i += 1) svRound.settleBodyRound()
+check('周炼体 store：一次批量 ≡ 35 轮（体魄总量一致）', svBatch.gained, svRound.gained)
+check('周炼体 store：余料一致', unitsByKeyOf(svBatch.items), unitsByKeyOf(svRound.items))
+check('周炼体 store：药力一致', svBatch.bath.medicine, svRound.bath.medicine)
+check('周炼体 store：吸收批次数 = 35', svOut.absorbedCount, 35)
+check('周炼体 store：批量落盘次数远少于逐轮（≤3 vs 35）', [svBatch.saved <= 3, svRound.saved >= 35], [true, true])
+// 没料时连一次扣料都不写（状态不动）
+const svEmpty = makeBathWeekStore({ items: [], bodyLevel: 1 })
+const svEmptyOut = svEmpty.settleBodyWeek(10)
+check('周炼体 store：无料 10 轮 → 0 吸收、不落盘', [svEmptyOut.absorbedCount, svEmpty.saved, svEmpty.gained], [0, 0, 0])
+
+// 9-6 堆叠回归（W2b 顺带修）：`consumed/picks` 必须是「一件一个」副本，
+// `planFromUnits` 才按 1 件汇总 —— 否则一轮/一次 pick 会把整摞的材料全扣掉。
+const stackStore = makeBathWeekStore({
+  items: BATH_ELEMENTS.map((el, i) => bathItem(`s_${el}`, el, 1, '中', 50)),
+  bodyLevel: 1
+})
+const stackOut = stackStore.settleBodyRound()
+check('堆叠回归：一轮只吃 2 件/系（五系共 10 件），不整摞扣光', stackOut.consumed.length, 10)
+check('堆叠回归：一摞 50 件扣完剩 48/系', unitsByKeyOf(stackStore.items).map(([, n]) => n), [48, 48, 48, 48, 48])
+check('堆叠回归：药力 19（每系补到 24 后吸 5）', stackStore.bath.medicine.metal, 19)
+const poolPicks = planPoolFill({
+  items: [bathItem('p_w', 'wood', 1, '中', 40)],
+  stock: [],
+  stockLimit: 3,
+  medicine: emptyMedicine(),
+  bodyLevel: 1,
+  opts: { bodyLevel: 1 }
+})
+check('堆叠回归：一键投入 picks 每条 count=1（不按整摞计）', poolPicks.map(p => p.count), [1, 1, 1])
+
+// ================= 十、W2b：周反哺（grantArtFeedbackWeek） =================
+//
+// 拍板：道法万物按周封顶 21h（3h × 7），四艺合计；记录放 `arts.feedbackWeek`（不撞日版 `feedback`）。
+
+const makeFeedbackStore = () => {
+  const store = makeArtStore()
+  store.arts.unlockedArts = [...ARTS]
+  store.arts.selected = ['alchemy']
+  store.arts.activeRecipe = { alchemy: 'alchemy_huixue', talisman: 'talisman_jifeng' }
+  store.arts.knownRecipes = ['alchemy_huixue', 'talisman_jifeng']
+  // 宗师 = 5000 经验（feedback 0.5），方便验证算式
+  store.arts.skill = { alchemy: 5000, talisman: 5000 }
+  store.realmTier = 'core'
+  store.clockGameTime = 0
+  store.gained = 0
+  store.cultivate = function (amount) {
+    this.gained += Number(amount) || 0
+  }
+  return store
+}
+
+const fbBaseline = makeFeedbackStore().artFeedbackBaselineOf()
+const fb1 = makeFeedbackStore()
+const fg1 = fb1.grantArtFeedbackWeek('alchemy', 10, { week: 1 })
+check('周反哺：首笔 10h 入周记录', [fb1.arts.feedbackWeek.week, fb1.arts.feedbackWeek.hours], [1, 10])
+check('周反哺：首笔修为 = 基准 × 0.5 × 10h', fg1, fbBaseline * 0.5 * 10)
+const fg2 = fb1.grantArtFeedbackWeek('alchemy', 10, { week: 1 })
+check('周反哺：第二笔 10h 全入（累计 20h，未到封顶 21h）', fb1.arts.feedbackWeek.hours, 20)
+check('周反哺：第二笔修为 = 基准 × 0.5 × 10h', fg2, fbBaseline * 0.5 * 10)
+const fg3 = fb1.grantArtFeedbackWeek('alchemy', 5, { week: 1 })
+check('周反哺：第三笔 5h 只吃剩余 1h（周封顶 21h）', fb1.arts.feedbackWeek.hours, 21)
+check('周反哺：第三笔修为 = 基准 × 0.5 × 1h', fg3, fbBaseline * 0.5 * 1)
+check('周反哺：满 21h 后第四笔归零', fb1.grantArtFeedbackWeek('alchemy', 5, { week: 1 }), 0)
+check('周反哺：跨周额度重置（week=2 再入 3h）', fb1.grantArtFeedbackWeek('alchemy', 3, { week: 2 }), fbBaseline * 0.5 * 3)
+check('周反哺：跨周记录 week=2 / hours=3', [fb1.arts.feedbackWeek.week, fb1.arts.feedbackWeek.hours], [2, 3])
+check('周反哺：日版 feedback 未被污染', fb1.arts.feedback ?? null, null)
+const fb2 = makeFeedbackStore()
+fb2.grantArtFeedbackWeek('alchemy', 15, { week: 5 })
+const fb2Second = fb2.grantArtFeedbackWeek('talisman', 10, { week: 5 })
+check('周反哺：四艺共享同一 21h 额度（另一艺只吃 6h）', [fb2.arts.feedbackWeek.hours, fb2Second], [21, fbBaseline * 0.5 * 6])
+check('周反哺：0h / 无配方 → 0', [fb2.grantArtFeedbackWeek('alchemy', 0, { week: 5 }), fb2.grantArtFeedbackWeek('forge', 3, { week: 5 })], [0, 0])
+
+// ================= 十一、W2b：周结算编排（advanceWeekLoop） =================
+//
+// 目的：一周只结算一次（同周重入幂等）、顺序固定（封地 → 内宅 → 百艺 → 反哺 → 炼体 → 池 → 修炼 → 留宿），
+// 且断料回修炼 / 反哺按实际轮次折算 / 多艺均分 / 计划覆盖不落盘。
+
+const makeWeekStore = (patch = {}) => {
+  const base = {
+    weekLoop: weekLoopState().weekLoop,
+    clockGameTime: 0,
+    energy: 0,
+    saves: 0,
+    arts: { selected: ['alchemy'] },
+    availableWives: [{ id: 'w1' }, { id: 'w2' }],
+    calls: {
+      estate: [],
+      court: [],
+      art: [],
+      feedback: [],
+      body: [],
+      bath: [],
+      spirit: [],
+      meditate: [],
+      evening: []
+    },
+    saveData() {
+      this.saves += 1
+    },
+    advanceEstateBlock(arg) {
+      this.calls.estate.push(arg)
+    },
+    advanceInnerCourtDay(t, opts) {
+      this.calls.court.push([t, opts])
+    },
+    settleArtWeek(art, opts) {
+      this.calls.art.push([art, opts])
+      return { completions: 0, roundsToCultivation: 0 }
+    },
+    grantArtFeedbackWeek(art, hours, opts) {
+      this.calls.feedback.push([art, hours, opts])
+      return 0
+    },
+    settleBodyWeek(rounds, opts) {
+      this.calls.body.push([rounds, opts])
+      return { absorbedCount: 0, gained: 0 }
+    },
+    settleBathPool(t) {
+      this.calls.bath.push(t)
+    },
+    gainSpirit(sec) {
+      this.calls.spirit.push(sec)
+      return sec / 900
+    },
+    meditateInSlice(sec, opts) {
+      this.calls.meditate.push([sec, opts])
+      return { gained: sec / 60 }
+    },
+    interactEvening(ids, opts) {
+      this.calls.evening.push([ids.length, opts, this.clockGameTime])
+      return { success: true, results: ids.map(() => ({})) }
+    }
+  }
+  Object.assign(base, weekLoopActions)
+  for (const [key, fn] of Object.entries(weekLoopGetters)) {
+    Object.defineProperty(base, key, {
+      get: () => fn.call(base),
+      enumerable: true,
+      configurable: true
+    })
+  }
+  return Object.assign(base, patch)
+}
+
+// 11-1 第 1 周默认计划：顺序、参数、次数
+const w1 = makeWeekStore()
+const r1 = w1.advanceWeekLoop(WEEK_SECONDS)
+check('周引擎：第 1 周结算成功', [r1.week, r1.settled, r1.skipped], [1, true, false])
+check('周引擎：封地 7 天一整块（from=0）', w1.calls.estate, [{ from: 0, days: 7 }])
+check('周引擎：内宅 7 天（末秒 / from=周首 / days=7）', w1.calls.court, [
+  [WEEK_SECONDS - 1, { days: 7, fromSeconds: 0, silent: false }]
+])
+check('周引擎：百艺每艺 1 次（默认 28 轮给唯一勾选的炼丹）', w1.calls.art, [['alchemy', { rounds: 28 }]])
+check('周引擎：反哺 21h = 28 轮 × 0.75h（带 week=1）', w1.calls.feedback, [['alchemy', 21, { week: 1 }]])
+check('周引擎：炼体每周 1 次批量（35 轮）', w1.calls.body, [[35, { offline: false }]])
+check('周引擎：药浴池推进 1 次（周末秒）', w1.calls.bath, [WEEK_SECONDS])
+check('周引擎：修炼 = 168 − 21 − 35 = 112h（403200s）', w1.calls.spirit, [403200])
+check('周引擎：打坐 1 次（与练功同段同秒数）', w1.calls.meditate, [[403200, { offline: false }]])
+check('周引擎：晚间留宿 3 次（每周配额）', w1.calls.evening.length, 3)
+check('周引擎：每次全员 2 位（auto 自动）', w1.calls.evening.map(x => [x[0], x[1]]), [
+  [2, { auto: true, silent: false }],
+  [2, { auto: true, silent: false }],
+  [2, { auto: true, silent: false }]
+])
+check(
+  '周引擎：3 次留宿落在 3 个不同游戏天（18:00）',
+  w1.calls.evening.map(x => Math.floor(x[2] / 86400)),
+  [0, 1, 2]
+)
+check('周引擎：结算结果带修炼产出（stub 403200/60=6720）', r1.cultivation, 403200 / 60)
+check('周引擎：结算后游标 lastSettledWeek=1 且时钟推到周末', [w1.weekLoop.lastSettledWeek, w1.clockGameTime], [1, WEEK_SECONDS])
+check('周引擎：只落盘 1 次（周一次事务）', w1.saves, 1)
+
+// 11-2 同周重入幂等
+const r1b = w1.advanceWeekLoop(WEEK_SECONDS)
+check('周引擎：同周重入 skipped', [r1b.settled, r1b.skipped, r1b.reason], [false, true, 'already-settled'])
+check('周引擎：重入不重复结算（各模块调用数不变）', [
+  w1.calls.estate.length,
+  w1.calls.court.length,
+  w1.calls.art.length,
+  w1.calls.body.length,
+  w1.calls.spirit.length,
+  w1.calls.evening.length
+], [1, 1, 1, 1, 1, 3])
+
+// 11-3 第 2 周：块起点推进
+const r2 = w1.advanceWeekLoop(2 * WEEK_SECONDS)
+check('周引擎：第 2 周封地从周首起', w1.calls.estate[1], { from: WEEK_SECONDS, days: 7 })
+check('周引擎：第 2 周内宅 from=604800', w1.calls.court[1], [
+  2 * WEEK_SECONDS - 1,
+  { days: 7, fromSeconds: WEEK_SECONDS, silent: false }
+])
+check('周引擎：第 2 周游标 = 2', [r2.week, w1.weekLoop.lastSettledWeek], [2, 2])
+
+// 11-4 不满一整周不结算
+const wInc = makeWeekStore()
+const rInc = wInc.advanceWeekLoop(100)
+check('周引擎：不满一周（100s）不结算', [rInc.settled, rInc.reason], [false, 'incomplete'])
+check('周引擎：未结算不碰任何模块、不落盘', [
+  wInc.calls.estate.length,
+  wInc.calls.art.length,
+  wInc.saves,
+  wInc.weekLoop.lastSettledWeek
+], [0, 0, 0, 0])
+
+// 11-5 断料回修炼 + 反哺按实际轮次
+const wStarve = makeWeekStore({
+  settleArtWeek(art, opts) {
+    this.calls.art.push([art, opts])
+    return { completions: 4, roundsToCultivation: 10 }
+  }
+})
+const rStarve = wStarve.advanceWeekLoop(WEEK_SECONDS)
+check('周引擎：断料 10 轮回修炼（112h + 10 × 45m）', wStarve.calls.spirit[0], 403200 + 10 * 2700)
+check('周引擎：反哺只按实际 18 轮折算（13.5h）', wStarve.calls.feedback, [['alchemy', 13.5, { week: 1 }]])
+check('周引擎：产出批数入摘要（4 批）', rStarve.artCompletions, 4)
+
+// 11-6 多艺均分 + 计划覆盖（不写回 state）
+const wMulti = makeWeekStore({ arts: { selected: ['alchemy', 'talisman', 'forge'] } })
+const rMulti = wMulti.advanceWeekLoop(WEEK_SECONDS, { plan: { artRounds: 10, bodyRounds: 0 } })
+check('周引擎：三艺均分 10 轮 → 4 / 3 / 3', wMulti.calls.art, [
+  ['alchemy', { rounds: 4 }],
+  ['talisman', { rounds: 3 }],
+  ['forge', { rounds: 3 }]
+])
+check('周引擎：炼体 0 轮仍走一次批量入口', wMulti.calls.body, [[0, { offline: false }]])
+check('周引擎：10 轮百艺 → 修炼 168h − 7.5h（577800s）', wMulti.calls.spirit[0], 168 * 3600 - 10 * 2700)
+check('周引擎：覆盖计划不写回 state（仍为默认 28/35）', wMulti.weekLoop.plan, { artRounds: 28, bodyRounds: 35 })
+check('周引擎：多艺反哺按艺各一次（4×0.75 / 3×0.75 / 3×0.75）', wMulti.calls.feedback.map(x => [x[0], x[1]]), [
+  ['alchemy', 3],
+  ['talisman', 2.25],
+  ['forge', 2.25]
+])
+
+// 11-7 一个艺都没勾 ⇒ 百艺 0，全部时间归修炼
+const wNoArt = makeWeekStore({ arts: { selected: [] } })
+wNoArt.advanceWeekLoop(WEEK_SECONDS, { plan: { artRounds: 28, bodyRounds: 0 } })
+check('周引擎：未勾艺 → 不调 settleArtWeek / 反哺', [wNoArt.calls.art.length, wNoArt.calls.feedback.length], [0, 0])
+check('周引擎：未勾艺 → 百艺工时全归修炼（168h）', wNoArt.calls.spirit[0], 168 * 3600)
+
+// 11-8 无可用侍妾 ⇒ 不调互动；体力临时给足后还原
+const wNoWife = makeWeekStore({ availableWives: [] })
+wNoWife.advanceWeekLoop(WEEK_SECONDS)
+check('周引擎：无侍妾 → 不调互动', wNoWife.calls.evening.length, 0)
+const wEnergy = makeWeekStore({ energy: 5 })
+wEnergy.advanceWeekLoop(WEEK_SECONDS)
+check('周引擎：留宿后体力还原为原值（金丹无体力，存档值不改）', wEnergy.energy, 5)
+
+// 11-9 setWeekPlan：规范化 + 写回 + 标脏；getter 与 state 同口径
+const wSet = makeWeekStore()
+const setOut = wSet.setWeekPlan({ artRounds: 100, bodyRounds: 120 })
+check('周计划：setWeekPlan 超预算先压百艺（64 / 120）', setOut, { artRounds: 64, bodyRounds: 120 })
+check('周计划：写回 state', wSet.weekLoop.plan, { artRounds: 64, bodyRounds: 120 })
+check('周计划：getter weekPlan 与 state 一致', wSet.weekPlan, { artRounds: 64, bodyRounds: 120 })
+check('周计划：setWeekPlan 标脏 1 次', wSet.saves, 1)
+check('周计划：currentWeek 跟随 clockGameTime（第 3 周中段）', (wSet.clockGameTime = 2 * WEEK_SECONDS + 10, wSet.currentWeek), 3)
+
+// 11-10 静态：周 store 模块不 import usePlayerStore（循环依赖）
+const weekStoreSrc = readFileSync(join(root, 'src/stores/modules/weekLoop.js'), 'utf8')
+const weekStoreCode = weekStoreSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+check('周 store：不 import usePlayerStore', /usePlayerStore/.test(weekStoreCode), false)
 
 // ================= 汇总 =================
 if (LIST) {
