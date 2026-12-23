@@ -165,13 +165,32 @@
                 </div>
               </div>
 
+              <!-- #38 A 层余下：药浴池短板系就地诊断与补料路径（页内提醒、不加导航红点） -->
+              <n-alert
+                v-if="pool.shortage.shortages.length"
+                type="warning"
+                :bordered="false"
+                size="small"
+                class="pool-shortage"
+              >
+                <template #header>
+                  药力停涨：{{ pool.shortage.summaryText }}
+                </template>
+                <div v-for="s in pool.shortage.shortages" :key="s.element">
+                  {{ s.label }}系：池中 {{ s.poolStockCount }} 件、背包可投 {{ s.bagCount }} 件。
+                </div>
+                补料：背包有可投料时点「一键投入」（按五系缺口抓料）；池中无该系则去坊市「兑换」
+                同阶同系三换二（按五系定向，非指定品类）、封地仓按阶按系取回灵植，
+                或去对应五系偏置的探索图 / 秘境。
+              </n-alert>
+
               <div class="tutorial-actions">
                 <n-button size="small" type="primary" @click="doFillPool">一键投入</n-button>
                 <n-button size="small" :disabled="!pool.stockCount" @click="doEmptyPool">
                   全部取出
                 </n-button>
                 <span class="hint">
-                  按「先低阶 → 同阶先低成色」抓料；装备中 / 品种锁 / 同参 / 出战灵宠自动跳过。
+                  按「五系缺口优先、同档先低阶低成色」抓料；装备中 / 品种锁 / 同参 / 出战灵宠自动跳过。
                 </span>
               </div>
               <span class="hint">
@@ -1070,6 +1089,9 @@
     max-width: 520px;
   }
   /* 药浴池：五系药力条（与 Day 页同一套观感，但这里只读） */
+  .pool-shortage {
+    margin: 10px 0;
+  }
   .pool-bars {
     display: flex;
     flex-wrap: wrap;

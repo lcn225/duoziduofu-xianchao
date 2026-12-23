@@ -22,6 +22,7 @@ import {
   canAbsorb,
   convertBathPool,
   createBathPoolState,
+  diagnoseBathShortageOf,
   emptyMedicine,
   medicinePctOf,
   normalizeBathPool,
@@ -123,6 +124,14 @@ export const getters = {
       medicinePct: this.bathMedicinePct,
       cap: params.cap,
       floor: params.floor,
+      /** #38：短板系诊断（药力 / 池内该系存量 / 背包可投件数），供页内补料提示 */
+      shortage: diagnoseBathShortageOf({
+        medicine: this.bathMedicine,
+        params,
+        stock: pool.stock,
+        items: this.items || [],
+        ...this.bathExcludeOptions
+      }),
       /** 离下一次转换还有多少游戏秒 */
       secondsToNext: Math.max(
         3600 - (Math.max(Number(this.clockGameTime) || 0, 0) - pool.lastConvertSeconds) % 3600,

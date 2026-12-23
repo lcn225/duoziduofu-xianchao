@@ -115,6 +115,8 @@ import { QUALITY_COEF, planPoolFill, qualityCoefOfBaseOf } from '../src/plugins/
 import {
   EXCHANGE_TUNING,
   exchangeBasesOf,
+  exchangeRowOf,
+  exchangeSourceOptionsOf,
   exchangeStockOf,
   planExchange,
   rollExchangeOutput
@@ -1306,6 +1308,61 @@ check('凑不齐 3 件 → 拒绝并给原因', `${exFew.ok}/${typeof exFew.reas
 
 const exBad = planExchange({ items: [stackOf(metalT1, 3)], tier: 1, targetElement: 'beast' })
 check('非五系目标 → 拒绝', exBad.ok, false)
+
+// ---- #38 三换二就地应答 + 源系自选（2026-12-23） ----
+const woodT1 = ITEM_POOL.find(i => i.category === '灵材' && i.fateElement === 'wood' && i.tier === 1)
+const exPickItems = [stackOf(metalT1, 5), stackOf(woodT1, 3)]
+check(
+  '默认源系仍自动取件数最多',
+  planExchange({ items: exPickItems, tier: 1, targetElement: 'fire' }).sourceElement,
+  'metal'
+)
+const exPickManual = planExchange({
+  items: exPickItems,
+  tier: 1,
+  targetElement: 'fire',
+  sourceElement: 'wood'
+})
+check(
+  '★自选源系：按玩家指定的系扣料',
+  `${exPickManual.ok}/${exPickManual.sourceElement}/${exPickManual.consumed.every(c => c.id === stackOf(woodT1, 3).id)}`,
+  'true/wood/true'
+)
+check(
+  '自选源系不能等于目标系',
+  planExchange({ items: exPickItems, tier: 1, targetElement: 'fire', sourceElement: 'fire' }).ok,
+  false
+)
+check(
+  '自选源系不够 3 件 → 拒绝（不偷偷换回自动）',
+  planExchange({ items: exPickItems, tier: 1, targetElement: 'fire', sourceElement: 'water' }).ok,
+  false
+)
+const exSourceOpts = exchangeSourceOptionsOf({ metal: 5, wood: 3, water: 2, fire: 9, earth: 0 }, 'fire')
+check('可作源系清单排除目标系', exSourceOpts.map(o => o.el).join(','), 'metal,wood,water,earth')
+check(
+  '可作源系清单标出够不够 3 件',
+  exSourceOpts.map(o => `${o.el}:${o.usable}`).join(' '),
+  'metal:true wood:true water:false earth:false'
+)
+const exRow = exchangeRowOf({ items: exPickItems, tier: 1, targetElement: 'fire' })
+check(
+  '★行视图：默认源系 / 换后余量',
+  `${exRow.canExchange}/${exRow.sourceElement}/${exRow.sourceUnits}/${exRow.sourceUnitsAfter}`,
+  'true/metal/5/2'
+)
+const exRowPick = exchangeRowOf({
+  items: exPickItems,
+  tier: 1,
+  targetElement: 'fire',
+  sourceElement: 'wood'
+})
+check('行视图：自选源系换后余量归零', `${exRowPick.sourceElement}/${exRowPick.sourceUnitsAfter}`, 'wood/0')
+check(
+  '行视图：该阶凑不齐时给原因、源系为空',
+  `${exchangeRowOf({ items: [stackOf(metalT1, 2)], tier: 1, targetElement: 'fire' }).canExchange}/${typeof exchangeRowOf({ items: [stackOf(metalT1, 2)], tier: 1, targetElement: 'fire' }).reason}`,
+  'false/string'
+)
 
 const outs = rollExchangeOutput(exchangeBasesOf('fire', 1), 2, () => 0.5)
 // ⚠ 实例不带 fateElement（bath.js 顶部那条注释），要回查底材

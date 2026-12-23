@@ -955,11 +955,13 @@ export const actions = {
    * @returns {{ok:boolean, message?:string, sourceElement?:string,
    *            targetElement?:string, consumed?:number, produced?:Array}}
    */
-  exchangeMaterial({ tier, targetElement, rng = Math.random } = {}) {
+  exchangeMaterial({ tier, targetElement, sourceElement, rng = Math.random } = {}) {
     const plan = planExchange({
       items: this.items || [],
       tier,
       targetElement,
+      // #38（2026-12-23）：兑换页可自选源系；不传则维持「自动取件数最多」
+      ...(sourceElement ? { sourceElement } : {}),
       // `bathExcludeOptions` 是 **getter**（返回对象），展开的是它本身，不要加 `()`
       ...this.bathExcludeOptions
     })

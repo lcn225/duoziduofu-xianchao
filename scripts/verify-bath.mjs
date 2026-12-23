@@ -40,6 +40,7 @@ import {
   canAbsorb,
   convertBathPool,
   createBathPoolState,
+  diagnoseBathShortageOf,
   elementOf,
   emptyMedicine,
   isBathEligible,
@@ -618,6 +619,71 @@ check('运行时：Lv2 池子药力倍率 ×1.5', lv2Player.bathCapMultiplier, 1
 check('运行时：Lv2 池子 cap = 22.5', lv2Player.bathParams.cap, 22.5)
 check('运行时：Lv2 存量上限 300', lv2Player.bathPoolView.stockLimit, 300)
 check('运行时：bathPoolView 带转换速率', lv2Player.bathPoolView.perHour, 1)
+
+// ================= 九点五、#38 药浴池短板系诊断（纯展示，不登 R） =================
+const fullMed = { metal: 5, wood: 5, water: 5, fire: 5, earth: 5 }
+const diagFull = diagnoseBathShortageOf({ medicine: fullMed, params: p1 })
+check('短板诊断：五系达 floor 即 ready', diagFull.ready, true)
+check('短板诊断：无短板系', diagFull.shortages.length, 0)
+check('短板诊断：ready 时摘要为空', diagFull.summaryText, '')
+
+const diagFire = diagnoseBathShortageOf({ medicine: { ...fullMed, fire: 1 }, params: p1 })
+check('短板诊断：火系短板 1/5', diagFire.ready, false)
+check('短板诊断：只报火系', diagFire.shortages.map(s => s.element).join(','), 'fire')
+check('短板诊断：差值 4、中文标签火', `${diagFire.shortages[0].label}/${diagFire.shortages[0].gap}`, '火/4')
+check('短板诊断：摘要含火系差值', diagFire.summaryText, '短板：火系 1/5（差 4）')
+
+const diagMulti = diagnoseBathShortageOf({
+  medicine: { metal: 5, wood: 0, water: 5, fire: 3, earth: 5 },
+  params: p1
+})
+check('短板诊断：多系按五系顺序报', diagMulti.shortages.map(s => s.label).join('、'), '木、火')
+check(
+  '短板诊断：容差内不算短板',
+  diagnoseBathShortageOf({
+    medicine: { ...fullMed, metal: p1.floor - BATH_EPS / 10 },
+    params: p1
+  }).ready,
+  true
+)
+check(
+  '短板诊断：脏药力按 0 兜底',
+  diagnoseBathShortageOf({ medicine: { fire: null }, params: p1 }).shortages.length,
+  5
+)
+
+const poolFire = byTier(1, '中', '灵材', 'fire')
+const poolWood = byTier(1, '中', '灵植', 'wood')
+const bagFireStack = inst(baseOf('灵材', 'fire'), { id: 'bag_fire_stack', count: 6 })
+const bagLocked = inst(baseOf('灵植', 'fire'), { id: 'bag_fire_locked', count: 3 })
+const bagEquipped = inst(baseOf('灵材', 'fire'), { id: 'bag_fire_equipped', equippedBy: 'o1' })
+const diagStock = diagnoseBathShortageOf({
+  medicine: { ...fullMed, fire: 1 },
+  params: p1,
+  stock: [poolFire, poolWood, inst(baseOf('灵材', 'vessel'), { id: 'pool_vessel', location: 'estate' })],
+  items: [bagFireStack, bagLocked, bagEquipped],
+  lockedSpecies: [bagLocked.baseId]
+})
+check('短板诊断：池内存量按五系计件', `${diagStock.poolStockByElement.fire}/${diagStock.poolStockByElement.wood}`, '1/1')
+check('短板诊断：背包按件数算（一摞 6 件）', diagStock.bagByElement.fire, 6)
+check('短板诊断：品种锁与装备中排除', diagStock.bagByElement.wood, 0)
+check('短板诊断：短板项带池内与背包件数', `${diagStock.shortages[0].poolStockCount}/${diagStock.shortages[0].bagCount}`, '1/6')
+
+const shortPlayer = makePlayer({
+  items: [inst(baseOf('灵材', 'fire'), { id: 'bag_fire_6', count: 6 })],
+  bath: {
+    medicine: { ...fullMed, fire: 1 },
+    pool: { stock: [poolFire], lastConvertSeconds: 0, convertedTotal: 0 }
+  },
+  estate: { buildings: { manor: 2, bathhouse: 2 } },
+  bodyLevel: 1
+})
+check('运行时：bathPoolView 带短板诊断', shortPlayer.bathPoolView.shortage.summaryText, '短板：火系 1/5（差 4）')
+check(
+  '运行时：bathPoolView 短板带池内与背包件数',
+  `${shortPlayer.bathPoolView.shortage.shortages[0].poolStockCount}/${shortPlayer.bathPoolView.shortage.shortages[0].bagCount}`,
+  '1/6'
+)
 
 // ================= 十、静态扫描 =================
 const source = readFileSync(join(root, 'src/plugins/bath.js'), 'utf8')

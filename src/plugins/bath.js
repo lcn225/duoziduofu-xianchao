@@ -516,3 +516,54 @@ export const medicinePctOf = (medicine, cap) => {
   }
   return out
 }
+
+/**
+ * #38 A 层余下：药浴 / 药浴池**短板系诊断**（纯函数，只读、不排序、不建大数组）。
+ *
+ * 五系药力必须同时 ≥ floor 才能吸收，任一系短一截就整体停摆；建池后材料进池要按
+ * 每小时 1 件转换，短板系池内无货时只能靠背包一键投入 / 坊市三换二 / 定向产出补。
+ * 本函数给出「缺哪几系、各差多少药力、池内该系几件、背包可投几件」，
+ * 供页内提示与补料路径使用，**不改任何结算口径、不登 R**。
+ *
+ * 背包计数走 `isBathEligible` 同一套防呆漏斗（品种锁 / 同参 / 出战灵宠 / 装备中全跳过），
+ * 并按 `unitsOf` 计**件数**而非条目数；池内 `stock` 是「一件一条」，逐条计即可。
+ *
+ * @param {object} opts `medicine / params / stock / items / ...bathExcludeOptions`
+ * @returns {{ready:boolean, shortages:Array, poolStockByElement:object, bagByElement:object, summaryText:string}}
+ */
+export const diagnoseBathShortageOf = (opts = {}) => {
+  const p = opts.params || bathParamsOf(opts.bodyLevel, { capMultiplier: opts.capMultiplier })
+  const med = { ...emptyMedicine(), ...(opts.medicine || {}) }
+  const poolStockByElement = emptyMedicine()
+  for (const entry of opts.stock || []) {
+    const el = elementOf(entry)
+    if (el) poolStockByElement[el] += 1
+  }
+  const bagByElement = emptyMedicine()
+  for (const item of opts.items || []) {
+    if (!isBathEligible(item, opts)) continue
+    const el = elementOf(item)
+    if (el) bagByElement[el] += unitsOf(item)
+  }
+  const shortages = []
+  for (const el of BATH_ELEMENTS) {
+    const have = num(med[el])
+    if (have >= p.floor - BATH_EPS) continue
+    shortages.push({
+      element: el,
+      label: BATH_ELEMENT_LABELS[el],
+      have,
+      floor: p.floor,
+      gap: Math.round((p.floor - have) * 10) / 10,
+      poolStockCount: poolStockByElement[el],
+      bagCount: bagByElement[el]
+    })
+  }
+  const ready = shortages.length === 0
+  const summaryText = ready
+    ? ''
+    : `短板：${shortages
+        .map(s => `${s.label}系 ${Math.round(s.have)}/${Math.round(s.floor)}（差 ${s.gap}）`)
+        .join('、')}`
+  return { ready, shortages, poolStockByElement, bagByElement, summaryText }
+}

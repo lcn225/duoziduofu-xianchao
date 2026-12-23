@@ -183,24 +183,62 @@
               <n-text depth="3" style="font-size: 12px">
                 3 件同阶任意五系灵材 / 灵植 → 2 件同阶<strong>指定系</strong>。
                 无视成色；灵材 / 灵植的成色是底材固有值（2026-11-26 起固定，不再随机）。
-                源系自动取该阶件数最多、且不是目标系的那一系；锁定 / 装备中 / 同参 / 出战灵宠不参与。
+                源系默认取该阶件数最多、且不是目标系的那一系，也可在表里点选改用别的系；
+                锁定 / 装备中 / 同参 / 出战灵宠不参与。
               </n-text>
               <div class="row-actions">
                 <n-text depth="3">阶</n-text>
                 <n-select v-model:value="exchangeTier" :options="exchangeTierOptions" style="width: 120px" />
               </div>
+              <!-- #38 就地应答：富余 → 短缺 一句话摘要，不用玩家自己扫五系 -->
+              <n-alert
+                v-if="exchangeSummary"
+                type="info"
+                :bordered="false"
+                :show-icon="false"
+                style="font-size: 12px"
+              >
+                {{ exchangeSummary }}
+              </n-alert>
               <n-table :bordered="false" :single-line="false" size="small" class="table-gap">
                 <thead>
                   <tr>
                     <th>系</th>
                     <th>该阶件数</th>
-                    <th>兑换</th>
+                    <th>用哪一系作源（3 件）</th>
+                    <th>兑换（2 件）</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr v-for="row in exchangeRows" :key="row.el">
-                    <td>{{ row.label }}</td>
+                    <td>
+                      {{ row.label }}系
+                      <n-tag v-if="row.tag" size="tiny" :type="row.tagType">{{ row.tag }}</n-tag>
+                    </td>
                     <td>{{ row.units }}</td>
+                    <td>
+                      <div class="source-picks">
+                        <n-button
+                          v-for="opt in row.sourceOptions"
+                          :key="opt.el"
+                          size="tiny"
+                          :type="opt.selected ? 'primary' : 'default'"
+                          :secondary="!opt.selected"
+                          :disabled="!opt.usable"
+                          @click="pickExchangeSource(row.el, opt.el)"
+                        >
+                          {{ opt.label }} {{ opt.units }}
+                        </n-button>
+                        <n-button
+                          v-if="row.manualSource"
+                          size="tiny"
+                          quaternary
+                          @click="pickExchangeSource(row.el, null)"
+                        >
+                          恢复自动
+                        </n-button>
+                      </div>
+                    </td>
                     <td>
                       <n-button
                         size="tiny"
@@ -208,12 +246,19 @@
                         :disabled="!row.canExchange"
                         @click="doExchangeMaterial(row.el)"
                       >
-                        {{ row.canExchange ? `用${row.sourceLabel}系 3 件 → ${row.label}系 2 件` : row.reason }}
+                        {{ row.actionText }}
                       </n-button>
                     </td>
                   </tr>
                 </tbody>
               </n-table>
+              <n-text depth="3" style="font-size: 12px">
+                只覆盖同阶五系灵材 / 灵植：器系（14 件）、灵木（9 种）与跨阶缺料换不了，
+                请走探索 / 秘境 / 药圃或佃农。
+              </n-text>
+              <n-text v-if="estateStorageHint" depth="3" style="font-size: 12px">
+                {{ estateStorageHint }}
+              </n-text>
             </div>
           </section>
         </n-tab-pane>
@@ -351,7 +396,8 @@
   // 零散 #4（2026-11-23 九色定稿）：宝匣 1~7 阶代表色（色值在 tokens.css）
   import { chestTierColorClassOf } from '../plugins/tiers'
   import { BATH_ELEMENTS, BATH_ELEMENT_LABELS } from '../plugins/bath'
-  import { exchangeStockOf, planExchange } from '../plugins/materialExchange'
+  import { exchangeRowOf } from '../plugins/materialExchange'
+  import { productTierOf } from '../plugins/estate'
   import { emitResourceShortage } from '../plugins/notice'
 
   const playerStore = usePlayerStore()
@@ -381,34 +427,110 @@
   )
   const maxBuy = computed(() => maxSpiritualPurchase(playerStore.currency))
 
-  // ---------- 灵材五系定向兑换（三换二，2026-11-01） ----------
+  // ---------- 灵材五系定向兑换（三换二，2026-11-01；#38 就地应答 2026-12-23） ----------
   const exchangeTier = ref(1)
   const exchangeTierOptions = [1, 2, 3, 4, 5].map(t => ({ label: `T${t}`, value: t }))
-  const exchangeStock = computed(() =>
-    exchangeStockOf(playerStore.items || [], playerStore.bathExcludeOptions)
-  )
+  /** 自选源系：key = `${tier}:${目标系}`，值为源系；没选就按自动（该阶件数最多） */
+  const exchangeSourceChoice = ref({})
+
   const exchangeRows = computed(() => {
-    const byElement = exchangeStock.value[exchangeTier.value] || {}
-    return BATH_ELEMENTS.map(el => {
-      const plan = planExchange({
-        items: playerStore.items || [],
-        tier: exchangeTier.value,
-        targetElement: el,
-        ...playerStore.bathExcludeOptions
-      })
+    const tier = exchangeTier.value
+    const excl = playerStore.bathExcludeOptions
+    const rows = BATH_ELEMENTS.map(el => {
+      const key = `${tier}:${el}`
+      const manual = exchangeSourceChoice.value[key] || null
+      const base = exchangeRowOf({ items: playerStore.items || [], tier, targetElement: el, ...excl })
+      // 手选源系若已不够 3 件，回退自动（不让旧选择卡住整行）
+      const manualUsable = manual && base.sources.some(o => o.el === manual && o.usable)
+      const row = manualUsable
+        ? exchangeRowOf({ items: playerStore.items || [], tier, targetElement: el, sourceElement: manual, ...excl })
+        : base
+      const label = BATH_ELEMENT_LABELS[el]
       return {
         el,
-        label: BATH_ELEMENT_LABELS[el],
-        units: byElement[el] || 0,
-        canExchange: plan.ok,
-        reason: plan.reason || '不可兑换',
-        sourceLabel: plan.sourceElement ? BATH_ELEMENT_LABELS[plan.sourceElement] : ''
+        label,
+        units: base.units,
+        canExchange: row.canExchange,
+        sourceElement: row.sourceElement,
+        manualSource: manualUsable ? manual : null,
+        reason: row.reason || '不可兑换',
+        actionText: row.canExchange
+          ? `用${BATH_ELEMENT_LABELS[row.sourceElement]}系 3 件 → ${label}系 2 件（换后剩 ${row.sourceUnitsAfter} 件）`
+          : row.reason || '不可兑换',
+        sourceOptions: base.sources.map(o => ({
+          el: o.el,
+          label: BATH_ELEMENT_LABELS[o.el],
+          units: o.units,
+          usable: o.usable,
+          selected: row.sourceElement === o.el
+        }))
       }
     })
+    // 富余 → 短缺 排序（同件数按五系固定序，sort 稳定）
+    const unitsList = rows.map(r => r.units)
+    const max = Math.max(...unitsList)
+    const min = Math.min(...unitsList)
+    for (const r of rows) {
+      if (max === min) {
+        r.tag = ''
+        r.tagType = 'default'
+      } else if (r.units === max) {
+        r.tag = '富余'
+        r.tagType = 'success'
+      } else if (r.units === min) {
+        r.tag = '短缺'
+        r.tagType = 'warning'
+      } else {
+        r.tag = ''
+        r.tagType = 'default'
+      }
+    }
+    return rows.sort((a, b) => b.units - a.units)
+  })
+
+  /** 顶部一句话：哪系多、哪系少、能怎么换 */
+  const exchangeSummary = computed(() => {
+    const tier = exchangeTier.value
+    const rows = exchangeRows.value
+    if (!rows.length) return ''
+    const top = rows[0]
+    const low = rows[rows.length - 1]
+    if (!top.units) return `T${tier}：背包里还没有这一阶的五系底材`
+    const head =
+      top.units === low.units
+        ? `T${tier}：五系各 ${top.units} 件`
+        : `T${tier}：${top.label}系 ${top.units} 件（富余）· ${low.label}系 ${low.units} 件（短缺）`
+    // 缺哪系就先答哪系：从最少的系往上找第一个现在能换的
+    const target = [...rows].reverse().find(r => r.canExchange)
+    if (!target) return `${head} —— 各系都凑不齐 3 件，去探索 / 秘境 / 封地仓补料`
+    return `${head} → 可 3 ${BATH_ELEMENT_LABELS[target.sourceElement]} 换 2 ${target.label}`
+  })
+
+  const pickExchangeSource = (targetEl, sourceEl) => {
+    const key = `${exchangeTier.value}:${targetEl}`
+    const next = { ...exchangeSourceChoice.value }
+    if (sourceEl) next[key] = sourceEl
+    else delete next[key]
+    exchangeSourceChoice.value = next
+  }
+
+  /** #38：封地仓的灵植 / 矿石不在兑换口径内（只认背包），就地说明取回即可用 */
+  const estateStorageHint = computed(() => {
+    const s = playerStore.estate?.storage || {}
+    const herb = Math.floor(Number(s.herb) || 0)
+    const ore = Math.floor(Number(s.ore) || 0)
+    if (!herb && !ore) return ''
+    const tier = productTierOf(playerStore.realmTier)
+    return `封地仓另有灵植 ${herb} 件、矿石 ${ore} 件（不在兑换口径内）：在乡间建设取回后为 T${tier}、五系按药浴缺口分配，取回后即可在这里兑换。`
   })
 
   const doExchangeMaterial = el => {
-    const res = playerStore.exchangeMaterial({ tier: exchangeTier.value, targetElement: el })
+    const row = exchangeRows.value.find(r => r.el === el)
+    const res = playerStore.exchangeMaterial({
+      tier: exchangeTier.value,
+      targetElement: el,
+      sourceElement: row?.sourceElement || undefined
+    })
     if (!res.ok) {
       message.warning(res.message || '兑换失败')
       if (/凑不齐/.test(res.message || '')) {
@@ -645,6 +767,12 @@
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+  }
+
+  .source-picks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
   }
 
   .filters {
