@@ -27,6 +27,7 @@ import {
 } from '../../plugins/salary.js'
 import { isAscendedLevelOf } from '../../plugins/realm.js'
 import { DENOMINATION } from '../../plugins/currency.js'
+import { sendRavenLetter, shouldSendRavenLetterOf } from '../../plugins/ravenPost.js'
 
 export const state = () => ({
   /** 上次发俸禄的月份序号；-1 = 还没发过（新档 / 旧档迁移） */
@@ -101,6 +102,21 @@ export const actions = {
         `${rank.name}俸禄${suffix}：贡献点 +${split.points}` +
           ` · 可提现 +${split.withdrawStone2} 二阶`
       )
+      // 鸦巢已建 + 未筑基：月俸到账时由迅风鸦送来俸禄簿；离线块末（announce=false）不弹
+      if (
+        shouldSendRavenLetterOf({
+          rookeryLevel: this.estate?.buildings?.rookery,
+          level: this.level
+        })
+      ) {
+        sendRavenLetter('stipend', {
+          rank: rank.name,
+          months,
+          points: split.points,
+          withdrawStone2: split.withdrawStone2,
+          withdrawable: this.faction.withdrawable
+        })
+      }
     }
     this.saveData()
     return { points: split.points, withdrawStone2: split.withdrawStone2 }

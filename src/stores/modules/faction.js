@@ -50,6 +50,12 @@ import { emitNotice } from '../../plugins/notice.js'
 import { getRealmName } from '../../plugins/realm.js'
 import { takeUnits, unitsOf } from '../../plugins/stacks.js'
 import {
+  emitVaultRestock,
+  sendRavenLetter,
+  shouldNotifyVaultRestockOf,
+  shouldSendRavenLetterOf
+} from '../../plugins/ravenPost.js'
+import {
   buildEnemy,
   buildOffspringUnit,
   buildPetUnit,
@@ -810,6 +816,18 @@ export const actions = {
     const refreshed = this.refreshFactionTasks(this.faction.realSeconds, { rng })
     // 秘库跟着同一条现实时间轴按月换货（筑基后不会 24 倍速刷）
     const vaultChanged = this.refreshVault(this.faction.realSeconds, { rng })
+    // 鸦巢已建 + 飞鹰阁已开 + 未筑基：自动月刷时收到迅风鸦送来的老九上新笺
+    if (
+      vaultChanged &&
+      !silent &&
+      shouldNotifyVaultRestockOf({
+        rookeryLevel: this.estate?.buildings?.rookery,
+        level: this.level,
+        vaultUnlocked: this.vaultUnlocked
+      })
+    ) {
+      emitVaultRestock()
+    }
     // 老九到点带货（离线重放传 silent，只进日志不弹横幅）
     const brokerArrived = this.settleBroker({ rng, silent })
     if (settled || refreshed || vaultChanged || brokerArrived || delta > 0) this.saveData()
@@ -1082,8 +1100,19 @@ export const actions = {
     }
     const tail = gap > 0 ? `，补 ${gap} 点` : gap < 0 ? `，退 ${-gap} 点` : ''
     this.pushFactionLog(`老九带货归来：「${base.name}」，去飞鹰阁收货（${broker.price} 点${tail}）`)
-    // 第 2 档横幅：到货已经发生、不需要确认；玩家多半不在飞鹰阁页，流水一行容易错过
-    if (!silent) emitNotice({ kind: 'broker', name: base.name, price: broker.price, gap })
+    // 鸦巢已建 + 未筑基：改由迅风鸦送「老九带货归来」短笺；否则仍走第 2 档横幅
+    if (!silent) {
+      if (
+        shouldSendRavenLetterOf({
+          rookeryLevel: this.estate?.buildings?.rookery,
+          level: this.level
+        })
+      ) {
+        sendRavenLetter('delivery', { name: base.name, price: broker.price, gap })
+      } else {
+        emitNotice({ kind: 'broker', name: base.name, price: broker.price, gap })
+      }
+    }
     this.saveData()
     return true
   },

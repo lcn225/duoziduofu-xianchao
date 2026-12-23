@@ -1,0 +1,129 @@
+<template>
+  <!--
+    「迅风鸦 · 鸦报」—— 回看已送达的鸦书（第 3 档居中弹窗，不暂停时钟）。
+    队列弹窗错过也没关系：飞鹰阁上新 / 老九到货 / 月度俸禄簿都留在这里可回看。
+    归档留在 ravenPost 模块闭包，最多 30 封，不进存档。
+  -->
+  <n-modal
+    :show="show"
+    preset="card"
+    title="迅风鸦 · 鸦报"
+    :closable="true"
+    :mask-closable="true"
+    :close-on-esc="true"
+    :style="{ maxWidth: '92vw', width: '460px' }"
+    class="raven-archive-modal"
+    @update:show="$emit('update:show', $event)"
+  >
+    <div v-if="!letters.length" class="ra-empty">
+      尚无鸦书。建起迅风鸦巢舍后，飞鹰阁上新、老九到货与月俸簿都会由迅风鸦送来。
+    </div>
+    <div v-else class="ra-list">
+      <div v-for="(letter, idx) in letters" :key="`${letter.at}-${letter.kind}-${idx}`" class="ra-item">
+        <div class="ra-head">
+          <span class="ra-title">{{ letter.title }}</span>
+          <span class="ra-time">{{ timeOf(letter.at) }}</span>
+        </div>
+        <p class="ra-text">{{ letter.message }}</p>
+        <div class="ra-foot">
+          <n-button text type="primary" size="small" @click="go(letter)">
+            {{ letter.buttonText || '查看' }} →
+          </n-button>
+        </div>
+      </div>
+    </div>
+  </n-modal>
+</template>
+
+<script setup>
+  import { ref, watch } from 'vue'
+  import { useRoute, useRouter } from 'vue-router'
+  import { useUiStore } from '../stores/ui'
+  import { markRavenRead, ravenArchive } from '../plugins/ravenPost.js'
+
+  const props = defineProps({ show: { type: Boolean, default: false } })
+  const emit = defineEmits(['update:show'])
+
+  const router = useRouter()
+  const route = useRoute()
+  const uiStore = useUiStore()
+  const letters = ref([])
+
+  watch(
+    () => props.show,
+    open => {
+      if (!open) return
+      letters.value = ravenArchive()
+      markRavenRead()
+    },
+    { immediate: true }
+  )
+
+  const timeOf = at => {
+    const d = new Date(Number(at) || Date.now())
+    return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+  }
+
+  const go = letter => {
+    if (letter?.subTab) uiStore.setSubTab('faction', letter.subTab)
+    emit('update:show', false)
+    if (route.path !== '/faction') router.push('/faction')
+  }
+</script>
+
+<style scoped>
+  .raven-archive-modal {
+    background: var(--ui-surface);
+  }
+
+  .ra-empty {
+    font-size: 13px;
+    line-height: 1.8;
+    color: var(--ui-ink-sub);
+  }
+
+  .ra-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 55vh;
+    overflow-y: auto;
+  }
+
+  .ra-item {
+    padding: 10px 12px;
+    border: 1px solid var(--ui-line);
+    border-radius: 6px;
+    background: var(--ui-paper);
+  }
+
+  .ra-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .ra-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ui-jade);
+  }
+
+  .ra-time {
+    font-size: 11px;
+    color: var(--ui-ink-sub);
+  }
+
+  .ra-text {
+    margin: 6px 0 0;
+    font-size: 12px;
+    line-height: 1.7;
+    color: var(--ui-ink);
+  }
+
+  .ra-foot {
+    margin-top: 4px;
+    text-align: right;
+  }
+</style>

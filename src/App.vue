@@ -261,6 +261,8 @@
         <art-unlock-notice />
         <!-- 飞鹰门解锁（2026-11-22 S2 · 模块解锁档）：练气三层 + 乡侯府 Lv1 首次达成时弹一次 -->
         <faction-unlock-notice />
+        <!-- 迅风鸦传书（2026-12-23）：鸦巢已建 + 未筑基时，飞鹰阁上新 / 老九到货等由鸦书弹窗送达 -->
+        <raven-letter-notice />
         <!-- 练气期月报（2026-11-27 #3）：第 3 档居中弹窗，**不暂停时钟**、可关；
              月界可能在任何页面发生，所以挂全局而不是只挂 Day 页 -->
         <monthly-report />
@@ -293,6 +295,7 @@
   import DanLunNotice from './components/DanLunNotice.vue'
   import ArtUnlockNotice from './components/ArtUnlockNotice.vue'
   import FactionUnlockNotice from './components/FactionUnlockNotice.vue'
+  import RavenLetterNotice from './components/RavenLetterNotice.vue'
   import MonthlyReport from './components/MonthlyReport.vue'
   import MainNav from './components/MainNav.vue'
 
@@ -410,7 +413,12 @@
    *   玩家在暂停页（背包 / 坊市……）挂半小时再关页时，一次 `saveData` 都没发生过，
    *   基线还停在半小时前 —— 不补这一笔，那半小时会被当成离线时间白送一遍。
    */
-  const saveOnHide = () => playerStore.saveData({ force: true })
+  const saveOnHide = () => {
+    // 没读档的 blocked 页（选择屏）也绑了 pagehide / visibilitychange；
+    // 不放行就别标脏，免得它用出厂默认 state 盖掉主页面的真档。
+    if (!tabLock.canWrite()) return
+    return playerStore.saveData({ force: true })
+  }
   /**
    * 切后台 / 回前台的**后台离线补算**（2026-12-23）。
    *

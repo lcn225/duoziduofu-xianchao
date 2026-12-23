@@ -27,6 +27,17 @@
         <span v-if="item.dot" class="nav-dot" aria-label="有新内容" />
       </button>
 
+      <!-- 鸦报入口（2026-12-23）：建起迅风鸦巢舍后出现，未读亮红点；点开可回看最近 30 封鸦书 -->
+      <button
+        v-if="hasRookery"
+        type="button"
+        class="nav-item nav-raven"
+        @click="openRavenArchive"
+      >
+        鸦书
+        <span v-if="ravenUnread > 0" class="nav-dot" aria-label="有未读鸦书" />
+      </button>
+
       <!-- 二级：配置/管理页收进「更多」；窄屏时百艺 / 商业也并进来 -->
       <n-dropdown
         trigger="click"
@@ -63,6 +74,8 @@
         <span v-if="child.dot" class="nav-dot" aria-label="有新内容" />
       </button>
     </div>
+
+    <raven-archive-modal :show="showRavenArchive" @update:show="showRavenArchive = $event" />
   </div>
 </template>
 
@@ -82,6 +95,8 @@
   import { usePlayerStore } from '../stores/player'
   import { useUiStore } from '../stores/ui'
   import { ARTS, ART_LABELS } from '../plugins/arts'
+  import { markRavenRead, onRavenLetter, unreadRavenCount } from '../plugins/ravenPost.js'
+  import RavenArchiveModal from './RavenArchiveModal.vue'
 
   const route = useRoute()
   const router = useRouter()
@@ -102,6 +117,16 @@
   const pendingLottery = computed(() => playerStore.lotteryPendingCount > 0)
   /** 2026-12-01 #20 ③：有未满级通用心法 → 「功法·同参」亮红点（通用不进取最高，最易被忘） */
   const pendingUniversalArt = computed(() => playerStore.hasUnmaxedUniversalQiArt)
+  /** 2026-12-23：鸦巢已建才有「鸦书」入口；未读数跟着 ravenPost 总线同步 */
+  const hasRookery = computed(() => Number(playerStore.estate?.buildings?.rookery) > 0)
+  const showRavenArchive = ref(false)
+  const ravenUnread = ref(unreadRavenCount())
+  let offRaven = null
+  const openRavenArchive = () => {
+    markRavenRead()
+    ravenUnread.value = 0
+    showRavenArchive.value = true
+  }
 
   /** 挂机页路由：修炼组点一级时「默认落当前挂机页」，🏠 快捷入口也读这张表 */
   const IDLE_PATHS = { garrison: '/', exploration: '/exploration', secretRealm: '/dungeon' }
@@ -114,6 +139,9 @@
   }
 
   onMounted(() => {
+    offRaven = onRavenLetter(() => {
+      ravenUnread.value = unreadRavenCount()
+    })
     if (typeof window === 'undefined' || !window.matchMedia) return
     narrowMq = window.matchMedia('(max-width: 720px)')
     isNarrow.value = narrowMq.matches
@@ -121,6 +149,7 @@
   })
 
   onBeforeUnmount(() => {
+    if (offRaven) offRaven()
     if (narrowMq) narrowMq.removeEventListener('change', syncNarrow)
   })
 

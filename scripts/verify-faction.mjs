@@ -67,9 +67,23 @@ import {
 import { actions as salaryActions, getters as salaryGetters } from '../src/stores/modules/salary.js'
 import { TUNING as SHOP_TUNING } from '../src/plugins/shop.js'
 import { unitsOf } from '../src/plugins/stacks.js'
-import { itemById } from '../src/plugins/items.js'
+import { ITEM_POOL, itemById } from '../src/plugins/items.js'
+import { onDing } from '../src/plugins/notice.js'
 import { QI_ARTS, QI_ART_MAP, SPIRIT_LAND_MAP } from '../src/plugins/cultivationData.js'
 import { isTierAtLeast } from '../src/plugins/tiers.js'
+import {
+  clearRavenLetterListeners,
+  markRavenRead,
+  onRavenLetter,
+  onVaultRestock,
+  ravenArchive,
+  ravenLetterOf,
+  sendRavenLetter,
+  shouldNotifyVaultRestockOf,
+  shouldSendRavenLetterOf,
+  unreadRavenCount,
+  vaultRestockMessageOf
+} from '../src/plugins/ravenPost.js'
 
 let passed = 0
 let failed = 0
@@ -917,6 +931,95 @@ check('月刷重置手动刷新价', monthResetMock.faction.vault.manualRefreshU
 check('月刷后功法栏非空', monthResetMock.faction.vault.arts.length > 0, true)
 check('月刷后物资栏 6 位', monthResetMock.faction.vault.goods.length, 6)
 
+// —— 飞鹰阁上新传书：鸦巢 + 飞鹰阁已开 + 未筑基，只随自动月刷弹 ——
+check('上新：无鸦巢不弹', shouldNotifyVaultRestockOf({ rookeryLevel: 0, level: 4, vaultUnlocked: true }), false)
+check('上新：飞鹰阁未开不弹', shouldNotifyVaultRestockOf({ rookeryLevel: 1, level: 3, vaultUnlocked: false }), false)
+check('上新：鸦巢 + 飞鹰阁 + 练气四层弹', shouldNotifyVaultRestockOf({ rookeryLevel: 1, level: 4, vaultUnlocked: true }), true)
+check('上新：筑基后取消', shouldNotifyVaultRestockOf({ rookeryLevel: 1, level: 21, vaultUnlocked: true }), false)
+const restockText = vaultRestockMessageOf()
+check('上新：文案含迅风鸦 / 老九 / 飞鹰阁上新', /迅风鸦/.test(restockText) && /老九/.test(restockText) && /飞鹰阁上新/.test(restockText), true)
+
+let restockEvents = 0
+const offRestock = onVaultRestock(() => { restockEvents += 1 })
+const restockMock = makeMock({ level: 4 })
+restockMock.estate.buildings.rookery = 1
+restockMock.practice = { qiArts: { known: {} } }
+restockMock.faction.lastRealMs = 1000
+restockMock.faction.realSeconds = 0
+const restockStep = (opts = {}) => {
+  restockMock.faction.lastRealMs += MONTH * 1000
+  factionActions.advanceFactionReal.call(restockMock, restockMock.faction.lastRealMs, { rng: zero, ...opts })
+}
+restockStep()
+check('上新：自动月刷弹 1 次', restockEvents, 1)
+restockStep({ silent: true })
+check('上新：离线静默不弹', restockEvents, 1)
+restockMock.level = 21
+restockStep()
+check('上新：筑基后不弹', restockEvents, 1)
+restockMock.level = 4
+restockMock.estate.buildings.rookery = 0
+restockStep()
+check('上新：拆了鸦巢不弹', restockEvents, 1)
+
+// —— 老九到货：鸦巢已建 + 未筑基走迅风鸦短笺；否则仍走第 2 档横幅 ——
+check('到货鸦书：无鸦巢不启用', shouldSendRavenLetterOf({ rookeryLevel: 0, level: 8 }), false)
+check('到货鸦书：筑基后不启用', shouldSendRavenLetterOf({ rookeryLevel: 1, level: 21 }), false)
+check('到货鸦书：鸦巢已建 + 未筑基启用', shouldSendRavenLetterOf({ rookeryLevel: 1, level: 8 }), true)
+const deliveryLetter = ravenLetterOf('delivery', { name: '青玉符', price: 694, gap: 194 })
+check(
+  '到货鸦书：文案含迅风鸦 / 货名 / 补款 / 飞鹰阁',
+  /迅风鸦/.test(deliveryLetter.message) &&
+    /青玉符/.test(deliveryLetter.message) &&
+    /补 194 点/.test(deliveryLetter.message) &&
+    /飞鹰阁/.test(deliveryLetter.message),
+  true
+)
+
+const deliveryLetters = []
+const offDeliveryLetter = onRavenLetter(letter => {
+  if (letter.kind === 'delivery') deliveryLetters.push(letter)
+})
+let brokerBanners = 0
+const offBrokerBanner = onDing(payload => {
+  if (payload.kind === 'broker') brokerBanners += 1
+})
+const makeDeliveryMock = (rookery, level) => {
+  const m = makeMock({ level })
+  m.estate.buildings.rookery = rookery
+  m.faction.vault.broker = {
+    chosenTag: 'test',
+    deliverBaseId: ITEM_POOL[0].id,
+    price: 100,
+    gap: 0,
+    readyAt: 0
+  }
+  return m
+}
+const bannerMock = makeDeliveryMock(0, 8)
+check('到货：无鸦巢仍交货', bannerMock.settleBroker({ rng: zero }), true)
+check('到货：无鸦巢不发鸦书', deliveryLetters.length, 0)
+check('到货：无鸦巢仍发横幅', brokerBanners, 1)
+
+const letterMock = makeDeliveryMock(1, 8)
+check('到货：鸦巢已建照常交货', letterMock.settleBroker({ rng: zero }), true)
+check('到货：鸦巢已建发鸦书 1 封', deliveryLetters.length, 1)
+check('到货：鸦巢已建不再发横幅', brokerBanners, 1)
+check('到货：鸦书进归档', ravenArchive().some(l => l.kind === 'delivery'), true)
+check('到货：鸦书未读计数增加', unreadRavenCount() > 0, true)
+
+const silentMock = makeDeliveryMock(1, 8)
+silentMock.settleBroker({ rng: zero, silent: true })
+check('到货：离线静默不发鸦书', deliveryLetters.length, 1)
+
+const ascMock = makeDeliveryMock(1, 21)
+ascMock.settleBroker({ rng: zero })
+check('到货：筑基后不发鸦书', deliveryLetters.length, 1)
+check('到货：筑基后改回横幅', brokerBanners, 2)
+offDeliveryLetter()
+offBrokerBanner()
+offRestock()
+
 // —— 老九在途订单：月刷 / 手动刷新都不许丢（2026-11-10 需求）——
 // 货架 8 个库位是月刷整体重随的（`rollVaultShelf` 覆盖 arts / goods），
 // 但 `vault.broker` 不在它的覆盖范围里 —— 否则玩家一刷新就白丢 500 点。
@@ -1125,6 +1228,71 @@ gateMock.isNewPlayer = false
 gateMock.lastSalaryMonth = 0
 const secondMonth = salaryActions.paySalaryUpTo.call(gateMock, 86400 * 30)
 check('开局红包：领完红包后第 2 个月照常发', secondMonth.points, 750)
+
+// —— 月度俸禄簿：鸦巢已建 + 未筑基 + 在线（announce）时由迅风鸦送来 ——
+const stipendLetter = ravenLetterOf('stipend', {
+  rank: '下柱',
+  months: 1,
+  points: 750,
+  withdrawStone2: 83,
+  withdrawable: 166
+})
+check(
+  '俸禄鸦书：标题 / 文案 / 跳转内政',
+  stipendLetter.title === '月度俸禄簿' &&
+    /迅风鸦/.test(stipendLetter.message) &&
+    /750/.test(stipendLetter.message) &&
+    /83 二阶/.test(stipendLetter.message) &&
+    stipendLetter.subTab === 'affairs',
+  true
+)
+const stipendLetters = []
+const offStipend = onRavenLetter(letter => {
+  if (letter.kind === 'stipend') stipendLetters.push(letter)
+})
+const makeStipendMock = (rookery, level) => {
+  const m = makeSalaryMock()
+  m.isNewPlayer = false
+  m.level = level
+  m.lastSalaryMonth = 0
+  m.estate = { buildings: { rookery } }
+  return m
+}
+const noRookeryStipend = makeStipendMock(0, 8)
+salaryActions.paySalaryUpTo.call(noRookeryStipend, 86400 * 30)
+check('俸禄鸦书：无鸦巢不弹', stipendLetters.length, 0)
+
+const rookeryStipend = makeStipendMock(1, 8)
+salaryActions.paySalaryUpTo.call(rookeryStipend, 86400 * 30)
+check('俸禄鸦书：鸦巢已建弹 1 封', stipendLetters.length, 1)
+check('俸禄鸦书：带入职位与拆分', /下柱/.test(stipendLetters[0].message) && /750/.test(stipendLetters[0].message), true)
+salaryActions.paySalaryUpTo.call(rookeryStipend, 86400 * 30)
+check('俸禄鸦书：同月不重弹', stipendLetters.length, 1)
+salaryActions.paySalaryUpTo.call(rookeryStipend, 86400 * 60, { announce: false })
+check('俸禄鸦书：离线静默不弹', stipendLetters.length, 1)
+
+const ascStipend = makeStipendMock(1, 21)
+ascStipend.lastSalaryMonth = 11
+const ascPay = salaryActions.paySalaryUpTo.call(ascStipend, 86400 * 30 * 12)
+check('俸禄鸦书：筑基后跨年确实发了薪', ascPay.points > 0, true)
+check('俸禄鸦书：筑基后跨年发薪但不弹', stipendLetters.length, 1)
+offStipend()
+
+// —— 鸦报归档与未读红点计数 ——
+check(
+  '鸦报：三类鸦书跳转页签',
+  ravenLetterOf('restock').subTab === 'vault' &&
+    ravenLetterOf('delivery').subTab === 'vault' &&
+    ravenLetterOf('stipend').subTab === 'affairs',
+  true
+)
+clearRavenLetterListeners()
+check('鸦报：重置后归档为空', ravenArchive().length, 0)
+for (let i = 0; i < 35; i += 1) sendRavenLetter('restock')
+check('鸦报：归档上限 30 封', ravenArchive().length, 30)
+check('鸦报：未读累计 35 封', unreadRavenCount(), 35)
+markRavenRead()
+check('鸦报：打开后未读清零', unreadRavenCount(), 0)
 
 // ================= 汇总 =================
 console.log('')
