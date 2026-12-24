@@ -21,7 +21,7 @@ import { DIFFICULTY_NAMES, ENEMY_NAME_TABLE, FLOOR_BANDS } from './dungeonNames.
 // 名表也从这里转出，UI / 断言只认 `plugins/secretRealm` 一个入口
 export { DIFFICULTY_NAMES, ENEMY_NAME_TABLE, FLOOR_BANDS }
 // 子嗣出战门槛的真源在模块二（P14）。秘境只消费，不另立一套年龄口径。
-import { canFightOf } from './innerCourt.js'
+import { canFightOf, offspringTraitChannelsOf } from './innerCourt.js'
 // 子嗣装备面板（P36 第 3 步）：**加算在最后**，不乘境界/灵根/本命。
 import { offspringPanelOf } from './offspringEquipment.js'
 // 境界系数（P43 抽出）：灵兽面板与子嗣共用，见 realmCoef.js 顶部注释。
@@ -450,9 +450,14 @@ export const buildOffspringUnit = (child, { nowSeconds = 0, tuning = TUNING } = 
   // 词条：**修炼 + 战力两个通道都进四属性乘区**（P60，2026-10-31）。
   // 功法 / 岗位 / 专精 / 闲趣对战力本身没有贡献：专精走装备面板（offspringPanelOf），
   // 功法只有桂冈消费，岗位只有凡人消费。
+  // 词条 v2（M4 第 0 组，2026-12-24）：新制 `traitSet` 的 `u_combat` 与四维通道
+  // （生命/攻击/防御/速度）按子嗣自己大境界套软上限；被夺走的二级不计。
+  const channels = offspringTraitChannelsOf(child)
+  const channelValue = key => Number(channels[key]?.value) || 0
   const trait =
     (child.traits || []).reduce((sum, t) => sum + num(t?.effect?.cultivation, 0), 0) +
-    (child.traits || []).reduce((sum, t) => sum + num(t?.effect?.combat, 0), 0)
+    (child.traits || []).reduce((sum, t) => sum + num(t?.effect?.combat, 0), 0) +
+    channelValue('u_combat')
   const mult = realm * root * fate * (1 + trait)
   const base = tuning.offspring.base
   // 装备面板（P36 第 3 步）：**加算在最后**，不乘上面的任何系数。
@@ -467,10 +472,10 @@ export const buildOffspringUnit = (child, { nowSeconds = 0, tuning = TUNING } = 
     level,
     realm: getRealmName(level).name,
     stats: {
-      health: base.health * mult + gear.health,
-      damage: base.damage * mult + gear.attack,
-      defense: base.defense * mult + gear.defense,
-      speed: base.speed + level * 0.2 + gear.speed
+      health: base.health * mult * (1 + channelValue('u_max_health')) + gear.health,
+      damage: base.damage * mult * (1 + channelValue('u_damage')) + gear.attack,
+      defense: base.defense * mult * (1 + channelValue('u_defense')) + gear.defense,
+      speed: (base.speed + level * 0.2) * (1 + channelValue('u_speed')) + gear.speed
     }
   })
 }

@@ -35,6 +35,7 @@ import {
   applyTraitSoftCapOf,
   buildRobbedTraitRecordOf,
   effectiveTraitBonusOf,
+  summarizeChildTraitSetOf,
   isFillerSecondaryOf,
   isPrimaryTraitOf,
   isUsefulSecondaryOf,
@@ -62,11 +63,19 @@ import {
   assignFamilyJobsOf,
   familyJobBonusOf,
   familyJobExpectedBonusOf,
+  offspringBonusOf,
+  offspringSpecialtyCoefOf,
+  offspringTraitChannelValueOf,
+  offspringTraitChannelsOf,
+  offspringTraitBonusOf,
+  offspringTraitRealmTierOf,
   preferredFamilyJobIdOf,
   rollOffspring,
   rollTraitList,
   rollWashedProfileOf
 } from '../src/plugins/innerCourt.js'
+import { buildOffspringUnit } from '../src/plugins/secretRealm.js'
+import { offspringPanelOf } from '../src/plugins/offspringEquipment.js'
 import { TRAIT_CATALOG, newOffspring } from '../src/plugins/innerCourtData.js'
 import { buildInitialPractice } from '../src/plugins/cultivationData.js'
 import {
@@ -842,6 +851,169 @@ check('M3·TraitSetView：被夺条目标 robbed = true（UI 划线 + 已夺）'
   viewRobSet.secondaries[0].robbed,
   viewRobSet.secondaries[1].robbed
 ], [true, false])
+
+// ================= M4 第 0 组：子嗣侧补接新制词条（2026-12-24） =================
+const softOf = (raw, cap) => cap * (1 - Math.exp(-raw / cap))
+const r6 = v => Math.round(v * 1e6) / 1e6
+const r4 = v => Math.round(v * 1e4) / 1e4
+const usefulSec = id => ({ id, kind: 'useful' })
+const withSecs = (secs, over = {}) => ({
+  hasRoot: true,
+  rootCount: 1,
+  realmLevel: 1,
+  ...over,
+  traitSet: { secondaries: secs }
+})
+
+// 1) 修行加速 u_cultivation
+check(
+  'M4-0·子嗣加成读 traitSet 的 u_cultivation（单灵根 3 ×(1+0.0199)）',
+  r6(offspringBonusOf({ child: withSecs([usefulSec('u_cultivation')]) })),
+  r6(3 * (1 + softOf(0.02, 2)))
+)
+check(
+  'M4-0·被夺走的 u_cultivation 不再计入子嗣加成（回到 3）',
+  offspringBonusOf({ child: withSecs([{ ...usefulSec('u_cultivation'), robbed: true }]) }),
+  3
+)
+check(
+  'M4-0·老档 traits 口径不变（3 ×1.1）',
+  r6(offspringBonusOf({ child: { hasRoot: true, rootCount: 1, traits: [{ effect: { cultivation: 0.1 } }] } })),
+  3.3
+)
+check(
+  'M4-0·无灵根子嗣仍为 0（traitSet 不作数）',
+  offspringBonusOf({ child: withSecs([usefulSec('u_cultivation')], { hasRoot: false }) }),
+  0
+)
+check(
+  'M4-0·子嗣自身修炼：u_cultivation 走子嗣自己大境界软上限（练气 2）',
+  r6(offspringTraitBonusOf(withSecs([usefulSec('u_cultivation')]))),
+  r6(softOf(0.02, 2))
+)
+check(
+  'M4-0·子嗣自身修炼：被夺走 = 0；老档 traits 口径不变',
+  [
+    offspringTraitBonusOf(withSecs([{ ...usefulSec('u_cultivation'), robbed: true }])),
+    r6(offspringTraitBonusOf({ realmLevel: 1, traits: [{ effect: { cultivation: 0.2 } }] }))
+  ],
+  [0, r6(softOf(0.2, 2))]
+)
+const stack20 = Array.from({ length: 20 }, () => usefulSec('u_cultivation'))
+check(
+  'M4-0·cap 按子嗣大境界分档：20 条练气 +36.25% / 筑基 +38.07%',
+  [
+    r4(offspringTraitChannelValueOf({ realmLevel: 1, traitSet: { secondaries: stack20 } }, 'u_cultivation')),
+    r4(offspringTraitChannelValueOf({ realmLevel: 11, traitSet: { secondaries: stack20 } }, 'u_cultivation'))
+  ],
+  [0.3625, 0.3807]
+)
+check(
+  'M4-0·通道汇总：凑数 / 未知 id 不产生通道；被夺条目剔除',
+  Object.keys(
+    offspringTraitChannelsOf(
+      withSecs([usefulSec('u_cultivation'), { id: 'k_001', kind: 'filler' }, { id: 'u_bogus' }])
+    )
+  ),
+  ['u_cultivation']
+)
+check(
+  'M4-0·子嗣大境界档位：1/11/21 层 → qi/foundation/core',
+  [
+    offspringTraitRealmTierOf({ realmLevel: 1 }),
+    offspringTraitRealmTierOf({ realmLevel: 11 }),
+    offspringTraitRealmTierOf({ realmLevel: 21 })
+  ],
+  ['qi', 'foundation', 'core']
+)
+
+// 2) 战力 / 四维（buildOffspringUnit）
+const fightBase = {
+  ...newOffspring({ id: 'c_m4', name: '试子', birthTime: 0, hasRoot: true, realmLevel: 2, rootCount: 5, traits: [] }),
+  fate: { tier: 1 }
+}
+const childChannelDetail = summarizeChildTraitSetOf(withSecs([usefulSec('u_cultivation')]), {
+  realmTier: 'foundation'
+})
+check(
+  'M4-0·summarizeChildTraitSetOf 按传入大境界取 cap（筑基 4）',
+  [childChannelDetail.realmTier, r6(childChannelDetail.channels.u_cultivation.value)],
+  ['foundation', r6(softOf(0.02, 4))]
+)
+const baseUnit = buildOffspringUnit(fightBase, { nowSeconds: 0 })
+const combatUnit = buildOffspringUnit(
+  { ...fightBase, traitSet: { secondaries: [usefulSec('u_combat')] } },
+  { nowSeconds: 0 }
+)
+check(
+  'M4-0·战力单位：u_combat 乘进四属性（1 + 2×(1−e^−0.01)）',
+  r6(combatUnit.stats.damage / baseUnit.stats.damage),
+  r6(1 + softOf(0.02, 2))
+)
+const combatRobbedUnit = buildOffspringUnit(
+  { ...fightBase, traitSet: { secondaries: [{ ...usefulSec('u_combat'), robbed: true }] } },
+  { nowSeconds: 0 }
+)
+check('M4-0·战力单位：u_combat 被夺走 = 基础值', combatRobbedUnit.stats.damage, baseUnit.stats.damage)
+const fourUnit = buildOffspringUnit(
+  {
+    ...fightBase,
+    traitSet: {
+      secondaries: [
+        usefulSec('u_max_health'),
+        usefulSec('u_damage'),
+        usefulSec('u_defense'),
+        usefulSec('u_speed')
+      ]
+    }
+  },
+  { nowSeconds: 0 }
+)
+check(
+  'M4-0·四维通道：生命/攻击/防御 +0.99%、速度 +0.50%（各自只乘自己那条）',
+  [
+    r6(fourUnit.stats.health / baseUnit.stats.health),
+    r6(fourUnit.stats.damage / baseUnit.stats.damage),
+    r6(fourUnit.stats.defense / baseUnit.stats.defense),
+    r6(fourUnit.stats.speed / baseUnit.stats.speed)
+  ],
+  [
+    r6(1 + softOf(0.01, 0.5)),
+    r6(1 + softOf(0.01, 0.5)),
+    r6(1 + softOf(0.01, 0.5)),
+    r6(1 + softOf(0.005, 0.3))
+  ]
+)
+
+// 3) 专精 47 条（子嗣侧：装备面板 / 一键装备评分）
+check(
+  'M4-0·专精：细类 u_spec_剑 对飞剑 = 1.2；大类 u_spec_group_melee 对刀 = 1.1',
+  [
+    offspringSpecialtyCoefOf(withSecs([usefulSec('u_spec_剑')]), '飞剑'),
+    offspringSpecialtyCoefOf(withSecs([usefulSec('u_spec_group_melee')]), '刀')
+  ],
+  [1.2, 1.1]
+)
+check(
+  'M4-0·专精：器型对不上 / 被夺走 = 1；老档 traits 照旧',
+  [
+    offspringSpecialtyCoefOf(withSecs([usefulSec('u_spec_剑')]), '盾'),
+    offspringSpecialtyCoefOf(withSecs([{ ...usefulSec('u_spec_剑'), robbed: true }]), '飞剑'),
+    offspringSpecialtyCoefOf({ traits: [TRAIT_CATALOG.t_sword_heart] }, '飞剑')
+  ],
+  [1, 1, 1.2]
+)
+const gearChild = {
+  ...fightBase,
+  traitSet: { secondaries: [usefulSec('u_spec_剑')] },
+  equipment: { weapon: { id: 'it_m4', type: '飞剑', stats: { attack: 100 } } }
+}
+check('M4-0·装备面板：专精 ×1.2 乘进装备攻击（100 → 120）', offspringPanelOf(gearChild).attack, 120)
+check(
+  'M4-0·装备面板：无专精 = 100（加算在最后、不乘任何系数）',
+  offspringPanelOf({ ...fightBase, equipment: gearChild.equipment }).attack,
+  100
+)
 
 // ================= 十一、静态扫描 =================
 const dataSrc = readFileSync(join(root, 'src/plugins/traitSystemData.js'), 'utf8')

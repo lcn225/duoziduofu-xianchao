@@ -22,7 +22,7 @@ import {
   equipmentSlotOfItem,
   offspringEquipmentOf
 } from './offspringEquipment.js'
-import { canFightOf, specialtyCoefOf } from './innerCourt.js'
+import { canFightOf, offspringSpecialtyCoefOf } from './innerCourt.js'
 import { unitsOf } from './stacks.js'
 
 const num = value => (Number.isFinite(Number(value)) ? Number(value) : 0)
@@ -235,8 +235,9 @@ export const planAutoEquip = ({
   for (const child of fighters) {
     const equipment = offspringEquipmentOf(child)
     // 专精系数乘进评分：同一件装备，有专精的子嗣分更高，会优先拿到（《装备词条表》§11.1）
+    // 词条 v2（M4 第 0 组）：同时认老档 traits 与新制 traitSet
     const scoreOf = item =>
-      offspringEquipScore(item?.stats) * specialtyCoefOf(child?.traits, item?.type)
+      offspringEquipScore(item?.stats) * offspringSpecialtyCoefOf(child, item?.type)
     for (const slot of OFFSPRING_EQUIP_SLOTS) {
       const current = equipment[slot] || null
       if (isLocked(current)) continue

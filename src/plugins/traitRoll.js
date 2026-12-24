@@ -230,6 +230,17 @@ export const summarizeTraitBonusesOf = (traits, { realmTier = 'qi' } = {}) => {
 }
 
 /**
+ * 子嗣侧 `traitSet` 的通道汇总（M4 第 0 组，2026-12-24）：
+ *   · 被夺走的二级（`robbed: true`）不计 —— 桂冈抢走后子嗣侧当场失效
+ *   · cap 按**子嗣自己**的大境界取（与桂冈侧各自独立，Step 4 §0 第 4 条）
+ *   · 子嗣侧消费的通道 = `both`（修行 / 战力 / 四维 / 秘境消耗品）；岗位走 `familyJobBonusOf`
+ */
+export const summarizeChildTraitSetOf = (child, { realmTier = 'qi' } = {}) => {
+  const list = (child?.traitSet?.secondaries || []).filter(s => s && !s.robbed)
+  return summarizeTraitBonusesOf(list, { realmTier })
+}
+
+/**
  * 统计一个 traitSet 里「有用 / 凑数」的条数（断言与 UI 用）。
  * 兼容 `traitSet` 对象或二级数组；未知 id 计入 `unknown`。
  */

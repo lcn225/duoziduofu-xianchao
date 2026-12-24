@@ -15,7 +15,7 @@
 //   把子嗣战斗简化成「气血 / 战力」，秘境单位也只认 health/damage/defense/speed 四条
 //   加暴击闪避的默认值。装备在子嗣身上只有「攻击 → damage」这一条换算。
 import { equipSlotOfType } from './equipment.js'
-import { specialtyCoefOf } from './innerCourt.js'
+import { offspringSpecialtyCoefOf } from './innerCourt.js'
 
 /** 子嗣真正能穿的两个槽（顺序 = UI 展示顺序） */
 export const OFFSPRING_EQUIP_SLOTS = ['weapon', 'body']
@@ -144,7 +144,8 @@ export const offspringPanelOf = child => {
     const item = equipment[slot]
     const stats = item?.stats || {}
     // 子嗣最多 1 条专精；没有专精时系数恒为 1，老档与无专精子嗣行为不变
-    const coef = item ? specialtyCoefOf(child?.traits, item.type) : 1
+    // 词条 v2（M4 第 0 组，2026-12-24）：`offspringSpecialtyCoefOf` 同时认老档 traits 与新制 traitSet
+    const coef = item ? offspringSpecialtyCoefOf(child, item.type) : 1
     for (const key of Object.keys(total)) total[key] += num(stats[key]) * coef
   }
   for (const key of Object.keys(total)) total[key] = round1(total[key])
