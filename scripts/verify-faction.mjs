@@ -49,6 +49,7 @@ import {
   collectStockViewOf,
   taskDueAtOf,
   taskRemainingSecondsOf,
+  vaultArtPoolOf,
   weekIndexOf
 } from '../src/plugins/faction.js'
 import {
@@ -969,6 +970,32 @@ check('手动刷新后余额', refreshVaultMock.faction.contribution, 950)
 const refresh2 = refreshVaultMock.manualRefreshVault({ rng: zero })
 check('手动刷新第 2 次 100', refresh2.cost, 100)
 check('手动刷新计数', refreshVaultMock.faction.vault.manualRefreshUsed, 2)
+
+// —— 池空禁用刷新（2026-12-24）：本段心法全学完 → 不扣点、不刷、计数不动 ——
+const exhaustedIds = vaultArtPoolOf({ arts: QI_ARTS, knownIds: [], innerLevel: 20 }).map(a => a.id)
+check('筑基段心法池 22 本（夹具）', exhaustedIds.length, 22)
+const exhaustedMock = makeMock({ level: 20 })
+exhaustedMock.practice = {
+  qiArts: { known: Object.fromEntries(exhaustedIds.map(id => [id, { level: 1 }])) }
+}
+exhaustedMock.faction.contribution = 5000
+exhaustedMock.faction.vault.monthKey = monthIndexOf(0)
+check('池空：getter 命中', exhaustedMock.vaultArtPoolEmpty, true)
+const blockedRefresh = exhaustedMock.manualRefreshVault({ rng: zero })
+check('池空：刷新被拦', blockedRefresh.ok, false)
+check('池空：拦截文案提示已学完', /已全部学完/.test(blockedRefresh.message || ''), true)
+check('池空：不扣贡献点', exhaustedMock.faction.contribution, 5000)
+check('池空：不累加刷新次数', exhaustedMock.faction.vault.manualRefreshUsed, 0)
+const partialMock = makeMock({ level: 20 })
+partialMock.practice = {
+  qiArts: { known: Object.fromEntries(exhaustedIds.slice(1).map(id => [id, { level: 1 }])) }
+}
+partialMock.faction.contribution = 5000
+partialMock.faction.vault.monthKey = monthIndexOf(0)
+check('池剩 1 本：getter 未命中', partialMock.vaultArtPoolEmpty, false)
+check('池剩 1 本：仍可刷', partialMock.manualRefreshVault({ rng: zero }).ok, true)
+check('池剩 1 本：扣首档 50', partialMock.faction.contribution, 4950)
+check('池剩 1 本：刷出的就是剩下那本', partialMock.faction.vault.arts.map(e => e.artId).join(','), exhaustedIds[0])
 
 // —— 月刷重置 ——
 const monthResetMock = makeMock({ level: 8 })

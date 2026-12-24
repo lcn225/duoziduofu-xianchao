@@ -689,6 +689,22 @@ export const goodPriceOf = base => {
  * 周引擎落地后复测 50.2fps / 长任务 15.0% 过线，2026-12-24 批次 24 第 4 步解除锁定、
  * 现无功法带此标记。过滤与购买口拦截保留作通用开关。
  */
+/**
+ * 功法栏候选池（当前境界段、未学、未锁定、只算心法）。
+ * 与 `rollVaultArts` 同源 —— 池空 = 该段心法已全部学完，手动刷新只会白扣贡献点（2026-12-24）。
+ */
+export const vaultArtPoolOf = ({ arts = [], knownIds = [], innerLevel = 1 } = {}) => {
+  const tiers = artTiersOf(innerLevel)
+  return arts.filter(
+    art =>
+      art &&
+      (!art.category || art.category === '心法') &&
+      !art.vaultLocked &&
+      !knownIds.includes(art.id) &&
+      tiers.includes(artTierOf(art))
+  )
+}
+
 export const rollVaultArts = ({
   arts = [],
   knownIds = [],
@@ -698,15 +714,7 @@ export const rollVaultArts = ({
   startId = 1,
   focusArtId = ''
 } = {}) => {
-  const tiers = artTiersOf(innerLevel)
-  const pool = arts.filter(
-    art =>
-      art &&
-      (!art.category || art.category === '心法') &&
-      !art.vaultLocked &&
-      !knownIds.includes(art.id) &&
-      tiers.includes(artTierOf(art))
-  )
+  const pool = vaultArtPoolOf({ arts, knownIds, innerLevel })
   const focus = focusArtId ? pool.find(art => art.id === focusArtId) || null : null
   const shuffled = pool.filter(art => art !== focus)
   for (let i = shuffled.length - 1; i > 0; i -= 1) {

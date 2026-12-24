@@ -43,6 +43,7 @@ import {
   rollVaultGoods,
   storyLevelOkOf,
   taskDueAtOf,
+  vaultArtPoolOf,
   vaultPriceWithBonusOf,
   weekIndexOf
 } from '../../plugins/faction.js'
@@ -298,6 +299,21 @@ export const getters = {
   /** 下一次手动刷新的价格 */
   vaultManualRefreshCost() {
     return manualRefreshCostOf(Number(this.faction?.vault?.manualRefreshUsed) || 0)
+  },
+  /**
+   * 功法栏候选池里还剩几本（当前境界段、未学、未锁定）。
+   * 0 = 这段心法已全学完，手动刷新刷不出任何新功法 —— 走 `manualRefreshVault` 拦截并禁用按钮（2026-12-24）。
+   */
+  vaultArtPoolSize() {
+    return vaultArtPoolOf({
+      arts: QI_ARTS,
+      knownIds: Object.keys(this.practice?.qiArts?.known || {}),
+      innerLevel: this.level
+    }).length
+  },
+  /** 功法栏池空 = 禁用/拦截手动刷新 */
+  vaultArtPoolEmpty() {
+    return this.vaultArtPoolSize === 0
   },
   /** 还能不能接新任务 */
   factionCanAccept() {
@@ -917,6 +933,10 @@ export const actions = {
   /** 手动刷新：50 → 100 → 200 → 400，当月内递增，下月重置 */
   manualRefreshVault({ rng = Math.random } = {}) {
     if (!this.vaultUnlocked) return { ok: false, message: '飞鹰阁尚未开放（练气四层）' }
+    // 池空（本段心法已全学完）：不扣贡献点、不刷货，避免白刷（2026-12-24）
+    if (this.vaultArtPoolEmpty) {
+      return { ok: false, message: '本段位心法已全部学完，功法栏没有可刷的功法了' }
+    }
     const v = this.faction.vault
     const cost = manualRefreshCostOf(v.manualRefreshUsed)
     if ((Number(this.faction.contribution) || 0) < cost) {

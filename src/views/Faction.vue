@@ -265,9 +265,10 @@
               </n-tag>
               <template v-if="vaultUnlocked">
                 <span class="hint">
-                  每月自动换货（{{ monthRefreshIn }} 后）· 下次手动刷新 {{ vaultRefreshCost }} 点
+                  <template v-if="vaultArtPoolEmpty">本段位心法已全部学完，暂不可手动刷新</template>
+                  <template v-else>每月自动换货（{{ monthRefreshIn }} 后）· 下次手动刷新 {{ vaultRefreshCost }} 点</template>
                 </span>
-                <n-button size="small" @click="onManualRefresh">手动刷新</n-button>
+                <n-button size="small" :disabled="vaultArtPoolEmpty" @click="onManualRefresh">手动刷新</n-button>
               </template>
               <n-tag v-else size="small" type="warning" :bordered="false">
                 🔒 练气 4 层开放
@@ -640,6 +641,7 @@
   const vaultGoods = computed(() => playerStore.vaultGoodsView)
   const vaultEntryManuals = computed(() => playerStore.vaultEntryManualsView)
   const vaultRefreshCost = computed(() => playerStore.vaultManualRefreshCost)
+  const vaultArtPoolEmpty = computed(() => playerStore.vaultArtPoolEmpty)
 
   const gradeNameOf = grade =>
     grade === 'foundation' ? '筑基级' : grade === 'core' ? '金丹级' : '练气篇'
