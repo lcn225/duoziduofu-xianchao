@@ -18,14 +18,13 @@
         （金木水火土 + 兽 + 器）。
       </n-alert>
 
-      <!-- 2026-12-24：导航「功法·同参」红点的页内指引（点名书名 + 消除方法） -->
-      <n-alert v-if="pendingUniversalArts.length" type="warning" show-icon class="universal-guide">
-        <b>导航「功法·同参」的红点来自{{ pendingUniversalNames }}</b>：通用心法不参与「取最高」，
-        只按阶数 × 等级另加全局契合（多本叠加封顶 +5%），没练满就会一直亮红点。
+      <!-- 2026-12-24：导航「功法·同参」红点的页内指引（点名未安排的书 + 消除方法） -->
+      <n-alert v-if="unassignedUniversalArts.length" type="warning" show-icon class="universal-guide">
+        <b>导航「功法·同参」的红点来自{{ unassignedUniversalNames }}</b>：通用心法不参与「取最高」，
+        只按阶数 × 等级另加全局契合（多本叠加封顶 +5%），现在还没安排去练。
         <br />
-        消除方法：在下方「功法」列表把它设为<strong>主修</strong>或<strong>备选</strong> →
-        回「镇守」让练功积累熟练度 → 练到各自满级后红点自动消失
-        （{{ pendingUniversalDetail }}）。
+        消除方法：在下方「功法」列表把它设为<strong>主修</strong>或<strong>备选</strong>，红点即消；
+        之后在「镇守」练功中慢慢涨级（主修练满后熟练度才转给备选，卡门也不影响熟练度）。
         <template #action>
           <n-button
             v-if="pendingUniversalBackupTarget"
@@ -473,11 +472,11 @@
       </div>
     </n-modal>
 
-    <!-- 通用心法红点说明（2026-12-24）：拿到通用心法后首次进本页弹一次，可关、不暂停时钟 -->
+    <!-- 通用心法说明（2026-12-24）：拿到通用心法后首次进本页弹一次，可关、不暂停时钟 -->
     <n-modal
       :show="universalIntroOpen"
       preset="card"
-      title="通用心法 · 红点说明"
+      title="通用心法说明"
       :closable="true"
       :mask-closable="true"
       :close-on-esc="true"
@@ -485,16 +484,22 @@
       @update:show="universalIntroOpen = $event"
     >
       <div class="universal-intro">
-        <p>你已习得{{ universalKnownNames }}。导航「功法·同参」上的红点，就是提示它还没练满。</p>
+        <p>
+          你已获得{{ universalKnownNames }}，{{
+            universalArts.length > 1 ? '它们都是通用心法。' : '这是一门通用心法。'
+          }}
+        </p>
         <p>
           通用心法不参与「取最高」，而是按<strong>阶数 × 等级</strong>另加全局契合
-          （多本叠加封顶 +5%），所以很容易被漏掉。
+          （多本叠加封顶 +5%）。
         </p>
-        <p>
-          <strong>怎么消除红点：</strong>在下方「修行配置 → 功法」里把它设为<strong>主修</strong>或<strong>备选</strong>，
-          再回「镇守」让练功积累熟练度，练到各自满级后红点自动消失。{{ universalCostHint }}
-        </p>
-        <p class="hint">本说明只弹一次，时钟不会暂停。</p>
+        <div class="universal-example">
+          <b>举例（按 1 层计）：</b>已修心法（含主修）只取契合最高的那本，不叠加——
+          如《吕氏练气次第论》38%、《桂氏气血经练气篇》21%，功法契合取 38%，不是 59%；
+          把《黄庭经》练满，另加 +1% 全局契合，功法契合 = 38% + 1% = <b>39%</b>；
+          若《通明经》也练满，再 +3% = <b>42%</b>（通用叠加封顶 +5%）。
+        </div>
+        <p>通用心法修行速度较慢，可以设为备选。在主修功法修满时自动切换修炼。</p>
       </div>
       <template #footer>
         <n-space justify="end">
@@ -750,7 +755,7 @@
     item.category === '心法' && isUniversalArt(item) && item.maxed ? 'is-maxed-universal' : null
 
   // ---------- 通用心法红点指引（2026-12-24）----------
-  // 红点判据在 practice.hasUnmaxedUniversalQiArt：已习得通用心法有未满级就亮。
+  // 红点判据在 practice.hasUnassignedUniversalQiArt：已习得通用心法未满级、且未安排为主修/备选就亮。
   // 这里只做页内解释与一次性引导弹窗，不动判据与数值。
   const universalArts = computed(() =>
     QI_ARTS.filter(art => isUniversalArt(art) && playerStore.practice.qiArts.known[art.id]).map(art => {
@@ -759,27 +764,16 @@
       return { art, level, maxLevel, maxed: level >= maxLevel }
     })
   )
-  const pendingUniversalArts = computed(() => universalArts.value.filter(u => !u.maxed))
-  const bookNamesOf = rows => rows.map(({ art }) => `《${art.name}》`).join('、')
-  const pendingUniversalNames = computed(() => bookNamesOf(pendingUniversalArts.value))
-  const universalKnownNames = computed(() => bookNamesOf(universalArts.value))
-  const pendingUniversalDetail = computed(() =>
-    pendingUniversalArts.value.map(({ art, level, maxLevel }) => `《${art.name}》${level}/${maxLevel} 层`).join('；')
-  )
-  const universalCostHint = computed(() =>
-    universalArts.value
-      .map(({ art, maxLevel }) => {
-        const hours = Math.round(qiArtCumulativeHoursOf(maxLevel))
-        return `《${art.name}》练满 ${maxLevel} 层累计需 ${hours.toLocaleString('zh-CN')} 游戏小时`
-      })
-      .join('；') + '，可以慢慢练。'
-  )
-  /** 一键设备选的目标：第一本未满级、且既不是主修也不是备选的通用心法 */
-  const pendingUniversalBackupTarget = computed(() => {
-    const active = playerStore.practice.qiArts.active
-    const backup = playerStore.practice.qiArts.backup
-    return pendingUniversalArts.value.find(({ art }) => art.id !== active && art.id !== backup)?.art || null
+  /** 与红点同源：未满级且既不是主修也不是备选的通用心法 */
+  const unassignedUniversalArts = computed(() => {
+    const { active, backup } = playerStore.practice.qiArts
+    return universalArts.value.filter(({ art, maxed }) => !maxed && art.id !== active && art.id !== backup)
   })
+  const bookNamesOf = rows => rows.map(({ art }) => `《${art.name}》`).join('、')
+  const unassignedUniversalNames = computed(() => bookNamesOf(unassignedUniversalArts.value))
+  const universalKnownNames = computed(() => bookNamesOf(universalArts.value))
+  /** 一键设备选的目标：第一本还没安排去练的通用心法 */
+  const pendingUniversalBackupTarget = computed(() => unassignedUniversalArts.value[0]?.art || null)
   const onQuickUniversalBackup = () => {
     const art = pendingUniversalBackupTarget.value
     if (!art) return
@@ -1053,6 +1047,16 @@
 
   .universal-intro p:last-child {
     margin-bottom: 0;
+  }
+
+  .universal-example {
+    margin: 0 0 10px;
+    padding: 8px 10px;
+    border-left: 3px solid var(--ui-gold);
+    background: color-mix(in srgb, var(--ui-gold) 10%, transparent);
+    border-radius: 4px;
+    line-height: 1.6;
+    font-size: 13px;
   }
 
   /* #47 炼体引导：紧跟外功进度条，窄屏自动换行 */

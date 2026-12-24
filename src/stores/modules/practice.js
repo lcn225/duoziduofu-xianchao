@@ -22,7 +22,7 @@ import {
   qiArtPoolOf,
   isUniversalArt
 } from '../../plugins/harmony'
-import { routePracticeSecondsOf } from '../../plugins/practicePace'
+import { routePracticeSecondsOf, hasUnassignedUniversalArtOf } from '../../plugins/practicePace'
 import {
   nonArtEffectsOf,
   nonArtRawEffectsOf,
@@ -116,18 +116,7 @@ export const getters = {
    * 判定只认「已习得」—— 没学过的书不亮点（红点 = 可处理，不是「世上还有这本书」）。
    */
   hasUnassignedUniversalQiArt() {
-    const arts = this.practice?.qiArts || {}
-    const known = arts.known || {}
-    return Object.entries(known).some(([id, entry]) => {
-      const art = QI_ART_MAP[id]
-      return (
-        !!art &&
-        isUniversalArt(art) &&
-        qiArtLevelOf(entry, art) < artGradeOf(art).maxLevel &&
-        id !== arts.active &&
-        id !== arts.backup
-      )
-    })
+    return hasUnassignedUniversalArtOf(this.practice?.qiArts)
   },
 
   // ---------- 非心法效果（P56-c，`plugins/artEffects.js` 是唯一真源） ----------

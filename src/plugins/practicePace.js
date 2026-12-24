@@ -15,7 +15,26 @@
 //   满级后继续练同样是白练，转给备选更划算。
 
 import { QI_ART_MAP, artGradeOf } from './cultivationData.js'
-import { qiArtCumulativeHoursOf } from './harmony.js'
+import { qiArtCumulativeHoursOf, qiArtLevelOf, isUniversalArt } from './harmony.js'
+
+/**
+ * 通用心法红点判据（2026-12-24 改「安排上就消」）：
+ * 已习得、未满级、且既不是主修也不是备选的通用心法。
+ * 纯函数便于 node 断言直接加载；`practice.hasUnassignedUniversalQiArt` 转发它。
+ */
+export const hasUnassignedUniversalArtOf = qiArts => {
+  const known = qiArts?.known || {}
+  return Object.entries(known).some(([id, entry]) => {
+    const art = QI_ART_MAP[id]
+    return (
+      !!art &&
+      isUniversalArt(art) &&
+      qiArtLevelOf(entry, art) < artGradeOf(art).maxLevel &&
+      id !== qiArts.active &&
+      id !== qiArts.backup
+    )
+  })
+}
 
 const HOUR = 3600
 

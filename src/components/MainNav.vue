@@ -115,8 +115,8 @@
   const pendingJobs = computed(() => playerStore.pendingJobHintCount > 0)
   /** 2026-11-24 气运轮盘：有未拉杆的抽数 → 商业 / 背包 亮红点（离线只累计、不自动抽） */
   const pendingLottery = computed(() => playerStore.lotteryPendingCount > 0)
-  /** 2026-12-01 #20 ③：有未满级通用心法 → 「功法·同参」亮红点（通用不进取最高，最易被忘） */
-  const pendingUniversalArt = computed(() => playerStore.hasUnmaxedUniversalQiArt)
+  /** 2026-12-01 #20 ③ / 2026-12-24 改判据：已习得通用心法未安排主修/备选 → 「功法·同参」亮红点（安排上即消） */
+  const pendingUniversalArt = computed(() => playerStore.hasUnassignedUniversalQiArt)
   /** 2026-12-23：鸦巢已建才有「鸦书」入口；未读数跟着 ravenPost 总线同步 */
   const hasRookery = computed(() => Number(playerStore.estate?.buildings?.rookery) > 0)
   const showRavenArchive = ref(false)

@@ -44,7 +44,8 @@ import {
 import {
   maxPracticeSecondsOf,
   practiceRoomOf,
-  routePracticeSecondsOf
+  routePracticeSecondsOf,
+  hasUnassignedUniversalArtOf
 } from '../src/plugins/practicePace.js'
 // B7 标签引擎（2026-10-28）：同参契合 = 三层标签重合度
 import {
@@ -3743,6 +3744,20 @@ check('速度 cap 更小，0.45 就算递减', artEffectDecayingOf(0.45, 'speed'
   for (const f of readdirSync('src/views')) scan(`src/views/${f}`, readFileSync(path.join('src/views', f), 'utf8'))
   check('★没有把 getter 当方法调的地方', offenders.join(' | ') || '无', '无')
 }
+
+// ---------- 2026-12-24：通用心法红点判据（安排上就消） ----------
+
+const universalRedDotOf = qiArts => hasUnassignedUniversalArtOf(qiArts)
+const htKnown = { huangting_jing: { practiceSeconds: 0 } }
+const tmKnown = { tongming_jing: { practiceSeconds: 0 } }
+
+check('通用心法红点：已习得黄庭经、未安排 → 亮', universalRedDotOf({ active: 'lv_sequential', backup: null, known: htKnown }), true)
+check('通用心法红点：黄庭经设为主修 → 消', universalRedDotOf({ active: 'huangting_jing', backup: null, known: htKnown }), false)
+check('通用心法红点：黄庭经设为备选 → 消', universalRedDotOf({ active: 'lv_sequential', backup: 'huangting_jing', known: htKnown }), false)
+check('通用心法红点：未安排但已练满 → 不亮', universalRedDotOf({ active: 'lv_sequential', backup: null, known: { huangting_jing: { practiceSeconds: 1e12 } } }), false)
+check('通用心法红点：两本都习得、只安排黄庭经 → 仍亮', universalRedDotOf({ active: 'huangting_jing', backup: null, known: { ...htKnown, ...tmKnown } }), true)
+check('通用心法红点：两本都安排 → 消', universalRedDotOf({ active: 'huangting_jing', backup: 'tongming_jing', known: { ...htKnown, ...tmKnown } }), false)
+check('通用心法红点：未习得通用心法 → 不亮', universalRedDotOf({ active: 'lv_sequential', backup: null, known: { lv_sequential: { practiceSeconds: 0 } } }), false)
 
 // ---------- 输出 ----------
 
