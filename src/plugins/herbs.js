@@ -12,12 +12,24 @@ export const herbQualities = {
 // 灵草种类配置
 export const herbs = [
   {
+    // 2026-12-24（R110）：补一条一阶藤 —— 此前草药池只出草 / 花（佃农 30 人产 30 件里藤为 0），
+    // 8 条符箓配方全吃藤、练气段日供仅 0.87 严重卡死。权重必须落在累计到 1.0 之前
+    // （`getRandomHerb` 累计到 1.0 后的条目永远抽不到），从灵精草 0.4 让出 0.05。
+    // `baseValue 15` → 1 阶；名字带「藤」→ 折算到一阶藤底材沙棘草。
+    id: 'green_vine',
+    name: '青灵藤',
+    description: '藤心柔韧、蕴含木灵气的灵藤，制符与入药皆宜',
+    baseValue: 15,
+    category: 'spirit', // 灵力类
+    chance: 0.05
+  },
+  {
     id: 'spirit_grass',
     name: '灵精草',
     description: '最常见的灵草，蕴含少量灵气',
     baseValue: 10,
     category: 'spirit', // 灵力类
-    chance: 0.4 // 获取概率
+    chance: 0.35 // 2026-12-24 R110：0.4 → 0.35，让出 0.05 给青灵藤（总量仍正好 1.0）
   },
   {
     id: 'cloud_flower',
@@ -147,7 +159,7 @@ export const getHerbValue = (herb, quality) => {
 // 折算口径（用户 2026-11-08 拍板）：
 //   · **同名优先** —— 池里已有同名灵植的直接用它（阶跟同名灵植走，不按 baseValue 改）；
 //   · 其余按 **baseValue 定阶**：≤20 一阶 / ≤40 二阶 / ≤60 三阶 / ≤80 四阶 / ≥81 五阶；
-//   · 器型：名字带「花 / 兰 / 莲」→ 灵植·花，其余 → 灵植·草；
+//   · 器型：名字带「花 / 兰 / 莲」→ 灵植·花，带「藤」→ 灵植·藤（2026-12-24 R110 补），其余 → 灵植·草；
 //   · 成色按品质：普通下 / 优质中 / 稀有上 / 极品极 / **仙品也记极**（物品只有四档）；
 //   · 数量 **1:1**（一株灵草 = 一件灵植）。
 //
@@ -181,7 +193,12 @@ const herbTierOf = herb => {
   return 5
 }
 
-const herbPlantTypeOf = name => (/[花兰莲]/.test(String(name || '')) ? '花' : '草')
+const herbPlantTypeOf = name => {
+  const text = String(name || '')
+  if (/[花兰莲]/.test(text)) return '花'
+  if (/藤/.test(text)) return '藤' // 2026-12-24 R110：藤类灵草（青灵藤）→ 灵植·藤
+  return '草'
+}
 
 /**
  * 一株灵草 → 一件灵植：`{ base, quality }`。

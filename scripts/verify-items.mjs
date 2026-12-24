@@ -1227,6 +1227,24 @@ check('器型：寒霜莲 → 灵植·花', plantOf('frost_lotus').base.type, '�
 check('器型：雷击根 → 灵植·草', plantOf('thunder_root').base.type, '草')
 check('折算目标一律是灵植', plantOf('thunder_root').base.category, '灵植')
 
+// 2026-12-24 R110：青灵藤（一阶藤类灵草）→ 灵植·藤 → 一阶唯一藤底材沙棘草
+check(
+  '★器型：青灵藤 → 灵植·藤 → 一阶沙棘草',
+  (() => {
+    const p = plantOf('green_vine')
+    return `${p.base.category}|${p.base.tier}|${p.base.type}|${p.base.id}|${p.base.name}`
+  })(),
+  '灵植|1|藤|x_lingzhi_0010|沙棘草'
+)
+// 权重必须挤进累计到 1.0 之前（`getRandomHerb` 累计到 1.0 后的条目永远抽不到）
+check('青灵藤 = 0.05 权重且排在首位', `${HERB_DEFS[0].id}:${HERB_DEFS[0].chance}`, 'green_vine:0.05')
+check('灵精草让出 0.05 后 = 0.35', HERB_DEFS.find(h => h.id === 'spirit_grass').chance, 0.35)
+check(
+  '草药累计到 1.0 仍恰好落在第 6 条（前 5 味原有灵草全保留）',
+  Math.round(HERB_DEFS.slice(0, 6).reduce((s, h) => s + Number(h.chance || 0), 0) * 100) / 100,
+  1
+)
+
 // 成色：普通下 / 优质中 / 稀有上 / 极品极 / 仙品也记极
 check('成色：普通 → 下', plantOf('thunder_root', 'common').quality, '下')
 check('成色：优质 → 中', plantOf('thunder_root', 'uncommon').quality, '中')
@@ -1234,8 +1252,8 @@ check('成色：稀有 → 上', plantOf('thunder_root', 'rare').quality, '上')
 check('成色：极品 → 极', plantOf('thunder_root', 'epic').quality, '极')
 check('成色：仙品并进「极」', plantOf('thunder_root', 'legendary').quality, '极')
 
-// 15 种灵草全都有落点（迁移时不许有静默丢弃）
-check('★15 种灵草全部可折算', HERB_DEFS.filter(def => !herbToPlantOf(def)).length, 0)
+// 16 种灵草全都有落点（迁移时不许有静默丢弃）
+check('★16 种灵草全部可折算', HERB_DEFS.filter(def => !herbToPlantOf(def)).length, 0)
 // 确定性：同一输入两次结果一致
 check(
   '★折算确定性（同输入同结果）',
@@ -1251,7 +1269,7 @@ const herbToPlantLegacy = herb => {
   if (sameName) return { base: sameName, quality: HERB_QUALITY_TO_ITEM_REF[herb.quality] || '下' }
   const value = Number(canonical.baseValue) || 0
   const tier = value <= 20 ? 1 : value <= 40 ? 2 : value <= 60 ? 3 : value <= 80 ? 4 : 5
-  const type = /[花兰莲]/.test(String(canonical.name || '')) ? '花' : '草'
+  const type = /[花兰莲]/.test(String(canonical.name || '')) ? '花' : /藤/.test(String(canonical.name || '')) ? '藤' : '草'
   const base =
     ITEM_POOL.find(one => one.category === '灵植' && one.tier === tier && one.type === type) ||
     ITEM_POOL.find(one => one.category === '灵植' && one.tier === tier) ||
@@ -1278,7 +1296,7 @@ for (const def of HERB_DEFS) {
     if (g !== w) plantMismatch.push(`${def.id}/${q}: ${g} ≠ ${w}`)
   }
 }
-check('★折算查表 = 旧实现（15 草 × 5 成色逐位一致）', plantMismatch.join(' ; '), '')
+check('★折算查表 = 旧实现（16 草 × 5 成色逐位一致）', plantMismatch.join(' ; '), '')
 
 // 缓存不许按「对象身份」：同一 id 换成色要拿到对应的那一份
 check(
