@@ -191,32 +191,25 @@
               </n-tag>
             </div>
             <div v-if="vaultUnlocked" class="zone-body">
-              <!-- 入门心得（#4 批次 2）：没入门的艺在这里兜底，每周限 1 本、直接解锁 -->
-              <div class="vault-head">入门心得 · 每周限 1 本</div>
-              <div v-for="manual in vaultEntryManuals" :key="manual.art" class="task-row">
-                <div class="task-main">
-                  <div class="task-title">
-                    <strong>《{{ manual.name }}》</strong>
-                    <n-tag size="small" :bordered="false">{{ artLabelOf(manual.art) }}</n-tag>
-                    <span class="reward">{{ manual.price }} 贡献点</span>
+              <!-- 入门心得（#4 批次 2）：没入门的艺在这里兜底，每周限 1 本、直接解锁；已解锁 / 本周已买满的直接下架不显示 -->
+              <template v-if="vaultEntryManuals.length">
+                <div class="vault-head">入门心得 · 每周限 1 本</div>
+                <div v-for="manual in vaultEntryManuals" :key="manual.art" class="task-row">
+                  <div class="task-main">
+                    <div class="task-title">
+                      <strong>《{{ manual.name }}》</strong>
+                      <n-tag size="small" :bordered="false">{{ artLabelOf(manual.art) }}</n-tag>
+                      <span class="reward">{{ manual.price }} 贡献点</span>
+                    </div>
+                    <span class="hint">换得后直接解锁该艺；首通对应探索图也会送一本。</span>
                   </div>
-                  <span class="hint">
-                    {{ manual.unlocked
-                      ? '这门艺已经解锁了'
-                      : '换得后直接解锁该艺；首通对应探索图也会送一本。' }}
-                  </span>
+                  <div class="task-actions">
+                    <n-button size="small" type="primary" @click="onBuyEntryManual(manual)">
+                      贡献点换取
+                    </n-button>
+                  </div>
                 </div>
-                <div class="task-actions">
-                  <n-button
-                    size="small"
-                    type="primary"
-                    :disabled="manual.unlocked || manual.soldOut"
-                    @click="onBuyEntryManual(manual)"
-                  >
-                    {{ manual.unlocked ? '已解锁' : manual.soldOut ? '本周已买' : '贡献点换取' }}
-                  </n-button>
-                </div>
-              </div>
+              </template>
 
               <div class="vault-head">功法栏 · 2 个库位（心法整本）</div>
               <div v-if="!vaultArts.length" class="empty">这一批没有可换的功法（都学过了）。</div>
@@ -304,7 +297,7 @@
               <div class="vault-head">老九订货 · 预扣 500 贡献点 / 一单</div>
               <template v-if="!broker">
                 <span class="hint">
-                  下单后老九亮出几个标签，你选一个；一个「飞鹰门月」后带回 1 件，
+                  下单后老九亮出几个标签，你选一个；一个「飞鹰门月」后必带回 1 件带该标签的货，
                   按货架价 ×2 多退少补。
                 </span>
                 <div class="task-actions">
@@ -315,7 +308,7 @@
                 <span v-if="brokerDelivery" class="hint">先把上面那件货收了，才能下新单。</span>
               </template>
               <template v-else-if="!broker.chosenTag">
-                <span class="hint">选一个标签锁定，老九按它带货：</span>
+                <span class="hint">选一个标签锁定，老九必带回带该标签的 1 件货：</span>
                 <div class="task-actions">
                   <n-button
                     v-for="tag in broker.tags"

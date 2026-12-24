@@ -779,20 +779,32 @@ export const rollBrokerPool = ({
   return picked.map(entry => entry.item.id)
 }
 
-/** 暗池亮给玩家的 4~5 个标签（顶层词优先，不够再用中层词补） */
+/**
+ * 暗池亮给玩家的 4~5 个标签（顶层词优先，不够再用中层词补）。
+ *
+ * 2026-12-24 修正：标签三层真源是 `top / mid / base`（`tagHarmony.ITEM_TAGS`），
+ * 旧代码误读 `high / mid`，导致亮出来的全是中层泛标签（草 / 花 / 饰品），
+ * 顶层特征词（饕餮纹 / 锋锐 / 镇邪 / 寒冰）从来没出现过。
+ */
 export const brokerTagsOf = (poolIds = [], tagsOf, cap = FACTION_TUNING.broker.tagChoices) => {
-  const high = []
+  const top = []
   const mid = []
   for (const id of poolIds) {
     const tags = typeof tagsOf === 'function' ? tagsOf(id) : null
-    for (const word of tags?.high || []) if (!high.includes(word)) high.push(word)
+    for (const word of tags?.top || []) if (!top.includes(word)) top.push(word)
     for (const word of tags?.mid || []) if (!mid.includes(word)) mid.push(word)
   }
-  return [...high, ...mid].slice(0, Math.max(Math.floor(cap) || 0, 0))
+  return [...top, ...mid].slice(0, Math.max(Math.floor(cap) || 0, 0))
 }
 
 /**
- * 老九带货：按选定标签在暗池里**加权抽取**（选中标签权重极高），**固定带回 1 件**。
+ * 老九带货：按选定标签在暗池里**加权抽取**（顶层 8 / 中层 4 / 底层 2），**固定带回 1 件**。
+ *
+ * 2026-12-24 货不对板修复：
+ *   · 旧代码误读 `high / low`（真源是 `top / base`），只有中层命中权重 4，
+ *     其余 4~9 件无关货各有权重 1 ⇒ 实测 56.3% 带回与所选标签完全无关的货；
+ *   · 现**硬约束只在真正带该标签的暗池货里抽**，保证 100% 对板；
+ *     暗池无匹配时（理论上不可能，亮出的标签都来自暗池）才退回全池兜底。
  *
  * 2026-11-06 用户拍板：原「1~2 件」作废 —— 带 2 件时实付单价会降到 1× 货架价，
  * 「定向贵一倍」就不成立了。
@@ -803,25 +815,28 @@ export const brokerDrawOf = (poolIds = [], chosenTag, tagsOf, rng = Math.random)
   const weightOf = id => {
     const tags = typeof tagsOf === 'function' ? tagsOf(id) : null
     if (!chosenTag) return 1
-    if ((tags?.high || []).includes(chosenTag)) return 8
+    if ((tags?.top || []).includes(chosenTag)) return 8
     if ((tags?.mid || []).includes(chosenTag)) return 4
-    if ((tags?.low || []).includes(chosenTag)) return 2
+    if ((tags?.base || []).includes(chosenTag)) return 2
     return 1
   }
   const pool = [...poolIds]
   if (!pool.length) return []
-  const weights = pool.map(weightOf)
+  // 硬约束：只从带所选标签的货里抽，杜绝「货不对板」
+  const matched = chosenTag ? pool.filter(id => weightOf(id) > 1) : pool
+  const candidates = matched.length ? matched : pool
+  const weights = candidates.map(weightOf)
   const total = weights.reduce((sum, w) => sum + w, 0)
   let roll = rng() * total
-  let idx = pool.length - 1
-  for (let k = 0; k < pool.length; k += 1) {
+  let idx = candidates.length - 1
+  for (let k = 0; k < candidates.length; k += 1) {
     roll -= weights[k]
     if (roll <= 0) {
       idx = k
       break
     }
   }
-  return [pool[idx]]
+  return [candidates[idx]]
 }
 
 /**

@@ -23,7 +23,9 @@ import {
   artPriceOf,
   artTierOf,
   artTiersOf,
+  brokerDrawOf,
   brokerPriceOf,
+  brokerTagsOf,
   collectRequirementOf,
   countCollectMatches,
   goodBasePriceOf,
@@ -39,6 +41,7 @@ import {
   nextWeekStartOf,
   realmSectionOf,
   refreshRemainingOf,
+  rollBrokerPool,
   rollTasksOf,
   rollVaultArts,
   rollVaultGoods,
@@ -69,8 +72,9 @@ import { actions as salaryActions, getters as salaryGetters } from '../src/store
 import { TUNING as SHOP_TUNING } from '../src/plugins/shop.js'
 import { unitsOf } from '../src/plugins/stacks.js'
 import { ITEM_POOL, itemById } from '../src/plugins/items.js'
+import { bestHarmonyOf, itemTagsOf } from '../src/plugins/tagHarmony.js'
 import { onDing } from '../src/plugins/notice.js'
-import { QI_ARTS, QI_ART_MAP, SPIRIT_LAND_MAP } from '../src/plugins/cultivationData.js'
+import { PLAYER_FATES, QI_ARTS, QI_ART_MAP, SPIRIT_LAND_MAP } from '../src/plugins/cultivationData.js'
 import { isTierAtLeast } from '../src/plugins/tiers.js'
 import {
   clearRavenLetterListeners,
@@ -1128,6 +1132,60 @@ check('老九：收货后可以再下单', brokerMock.orderBroker({ rng: zero })
 const poorBroker = makeMock({ level: 8 })
 poorBroker.faction.contribution = 100
 check('老九：贡献点不够预扣下不了单', poorBroker.orderBroker({ rng: zero }).ok, false)
+
+// ================= 十三之三、飞鹰阁入门心得下架（2026-12-24）=================
+const manualMock = makeMock({ level: 8 })
+const manualWeek = weekIndexOf(manualMock.factionLiveRealSeconds)
+manualMock.faction.vault.manualWeekKey = manualWeek
+manualMock.faction.vault.manualBought = 0
+manualMock.arts = { unlockedArts: ['forge'] }
+check('入门心得：三本未解锁艺全上架', manualMock.vaultEntryManualsView.length, 3)
+manualMock.arts.unlockedArts = ['forge', 'alchemy']
+check('入门心得：已解锁的下架不显示', manualMock.vaultEntryManualsView.map(m => m.art).includes('alchemy'), false)
+check('入门心得：已解锁下架后剩 2 本', manualMock.vaultEntryManualsView.length, 2)
+manualMock.faction.vault.manualBought = 1
+check('入门心得：本周买满后全部下架', manualMock.vaultEntryManualsView.length, 0)
+manualMock.faction.vault.manualWeekKey = manualWeek - 1
+check('入门心得：下周周键一翻重新上架', manualMock.vaultEntryManualsView.length, 2)
+
+// ================= 十三之四、老九货不对板修复（2026-12-24）=================
+const brokerTagsFixture = {
+  a: { top: ['锋锐'], mid: ['飞剑'], base: ['灵器'] },
+  b: { top: ['镇邪'], mid: ['短柄'], base: ['灵器'] },
+  c: { top: [], mid: ['草'], base: ['灵植', '木'] }
+}
+const fixtureTagsOf = id => brokerTagsFixture[id]
+check('老九标签：顶层特征词优先于中层泛词', brokerTagsOf(['a', 'b', 'c'], fixtureTagsOf, 5).slice(0, 2).join(','), '锋锐,镇邪')
+check('老九标签：中层补齐', brokerTagsOf(['a', 'b', 'c'], fixtureTagsOf, 5).includes('草'), true)
+check('老九抽签：顶层命中 8 权重压过中层', brokerDrawOf(['a', 'b', 'c'], '锋锐', fixtureTagsOf, () => 0.999)[0], 'a')
+check('老九抽签：底层命中 2 权重、无关货不入池', brokerDrawOf(['a', 'b', 'c'], '灵器', fixtureTagsOf, () => 0.999)[0], 'b')
+const samplePool = rollBrokerPool({
+  pool: ITEM_POOL,
+  masters: PLAYER_FATES.map(f => f.id),
+  innerLevel: 8,
+  harmonyOf: bestHarmonyOf,
+  rng: zero
+})
+const sampleTags = brokerTagsOf(samplePool, itemTagsOf)
+check('老九：实池亮标签含顶层特征词', sampleTags.some(tag => samplePool.some(id => (itemTagsOf(id)?.top || []).includes(tag))), true)
+const matchMock = makeMock({ level: 8 })
+matchMock.faction.contribution = 50000
+let brokerOrders = 0
+let brokerMismatch = 0
+for (let i = 0; i < 60; i += 1) {
+  const order = matchMock.orderBroker({ rng: zero })
+  if (!order.ok) break
+  const tag = order.tags[(i * 7) % order.tags.length]
+  const locked = matchMock.chooseBrokerTag(tag, { rng: () => (i % 10) / 10 })
+  const delivered = itemById(matchMock.faction.vault.broker.deliverBaseId)
+  const t = itemTagsOf(delivered?.id)
+  const hasTag = [...(t?.top || []), ...(t?.mid || []), ...(t?.base || [])].includes(tag)
+  if (!locked.ok || !hasTag) brokerMismatch += 1
+  brokerOrders += 1
+  matchMock.faction.vault.broker = null
+}
+check('老九：60 单实池全部成交', brokerOrders, 60)
+check('老九：60 单实池抽签 100% 带所选标签', brokerMismatch, 0)
 
 // ================= 十四、职位与俸禄（2026-11-06 B8-b 重标）=================
 check('职位：下柱月俸 833 二阶', SALARY_RANKS[0].stone2PerMonth, 833)

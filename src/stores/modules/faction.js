@@ -251,6 +251,9 @@ export const getters = {
   /**
    * 飞鹰阁·**入门心得**（#4 批次 2）：未解锁的艺每周可买 1 本。
    * 周键按**飞鹰门现实秒**（`factionLiveRealSeconds`），与任务 / 月刷同一条时间轴。
+   *
+   * 2026-12-24：已解锁 / 本周已买满的直接**下架不显示**（不占飞鹰阁版面）；
+   * 下周周键一翻，仍未解锁的会自动重新上架。购买限制仍由 `buyEntryManual` 把关。
    */
   vaultEntryManualsView() {
     const weekKey = weekIndexOf(this.factionLiveRealSeconds)
@@ -258,13 +261,12 @@ export const getters = {
     const bought = Number(v?.manualWeekKey) === weekKey ? Number(v?.manualBought) || 0 : 0
     const limit = Math.max(1, Number(FACTION_TUNING.eaglePavilion.entryManualWeeklyLimit) || 1)
     const unlocked = new Set(this.arts?.unlockedArts || STARTER_ARTS)
-    return Object.values(ART_ENTRY_MANUALS).map(manual => ({
-      ...manual,
-      price: Number(FACTION_TUNING.eaglePavilion.entryManualPrice) || 250,
-      unlocked: unlocked.has(manual.art),
-      /** 本周已经买满 1 本 */
-      soldOut: bought >= limit
-    }))
+    return Object.values(ART_ENTRY_MANUALS)
+      .filter(manual => !unlocked.has(manual.art) && bought < limit)
+      .map(manual => ({
+        ...manual,
+        price: Number(FACTION_TUNING.eaglePavilion.entryManualPrice) || 250
+      }))
   },
   /**
    * 飞鹰阁·「老九带货」待领取（2026-11-10）。
