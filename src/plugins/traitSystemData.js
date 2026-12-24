@@ -517,3 +517,15 @@ export const COMBAT_RATE_CHANNEL_MAP = {
   resistanceBoost: 'u_resistance_boost'
 }
 
+/**
+ * 功法类别 → 桂冈词条通道（M4 第 3 批，2026-12-24）。
+ * 键 = `cultivationData` 功法数据的 `category` 字段；5 条通道均为 A 级
+ * （`softCap: true`、cap +100%、单条 1%/2%/4%），按桂冈大境界取 cap 后乘在对应类别的熟练度获取上。
+ */
+export const ART_CATEGORY_CHANNEL_MAP = {
+  心法: 'u_art_mind',
+  法术: 'u_art_spell',
+  身法: 'u_art_movement',
+  器诀: 'u_art_vessel',
+  炼体: 'u_art_body'
+}

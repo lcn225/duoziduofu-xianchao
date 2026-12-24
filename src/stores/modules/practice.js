@@ -37,6 +37,8 @@ import {
   INITIAL_REALM_NAME
 } from '../../plugins/realm'
 import { bodyBonusOf } from '../../plugins/stats'
+// 词条新制 M4 第 3 批（2026-12-24）：功法类别 → 桂冈词条通道（u_art_<kind>）
+import { ART_CATEGORY_CHANNEL_MAP } from '../../plugins/traitSystemData.js'
 
 // 修行路径：功法 / 同参 / 灵地 / 本命
 //
@@ -453,7 +455,13 @@ export const actions = {
     // P60：功法类传承词条 —— 功法时长获取 ×(1 + Σ art.mind)。
     // 心法直接受益（等级加成进门槛）；非心法的效果消费点随 P56-c 接。
     const bonus = Math.max(Number(this.legacyArtBonusOf?.mind) || 0, 0)
-    routePracticeSecondsOf(this.practice.qiArts, delta * (1 + bonus))
+    // M4 第 3 批（2026-12-24）：桂冈词条「功法五类熟练度」按所练功法的类别乘 `(1 + u_art_<kind>)`
+    // （五类各走各的通道、各自按桂冈大境界 cap）；无词条时 rate 恒 1，与旧版逐位一致。
+    const rateOf = art => {
+      const channel = ART_CATEGORY_CHANNEL_MAP[art?.category]
+      return 1 + (channel ? Number(this.gangTraitBonusOf?.(channel)) || 0 : 0)
+    }
+    routePracticeSecondsOf(this.practice.qiArts, delta * (1 + bonus), rateOf)
   },
 
   /**

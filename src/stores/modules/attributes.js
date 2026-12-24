@@ -161,7 +161,9 @@ export const getters = {
    * 只影响**面板求和**，不改 `baseAttributes` / `artifactBonuses` 本身。
    */
   artifactPanel() {
-    const specialties = this.legacySpecialties || []
+    // M4 第 3 批（2026-12-24）：专精 = 老档传承 `legacySpecialties` ∪ 桂冈抢来的 `gangSpecialties`，
+    // 共用 `specialtyCoefForType` 取最高（细类 ×1.2 / 大类 ×1.1，不叠乘）；两处都没有时走下方短路
+    const specialties = [...(this.legacySpecialties || []), ...(this.gangSpecialties || [])]
     const vesselMap = this.vesselArtBonusMap || {}
     if (!specialties.length && !Object.keys(vesselMap).length) return this.artifactBonuses
     const out = {}

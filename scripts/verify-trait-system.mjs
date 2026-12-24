@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
+  ART_CATEGORY_CHANNEL_MAP,
   COMBAT_RATE_CHANNEL_MAP,
   FILLER_BY_ID,
   PRIMARY_BY_ID,
@@ -45,6 +46,7 @@ import {
   normalizeRobbedTraitsOf,
   qualityBandOf,
   robbedEffectTextOf,
+  robbedSpecialtiesOf,
   robbedTraitsViewOf,
   rollPrimaryTraitOf,
   rollQualityBandOf,
@@ -74,8 +76,11 @@ import {
   preferredFamilyJobIdOf,
   rollOffspring,
   rollTraitList,
-  rollWashedProfileOf
+  rollWashedProfileOf,
+  specialtyCoefForType
 } from '../src/plugins/innerCourt.js'
+import { routePracticeSecondsOf, maxPracticeSecondsOf } from '../src/plugins/practicePace.js'
+import { QI_ART_MAP } from '../src/plugins/cultivationData.js'
 import {
   buildOffspringUnit,
   consumeHealPillsOf,
@@ -1134,6 +1139,115 @@ check(
     /thresholdPct:\s*healPillThresholdOf\(this\.gangTraitBonusOf\?\.\('u_heal_pill_threshold'\)\)/.test(factionStoreSrc)
   ],
   [true, true, true, true, true]
+)
+
+// ================= M4 第 3 批：功法五类熟练 + 桂冈专精（2026-12-24） =================
+const ART_PAIRS = Object.entries(ART_CATEGORY_CHANNEL_MAP)
+check(
+  'M4-3·功法类别映射 5 条：类别取自功法数据、全部命中 A 级软上限 pct 通道（gang，cap 1）',
+  [
+    ART_PAIRS.length,
+    ART_PAIRS.every(([, ch]) => {
+      const e = USEFUL_BY_ID[ch]
+      return !!e && e.channel === ch && e.cost === 'A' && e.unit === 'pct' && e.softCap === true && e.target === 'gang' && e.cap === 1
+    }),
+    [...new Set(Object.values(QI_ART_MAP).map(a => a.category))].every(cat => ART_PAIRS.some(([c]) => c === cat))
+  ],
+  [5, true, true]
+)
+const paceArts3 = (activeId, backupId, activeSeconds = 0) => ({
+  active: activeId,
+  backup: backupId || null,
+  known: {
+    [activeId]: { practiceSeconds: activeSeconds },
+    ...(backupId ? { [backupId]: { practiceSeconds: 0 } } : {})
+  }
+})
+let pace3 = paceArts3('gui_blood', 'suichen_ji')
+let route3 = routePracticeSecondsOf(pace3, 1000, art => (art.category === '心法' ? 1.25 : 2))
+check(
+  'M4-3·路由按类别倍率：心法 rate 1.25 → 1000 原始秒产 1250 熟练度',
+  [pace3.known.gui_blood.practiceSeconds, route3.applied],
+  [1250, 1250]
+)
+const cap3 = maxPracticeSecondsOf(QI_ART_MAP.gui_blood)
+pace3 = paceArts3('gui_blood', 'suichen_ji', cap3 - 100)
+route3 = routePracticeSecondsOf(pace3, 200, art => (art.category === '心法' ? 1.25 : 2))
+check(
+  'M4-3·跨类别溢出：主修填满扣 100/1.25=80 原始秒，剩 120 × 备选倍率 2 = 240',
+  [r6(pace3.known.gui_blood.practiceSeconds), r6(pace3.known.suichen_ji.practiceSeconds), route3.switchedTo, r6(route3.applied)],
+  [r6(cap3), 240, 'suichen_ji', 340]
+)
+pace3 = paceArts3('gui_blood')
+const route3a = routePracticeSecondsOf(pace3, 500, () => 0)
+const route3b = routePracticeSecondsOf(paceArts3('gui_blood'), 500)
+check(
+  'M4-3·rateOf 缺省 / 非正数回落 1（旧行为不变）',
+  [route3a.applied, route3a.discarded, route3b.applied],
+  [500, 0, 500]
+)
+const artChannels3 = summarizeGangRobbedTraitsOf(
+  robRecs([['u_art_mind', 1], ['u_art_spell', 2]]),
+  { realmTier: 'qi' }
+).channels
+const rateOfChannels3 = art => 1 + (artChannels3[ART_CATEGORY_CHANNEL_MAP[art.category]]?.value || 0)
+const mindV3 = artChannels3.u_art_mind.value
+const spellV3 = artChannels3.u_art_spell.value
+pace3 = paceArts3('gui_blood', 'suichen_ji')
+routePracticeSecondsOf(pace3, 1000, rateOfChannels3)
+const pace3Spell = paceArts3('suichen_ji')
+routePracticeSecondsOf(pace3Spell, 1000, rateOfChannels3)
+check(
+  'M4-3·桂冈通道驱动路由：心法 +1%档 / 法术 +2%档各自乘在对应类别上',
+  [r6(pace3.known.gui_blood.practiceSeconds), r6(pace3Spell.known.suichen_ji.practiceSeconds), r6(mindV3), r6(spellV3)],
+  [r6(1000 * (1 + mindV3)), r6(1000 * (1 + spellV3)), r6(effectiveTraitBonusOf({ id: 'u_art_mind', count: 1, realmTier: 'qi' })), r6(effectiveTraitBonusOf({ id: 'u_art_spell', count: 2, realmTier: 'qi' }))]
+)
+const robbedSpecList = robbedSpecialtiesOf([
+  buildRobbedTraitRecordOf({ child: robChild, secondary: 'u_spec_剑', robbedAt: 1 }),
+  buildRobbedTraitRecordOf({ child: robChild, secondary: 'u_spec_group_melee', robbedAt: 2 }),
+  buildRobbedTraitRecordOf({ child: robChild, secondary: 'u_spec_剑', robbedAt: 3 }),
+  buildRobbedTraitRecordOf({ child: robChild, secondary: 'u_cultivation', robbedAt: 4 }),
+  buildRobbedTraitRecordOf({ child: robChild, secondary: 'k_001', robbedAt: 5 }),
+  null,
+  { id: '' }
+])
+check(
+  'M4-3·robbedSpecialtiesOf：只留专精条目（同类多条保留，形状 {kind,key,coef}）',
+  [robbedSpecList.length, robbedSpecList[0], robbedSpecList[1], robbedSpecList[2]],
+  [
+    3,
+    { kind: 'type', key: '剑', coef: 1.2 },
+    { kind: 'group', key: '近战', coef: 1.1 },
+    { kind: 'type', key: '剑', coef: 1.2 }
+  ]
+)
+const mergedGangSpecs3 = [
+  { kind: 'type', key: '刀', coef: 1.2 },
+  ...robbedSpecialtiesOf([buildRobbedTraitRecordOf({ child: robChild, secondary: 'u_spec_剑' })])
+]
+check(
+  'M4-3·专精并表取最高：老传承刀 1.2 + 桂冈剑 1.2 → 刀 / 飞剑各 1.2；对不上 = 1',
+  [
+    specialtyCoefForType(mergedGangSpecs3, '刀'),
+    specialtyCoefForType(mergedGangSpecs3, '飞剑'),
+    specialtyCoefForType(mergedGangSpecs3, '盾')
+  ],
+  [1.2, 1.2, 1]
+)
+const practiceSrc3 = readFileSync(join(root, 'src/stores/modules/practice.js'), 'utf8')
+const innerCourtStoreSrc3 = readFileSync(join(root, 'src/stores/modules/innerCourt.js'), 'utf8')
+const practicePaceSrc3 = readFileSync(join(root, 'src/plugins/practicePace.js'), 'utf8')
+check(
+  'M4-3·接线：accumulatePractice 按类别传 rateOf / innerCourt.gangSpecialties / artifactPanel 并表',
+  [
+    /ART_CATEGORY_CHANNEL_MAP\[art\?\.category\]/.test(practiceSrc3),
+    /gangTraitBonusOf\?\.\(channel\)/.test(practiceSrc3),
+    /routePracticeSecondsOf\(this\.practice\.qiArts,\s*delta \* \(1 \+ bonus\),\s*rateOf\)/.test(practiceSrc3),
+    /export const routePracticeSecondsOf = \(arts, seconds, rateOf\)/.test(practicePaceSrc3),
+    /gangSpecialties\(\)\s*\{\s*return robbedSpecialtiesOf/.test(innerCourtStoreSrc3),
+    /\.\.\.\(this\.gangSpecialties \|\| \[\]\)/.test(attributesSrc)
+  ],
+  [true, true, true, true, true, true]
 )
 
 // ================= 十一、静态扫描 =================

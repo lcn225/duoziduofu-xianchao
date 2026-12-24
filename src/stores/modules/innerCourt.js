@@ -216,6 +216,7 @@ import {
   buildRobbedTraitRecordOf,
   markSecondaryRobbedOf,
   normalizeRobbedTraitsOf,
+  robbedSpecialtiesOf,
   robbedTraitsViewOf,
   summarizeGangRobbedTraitsOf,
   validateRobTraitOf
@@ -1091,6 +1092,13 @@ export const getters = {
   /** 桂冈词条面板视图：`{ active:[…生效中], displayOnly:[…仅展示（凑数 / 仅子嗣可用）] }` */
   robbedTraitsView() {
     return robbedTraitsViewOf(this.practice?.robbedTraits)
+  },
+  /**
+   * 桂冈抢来的专精列表（M4 第 3 批，2026-12-24）：与 `legacySpecialties` 同形的
+   * `[{ kind, key, coef }]`，全部保留（不合并成 1 条）—— `artifactPanel` 按器型各自取最高。
+   */
+  gangSpecialties() {
+    return robbedSpecialtiesOf(this.practice?.robbedTraits)
   },
 
   // ---------- 侍妾池 ----------

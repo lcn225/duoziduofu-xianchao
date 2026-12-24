@@ -53,9 +53,12 @@ export const practiceRoomOf = (entry, art) =>
  *
  * @param {object} arts `practice.qiArts`（`{ active, backup, known }`）
  * @param {number} seconds 本次获得的熟练度秒数（已乘过传承词条倍率）
+ * @param {(art:object)=>number} [rateOf] 按功法类别给的额外倍率（M4 第 3 批：桂冈 `u_art_<kind>`，
+ *   缺省 / 非正数按 1）。语义：**每 1 原始秒产出 `rate` 熟练度秒**；主修填满消耗的原始秒数
+ *   按 `take / rate` 结算，剩余原始秒结转给备选并按备选自己的倍率放大。
  * @returns {{ applied:number, discarded:number, switchedTo:string|null }}
  */
-export const routePracticeSecondsOf = (arts, seconds) => {
+export const routePracticeSecondsOf = (arts, seconds, rateOf) => {
   const out = { applied: 0, discarded: 0, switchedTo: null }
   let left = Math.max(Number(seconds) || 0, 0)
   if (left <= 0) return out
@@ -72,10 +75,12 @@ export const routePracticeSecondsOf = (arts, seconds) => {
     const art = id ? QI_ART_MAP[id] : null
     if (!entry || !art) break
 
-    const take = Math.min(left, practiceRoomOf(entry, art))
+    const rawRate = typeof rateOf === 'function' ? Number(rateOf(art)) : 1
+    const rate = Number.isFinite(rawRate) && rawRate > 0 ? rawRate : 1
+    const take = Math.min(left * rate, practiceRoomOf(entry, art))
     if (take > 0) {
       entry.practiceSeconds = (Number(entry.practiceSeconds) || 0) + take
-      left -= take
+      left = Math.max(left - take / rate, 0)
       out.applied += take
     }
     if (left <= 0) break

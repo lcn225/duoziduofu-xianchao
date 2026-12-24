@@ -461,6 +461,27 @@ export const summarizeGangRobbedTraitsOf = (robbedTraits, { realmTier = 'qi' } =
   return { realmTier: tier, channels, specialty }
 }
 
+/**
+ * 桂冈抢来的专精条目（M4 第 3 批，2026-12-24）：`practice.robbedTraits` 里
+ * `u_spec_*` 有用二级 → `[{ kind, key, coef }]`（与 `legacySpecialties` 同形）。
+ *
+ * 与 `summarizeGangRobbedTraitsOf` 的 `specialty`（面板展示只留系数最高 1 条）不同：
+ * 这里**保留全部专精条目**，交给 `specialtyCoefForType` 按器型各自取最高
+ * （细类 ×1.2 / 大类 ×1.1，不叠乘）—— 抢了剑专精与刀专精，剑装备和刀装备都该各吃各的。
+ * 非专精 / 凑数 / 非法条目跳过；同一 id 多条保留（取最高时自然幂等）。
+ */
+export const robbedSpecialtiesOf = (robbedTraits = []) => {
+  const out = []
+  for (const t of Array.isArray(robbedTraits) ? robbedTraits : []) {
+    if (!t || !t.id) continue
+    const entry = USEFUL_BY_ID[t.id]
+    if (!entry || entry.unit !== 'specialty' || !entry.specialty) continue
+    const sp = entry.specialty
+    out.push({ kind: sp.kind, key: sp.key, coef: Number(sp.coef) || 1 })
+  }
+  return out
+}
+
 /** 该条二级被桂冈夺走后的效果文本（确认弹窗用）：有用 → 数值；凑数 / 纯子嗣条目 → 「仅展示」 */
 export const robbedEffectTextOf = idOrEntry => {
   const entry = usefulEntryOf(idOrEntry)
