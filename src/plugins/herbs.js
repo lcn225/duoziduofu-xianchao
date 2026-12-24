@@ -10,6 +10,10 @@ export const herbQualities = {
 }
 
 // 灵草种类配置
+// ⚠ 2026-12-25 R111：`getRandomHerb` 按**累计权重**抽（rand ∈ [0,1) 碰到 cumulative 就停），
+//   所以全表 `chance` 之和必须 ≤ 1.00 —— 多了的排在后面永远抽不到。
+//   R111 之前 16 味合计 1.73，后 10 味（含玄阴草 / 九叶灵芝 / 紫金参 / 月华兰 / 日精花 五味水系）从未出过；
+//   现重排为合计正好 1.00，水（玄阴草→玄阴草 / 月华兰·日精花→玄冰莲）与火（龙息草 / 五行草→龙息草）才真正有产出。
 export const herbs = [
   {
     // 2026-12-24（R110）：补一条一阶藤 —— 此前草药池只出草 / 花（佃农 30 人产 30 件里藤为 0），
@@ -29,7 +33,7 @@ export const herbs = [
     description: '最常见的灵草，蕴含少量灵气',
     baseValue: 10,
     category: 'spirit', // 灵力类
-    chance: 0.35 // 2026-12-24 R110：0.4 → 0.35，让出 0.05 给青灵藤（总量仍正好 1.0）
+    chance: 0.15 // 2026-12-25 R111：0.35 → 0.15（把权重让给原本抽不到的水 / 火草，池子总权重回到 1.00）
   },
   {
     id: 'cloud_flower',
@@ -37,7 +41,7 @@ export const herbs = [
     description: '生长在云雾缭绕处的灵花，有助于修炼',
     baseValue: 15,
     category: 'cultivation', // 修炼类
-    chance: 0.3
+    chance: 0.15 // 2026-12-25 R111：0.3 → 0.15（同上，让给水 / 火草）
   },
   {
     id: 'thunder_root',
@@ -45,7 +49,7 @@ export const herbs = [
     description: '经过雷霆淬炼的灵根，蕴含强大能量',
     baseValue: 25,
     category: 'attribute', // 属性类
-    chance: 0.15
+    chance: 0.08 // 2026-12-25 R111：0.15 → 0.08
   },
   {
     id: 'dragon_breath_herb',
@@ -61,7 +65,7 @@ export const herbs = [
     description: '传说中生长在仙境的灵草，可遇不可求',
     baseValue: 60,
     category: 'special',
-    chance: 0.05
+    chance: 0.03 // 2026-12-25 R111：0.05 → 0.03（五阶草药力 400/件，压一点给水 / 火）
   },
   {
     id: 'dark_yin_grass',
@@ -69,7 +73,7 @@ export const herbs = [
     description: '生长在阴暗处的奇特灵草，具有独特的灵气属性',
     baseValue: 30,
     category: 'spirit',
-    chance: 0.2
+    chance: 0.12 // 2026-12-25 R111：0.2 → 0.12；此前排在累计 1.0 之后永远抽不到，现为水系的 T3 主源
   },
   {
     id: 'nine_leaf_lingzhi',
@@ -77,7 +81,7 @@ export const herbs = [
     description: '传说中的灵芝，拥有九片叶子，蕴含强大的生命力',
     baseValue: 45,
     category: 'cultivation',
-    chance: 0.12
+    chance: 0.06 // 2026-12-25 R111：0.12 → 0.06；纳入累计 1.0（折算落三阶水系灵植玄阴草）
   },
   {
     id: 'purple_ginseng',
@@ -85,7 +89,7 @@ export const herbs = [
     description: '千年紫参，散发着淡淡的黄金，大补元气',
     baseValue: 50,
     category: 'attribute',
-    chance: 0.08
+    chance: 0.04 // 2026-12-25 R111：0.08 → 0.04；纳入累计 1.0（折算落三阶水系灵植玄阴草）
   },
   {
     id: 'frost_lotus',
@@ -93,7 +97,7 @@ export const herbs = [
     description: '生长在极寒之地的莲花，可以提升修炼者的灵力纯度',
     baseValue: 55,
     category: 'spirit',
-    chance: 0.07
+    chance: 0.04 // 2026-12-25 R111：0.07 → 0.04；纳入累计 1.0
   },
   {
     id: 'fire_heart_flower',
@@ -101,7 +105,7 @@ export const herbs = [
     description: '生长在火山口的奇花，花心似火焰跳动',
     baseValue: 35,
     category: 'attribute',
-    chance: 0.15
+    chance: 0.055 // 2026-12-25 R111：0.15 → 0.055；纳入累计 1.0
   },
   {
     id: 'moonlight_orchid',
@@ -109,7 +113,7 @@ export const herbs = [
     description: '只在月圆之夜绽放的神秘兰花，能吸收月华精华',
     baseValue: 70,
     category: 'spirit',
-    chance: 0.04
+    chance: 0.04 // 2026-12-25 R111：纳入累计 1.0（折算落四阶水系灵植玄冰莲）
   },
   {
     id: 'sun_essence_flower',
@@ -117,7 +121,7 @@ export const herbs = [
     description: '吸收太阳精华的奇花，蕴含纯阳之力',
     baseValue: 75,
     category: 'cultivation',
-    chance: 0.03
+    chance: 0.04 // 2026-12-25 R111：0.03 → 0.04；纳入累计 1.0（折算落四阶水系灵植玄冰莲）
   },
   {
     id: 'five_elements_grass',
@@ -125,7 +129,7 @@ export const herbs = [
     description: '一株草同时具备金木水火土五种属性的奇珍',
     baseValue: 80,
     category: 'attribute',
-    chance: 0.02
+    chance: 0.03 // 2026-12-25 R111：0.02 → 0.03；纳入累计 1.0（折算落四阶火系灵植龙息草）
   },
   {
     id: 'phoenix_feather_herb',
@@ -133,7 +137,7 @@ export const herbs = [
     description: '传说生长在不死火凤栖息地的神草，具有涅槃之力',
     baseValue: 85,
     category: 'special',
-    chance: 0.015
+    chance: 0.01 // 2026-12-25 R111：0.015 → 0.01；纳入累计 1.0
   },
   {
     id: 'celestial_dew_grass',
@@ -141,7 +145,7 @@ export const herbs = [
     description: '凝聚天地精华的仙草，千年一遇',
     baseValue: 90,
     category: 'special',
-    chance: 0.01
+    chance: 0.005 // 2026-12-25 R111：0.01 → 0.005；纳入累计 1.0（16 味权重合计 = 1.00，全部可抽到）
   }
 ]
 

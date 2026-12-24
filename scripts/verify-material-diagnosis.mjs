@@ -96,10 +96,11 @@ check('日供·藤 2.30 件/天（R110 补青灵藤后 · audit 默认口径）'
 check('日供·宝晶 1.65 件/天', round2(supply.total['宝晶']), 1.65)
 check('日供·骨材 0.04 件/天（几乎无源）', round2(supply.total['骨材']), 0.04)
 check('日供·灵木 0.08 件/天（只靠探索 / 宝匣）', round2(supply.total['灵木']), 0.08)
-check('日供·草 24.69 件/天（R110 让出 5% 给藤）', round2(supply.total['草']), 24.69)
-check('日供·分源：佃农产草 19.5（原 21.0）', round2(supply.bySource.farm['草']), 19.5)
+check('日供·草 23.94 件/天（R111 重排草药权重后）', round2(supply.total['草']), 23.94)
+check('日供·分源：佃农产草 18.75（R110 为 19.5）', round2(supply.bySource.farm['草']), 18.75)
 check('日供·分源：佃农产藤 1.5（原 0）', round2(supply.bySource.farm['藤']), 1.5)
 check('日供·分源：药圃产树 1.96', round2(supply.bySource.garden['树']), 1.96)
+check('日供·分源：佃农产花 9.75（R111 唤醒月华兰 / 日精花等）', round2(supply.bySource.farm['花']), 9.75)
 
 const bare = materialDailySupplyOf({ realmTier: 'qi', level: 9, gardenLevel: 0, farmers: 0 })
 check('日供·没药圃没佃农时草只剩探索 / 宝匣', round2(bare.total['草']), 0.49)

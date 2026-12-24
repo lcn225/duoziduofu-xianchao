@@ -1238,11 +1238,29 @@ check(
 )
 // 权重必须挤进累计到 1.0 之前（`getRandomHerb` 累计到 1.0 后的条目永远抽不到）
 check('青灵藤 = 0.05 权重且排在首位', `${HERB_DEFS[0].id}:${HERB_DEFS[0].chance}`, 'green_vine:0.05')
-check('灵精草让出 0.05 后 = 0.35', HERB_DEFS.find(h => h.id === 'spirit_grass').chance, 0.35)
+check('灵精草 R111 后 = 0.15', HERB_DEFS.find(h => h.id === 'spirit_grass').chance, 0.15)
+// 2026-12-25 R111：全表权重合计必须 = 1.00（`getRandomHerb` 累计到 1.0 就停，超出的永远抽不到）
 check(
-  '草药累计到 1.0 仍恰好落在第 6 条（前 5 味原有灵草全保留）',
-  Math.round(HERB_DEFS.slice(0, 6).reduce((s, h) => s + Number(h.chance || 0), 0) * 100) / 100,
+  '★16 味草药权重合计 = 1.00（全部可抽到）',
+  Math.round(HERB_DEFS.reduce((s, h) => s + Number(h.chance || 0), 0) * 100) / 100,
   1
+)
+// R111 唤醒的水系落点：玄阴草 / 九叶灵芝 / 紫金参 → 三阶玄阴草（水），月华兰 / 日精花 → 四阶玄冰莲（水）
+check(
+  '★玄阴草 → 灵植·草 三阶玄阴草（水系）',
+  (() => {
+    const p = plantOf('dark_yin_grass')
+    return `${p.base.tier}|${p.base.type}|${p.base.id}|${p.base.fateElement}`
+  })(),
+  '3|草|cao_xuanyin_3|water'
+)
+check('九叶灵芝 / 紫金参同样落三阶玄阴草（水系）',
+  `${plantOf('nine_leaf_lingzhi').base.id}|${plantOf('purple_ginseng').base.id}`,
+  'cao_xuanyin_3|cao_xuanyin_3')
+check(
+  '★月华兰 / 日精花 → 灵植·花 四阶玄冰莲（水系）',
+  `${plantOf('moonlight_orchid').base.id}|${plantOf('sun_essence_flower').base.id}|${plantOf('moonlight_orchid').base.tier}|${plantOf('moonlight_orchid').base.fateElement}`,
+  'lingzhi_xuanbing_4|lingzhi_xuanbing_4|4|water'
 )
 
 // 成色：普通下 / 优质中 / 稀有上 / 极品极 / 仙品也记极
