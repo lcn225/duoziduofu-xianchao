@@ -108,7 +108,22 @@ import {
 } from '../src/plugins/arts.js'
 import { state as artsState, getters as artsGetters, actions as artsActions } from '../src/stores/modules/arts.js'
 import { createDayState, stepDay } from '../src/plugins/dayLoop.js'
-import { advanceEstateDay, createEstateState, ESTATE_TUNING, storageCapOf } from '../src/plugins/estate.js'
+import {
+  advanceEstateDay,
+  autoArtCapacityOf,
+  chainCapacityOf,
+  createEstateState,
+  ESTATE_TUNING,
+  laborPlanOf,
+  laborSatisfactionOf,
+  normalizeEstateBonusOf,
+  patrolFactorOf,
+  productionOf,
+  productUnitPriceOf,
+  storageCapOf,
+  taxMonthlyStone1Of
+} from '../src/plugins/estate.js'
+import { getters as estateGetters, state as estateState } from '../src/stores/modules/estate.js'
 import {
   EMPTY_EXPLORE_BONUS,
   TUNING as EXP_TUNING,
@@ -1840,6 +1855,195 @@ check(
     /const coef = proficiencyCoefOf\(recipe\.tier\) \* \(1 \+/.test(artsPluginSrc7)
   ],
   [true, 2, true, true, true, true, true]
+)
+
+// ================= 十g、M4 第 8 批：乡间 B 7 条（2026-12-24，R100）=================
+const M4_B8_IDS = [
+  'u_estate_build',
+  'u_estate_produce',
+  'u_estate_autoart',
+  'u_estate_tax',
+  'u_estate_market',
+  'u_estate_patrol',
+  'u_estate_labor'
+]
+const b8Meta = M4_B8_IDS.map(id => USEFUL_BY_ID[id])
+check(
+  'M4-8·七通道元数据：全为 B 级 gang / softCap，labor 减向、patrol 为 pp，cap/m 与 Step4 定标一致',
+  [
+    b8Meta.every(x => x && x.cost === 'B' && x.target === 'gang' && x.softCap === true),
+    b8Meta.map(x => x.dir),
+    b8Meta.map(x => x.unit),
+    b8Meta.map(x => x.cap),
+    b8Meta.map(x => x.m)
+  ],
+  [
+    true,
+    [1, 1, 1, 1, 1, 1, -1],
+    ['pct', 'pct', 'pct', 'pct', 'pct', 'pp', 'pct'],
+    [1, 1, 1, 1, 1, 0.1, 0.3],
+    [0.02, 0.02, 0.02, 0.02, 0.02, 0.002, 0.005]
+  ]
+)
+const gangB8 = summarizeGangRobbedTraitsOf(
+  robRecs(M4_B8_IDS.map(id => [id, 20])),
+  { realmTier: 'qi' }
+).channels
+check(
+  'M4-8·桂冈侧软上限：20 条各自按自己 cap 收敛（33.0×5 / 3.3pp / −8.5%）',
+  M4_B8_IDS.map(id => p1(gangB8[id].value)),
+  [33.0, 33.0, 33.0, 33.0, 33.0, 3.3, -8.5]
+)
+const ZERO_B8 = { build: 0, produce: 0, autoart: 0, tax: 0, market: 0, patrol: 0, labor: 0 }
+check(
+  'M4-8·normalizeEstateBonusOf：缺省全 0、百分比夹 100%、patrol 夹 10pp、labor 夹 30%',
+  [
+    normalizeEstateBonusOf(),
+    normalizeEstateBonusOf({ build: 9, produce: -1, patrol: 9, labor: -9 }),
+    normalizeEstateBonusOf({ build: 0.5, patrol: 0.05, labor: 0.3 })
+  ],
+  [
+    ZERO_B8,
+    { ...ZERO_B8, build: 1, patrol: 0.1 },
+    { ...ZERO_B8, build: 0.5, patrol: 0.05, labor: 0.3 }
+  ]
+)
+check(
+  'M4-8·巡视效果 patrol：S=2 系数 26/24；+5pp → 26/24+0.05；超界夹 +10pp → 29/24+0.1；S 仍按 5 兜底',
+  [
+    r6(patrolFactorOf(2)),
+    r6(patrolFactorOf(2, { patrol: 0.05 })),
+    r6(patrolFactorOf(99, { patrol: 9 }))
+  ],
+  [r6(26 / 24), r6(26 / 24 + 0.05), r6(29 / 24 + 0.1)]
+)
+const st8 = () => ({
+  ...createEstateState(),
+  buildings: { manor: 2, market: 1, farm: 2, winery: 1, furnace: 2 },
+  storage: { grain: 200, herb: 30, ore: 0 },
+  villagers: 1000,
+  taxProgress: 99,
+  lastDay: -1
+})
+check(
+  'M4-8·五函数单通道生效：productionOf / chainCapacityOf 吃 produce，autoArtCapacityOf 吃 autoart，productUnitPriceOf 吃 market，taxMonthlyStone1Of 吃 tax',
+  [
+    productionOf(st8(), 'farm'),
+    productionOf(st8(), 'farm', { bonus: { produce: 0.5 } }),
+    chainCapacityOf(st8(), 'winery'),
+    chainCapacityOf(st8(), 'winery', { bonus: { produce: 0.5 } }),
+    autoArtCapacityOf(st8(), 'furnace'),
+    autoArtCapacityOf(st8(), 'furnace', { bonus: { autoart: 0.5 } }),
+    r6(productUnitPriceOf('wine', 1, 1, { market: 0.5 }) / productUnitPriceOf('wine', 1, 1)),
+    r6(taxMonthlyStone1Of(st8(), 0, { tax: 0.5 }) / taxMonthlyStone1Of(st8(), 0))
+  ],
+  [8, 12, 2, 3, 2, 3, 1.5, 1.5]
+)
+const DAY8 = 86400
+const buildSt8 = () => ({
+  ...createEstateState(),
+  buildings: { manor: 1 },
+  builds: {
+    farm: { targetLevel: 1, progress: 0, paid: 0, costStones: 0, days: 10, labor: 0, firstBuild: true, seq: 1 }
+  },
+  lastDay: -1
+})
+const bdBase8 = advanceEstateDay(buildSt8(), { midnight: DAY8, stones: 1e6 })
+const bdBonus8 = advanceEstateDay(buildSt8(), {
+  midnight: DAY8,
+  stones: 1e6,
+  estateBonus: { build: 0.5 }
+})
+check(
+  'M4-8·建设进度 build：10 天工期日推进 10% → +50% 词条 15%',
+  [bdBase8.state.builds.farm.progress, bdBonus8.state.builds.farm.progress],
+  [10, 15]
+)
+const dayCtx8 = { autoRecipes: { alchemy: recipeById('alchemy_huixue') }, bagItems: [] }
+const dayBase8 = advanceEstateDay(st8(), { midnight: DAY8, stones: 1e6, ...dayCtx8 })
+const dayBonus8 = advanceEstateDay(st8(), {
+  midnight: DAY8,
+  stones: 1e6,
+  ...dayCtx8,
+  estateBonus: { produce: 0.5, autoart: 0.5, tax: 0.5, market: 0.5, patrol: 0.05 }
+})
+check(
+  'M4-8·日结同口径：粮食 8→13（含 +5pp 巡视）、酒链 24→54（产能与售价同抬）、税收 312→468、自动百艺 2→3',
+  [
+    dayBase8.storageGains.grain,
+    dayBonus8.storageGains.grain,
+    dayBase8.gains.chainStone1,
+    dayBonus8.gains.chainStone1,
+    dayBase8.gains.taxStone1,
+    dayBonus8.gains.taxStone1,
+    dayBase8.autoArt.produced[0]?.units,
+    dayBonus8.autoArt.produced[0]?.units
+  ],
+  [8, 13, 24, 54, 312, 468, 2, 3]
+)
+const laborSt8 = {
+  ...createEstateState(),
+  villagers: 1000,
+  builds: { farm: { labor: 200, seq: 1 }, mine: { labor: 200, seq: 2 } }
+}
+const lpBase8 = laborPlanOf(laborSt8)
+const lpBonus8 = laborPlanOf(laborSt8, null, { labor: 0.3 })
+check(
+  'M4-8·徭役需求 labor：总徭役 250、需求 400→280，满意度 62.5%→89.3%（下单快照 job.labor 不动）',
+  [
+    lpBase8.demand,
+    lpBonus8.demand,
+    r6(laborSatisfactionOf(laborSt8)),
+    r6(laborSatisfactionOf(laborSt8, null, { labor: 0.3 }))
+  ],
+  [400, 280, 0.625, 0.892857]
+)
+const mkEstateStore8 = bonusMap => ({
+  ...estateState(),
+  ...estateGetters,
+  gangTraitBonusOf: id => bonusMap[id] || 0,
+  realmTier: 'qi',
+  clockGameTime: 0,
+  dayLoop: null,
+  activeRecipeOf: () => null,
+  items: [],
+  offspring: { list: [] }
+})
+const esBase8 = mkEstateStore8({})
+const esBonus8 = mkEstateStore8({
+  u_estate_produce: 0.5,
+  u_estate_labor: -0.3,
+  u_estate_patrol: 0.05
+})
+check(
+  'M4-8·store getter：estateBonus 与 A 级三键同组；减向 labor 取绝对值当「需求节省」',
+  [
+    Object.keys(esBase8.estateTraitBonuses()).sort(),
+    esBase8.estateTraitBonuses().estateBonus,
+    esBonus8.estateTraitBonuses().estateBonus
+  ],
+  [
+    ['estateBonus', 'estateGrowthBonus', 'estateOverflowBonus', 'estateStorageBonus'],
+    ZERO_B8,
+    { ...ZERO_B8, produce: 0.5, patrol: 0.05, labor: 0.3 }
+  ]
+)
+const estatePluginSrc8 = readFileSync(join(root, 'src/plugins/estate.js'), 'utf8')
+const estateStoreSrc8 = readFileSync(join(root, 'src/stores/modules/estate.js'), 'utf8')
+check(
+  'M4-8·接线：7 通道全在 getter，estateBonus 贯通单日/离地块/面板，纯函数均带可选 bonus',
+  [
+    M4_B8_IDS.every(id => estateStoreSrc8.includes(`gangTraitBonusOf?.('${id}')`)),
+    (estateStoreSrc8.match(/\.\.\.\(this\.estateTraitBonuses \|\| \{\}\)/g) || []).length,
+    (estateStoreSrc8.match(/\.\.\.traitBonuses/g) || []).length,
+    /const b8 = normalizeEstateBonusOf\(estateBonus\)/.test(estatePluginSrc8),
+    /estateBonus = \{\}/.test(estatePluginSrc8),
+    /patrolFactorOf = \(patrolHours = 0, bonus = \{\}\)/.test(estatePluginSrc8),
+    /laborPlanOf = \(state, laborTotal = null, bonus = \{\}\)/.test(estatePluginSrc8),
+    /laborPlanOf\(e, laborTotal, bonus\)/.test(estateStoreSrc8),
+    /taxMonthlyStone1Of\(e, offspringCount, bonus\)/.test(estateStoreSrc8)
+  ],
+  [true, 1, 1, true, true, true, true, true, true]
 )
 
 // ================= 十一、静态扫描 =================

@@ -31,6 +31,7 @@ import {
   laborTotalOf,
   nextQuoteOf,
   normalizeEstate,
+  normalizeEstateBonusOf,
   patrolSettledInWindow,
   planStorageWithdraw,
   productionOf,
@@ -94,12 +95,22 @@ export const getters = {
   /**
    * 词条 v2 · M4 第 5 批：桂冈抢来的乡间 A 级三条加成（无 `robbedTraits` / mock 恒 0）。
    * 面板视图与日结 / 离地块共用同一组值，避免「面板显示 500、实际按 550 溢出」。
+   * 第 8 批扩展 `estateBonus`：乡间 B 级 7 条统一对象（`u_estate_labor` 为减向 dir=-1，取绝对值）。
    */
   estateTraitBonuses() {
     return {
       estateGrowthBonus: Number(this.gangTraitBonusOf?.('u_estate_growth')) || 0,
       estateOverflowBonus: Number(this.gangTraitBonusOf?.('u_estate_overflow')) || 0,
-      estateStorageBonus: Number(this.gangTraitBonusOf?.('u_estate_storage')) || 0
+      estateStorageBonus: Number(this.gangTraitBonusOf?.('u_estate_storage')) || 0,
+      estateBonus: normalizeEstateBonusOf({
+        build: Number(this.gangTraitBonusOf?.('u_estate_build')) || 0,
+        produce: Number(this.gangTraitBonusOf?.('u_estate_produce')) || 0,
+        autoart: Number(this.gangTraitBonusOf?.('u_estate_autoart')) || 0,
+        tax: Number(this.gangTraitBonusOf?.('u_estate_tax')) || 0,
+        market: Number(this.gangTraitBonusOf?.('u_estate_market')) || 0,
+        patrol: Number(this.gangTraitBonusOf?.('u_estate_patrol')) || 0,
+        labor: Math.abs(Number(this.gangTraitBonusOf?.('u_estate_labor')) || 0)
+      })
     }
   },
 
@@ -107,12 +118,13 @@ export const getters = {
   estateView() {
     const e = this.estateSafe
     const offspringCount = this.estateOffspringCount
-    const { estateOverflowBonus, estateStorageBonus } = this.estateTraitBonuses || {}
+    const { estateOverflowBonus, estateStorageBonus, estateBonus } = this.estateTraitBonuses || {}
+    const bonus = estateBonus || {}
     const population = totalPopulationOf(e, offspringCount)
     const laborTotal = laborTotalOf(e, offspringCount)
-    const satisfaction = laborSatisfactionOf(e, laborTotal)
+    const satisfaction = laborSatisfactionOf(e, laborTotal, bonus)
     // 逐项分配（2026-11-04）：先开工的优先，够不到 50% 的排队
-    const laborPlan = laborPlanOf(e, laborTotal)
+    const laborPlan = laborPlanOf(e, laborTotal, bonus)
     const patrolled = this.estatePatrolledToday
     const patrolHours = this.estatePatrolHoursToday
     const manorLevel = Number(e.buildings.manor) || 0
@@ -129,19 +141,20 @@ export const getters = {
         laborShare: laborPlan.plan[building.id] || null,
         // 报价按**当前境界段**定价（§10.7，2026-11-04）：练气 88 / 筑基 700 / 金丹 3,000
         quote: nextQuoteOf(e, building.id, this.realmTier),
-        outputPerDay: productionOf(e, building.id, { patrolHours })
+        outputPerDay: productionOf(e, building.id, { patrolHours, bonus })
       }
     })
-    const taxMonthly = taxMonthlyStone1Of(e, offspringCount)
+    const taxMonthly = taxMonthlyStone1Of(e, offspringCount, bonus)
     // 经营链（b 段）：按当前库存与等级投影；市集未建时 made 恒 0
-    const chain = chainViewOf(e, { realmTier: this.realmTier, patrolHours })
+    const chain = chainViewOf(e, { realmTier: this.realmTier, patrolHours, bonus })
     // 乡间自动百艺（B11-b）：四艺当前排班配方 → 本段阶实物；丹炉/工坊看封地仓，符坊/阵堂看背包
     const autoRecipes = {}
     for (const line of AUTO_ART_LINES) autoRecipes[line.art] = this.activeRecipeOf(line.art)
     const autoArts = autoArtViewOf(e, {
       bagItems: this.items || [],
       recipes: autoRecipes,
-      patrolHours
+      patrolHours,
+      bonus
     })
     return {
       name: '长岭乡',

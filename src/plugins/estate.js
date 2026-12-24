@@ -681,6 +681,27 @@ export const villagerCapOf = manorLevel => {
 export const storageCapOf = (bonus = 0) =>
   Math.floor(ESTATE_TUNING.storageCap * (1 + clamp(num(bonus), 0, 1)))
 
+/**
+ * 词条 v2 · M4 第 8 批：桂冈抢来的乡间 B 级 7 条统一加成对象（与 Step4 §2 乡间表同口径）。
+ *  · `build` / `produce` / `autoart` / `tax` / `market`：百分比加算，cap +100%
+ *  · `patrol`：pp 直加在巡视系数上，cap +10pp
+ *  · `labor`：徭役**需求节省**比例（原词条 dir = −1，store 侧取绝对值），cap 30%
+ * 缺省 / 缺键恒 0 ⇒ 无词条路径逐位不变。
+ */
+export const normalizeEstateBonusOf = (bonus = {}) => {
+  const b = bonus || {}
+  const pct = key => clamp(num(b[key]), 0, 1)
+  return {
+    build: pct('build'),
+    produce: pct('produce'),
+    autoart: pct('autoart'),
+    tax: pct('tax'),
+    market: pct('market'),
+    patrol: clamp(num(b.patrol), 0, 0.1),
+    labor: clamp(num(b.labor), 0, 0.3)
+  }
+}
+
 /** 总人口 = 村民 + 活着的子嗣（子嗣数由 store 传入） */
 export const totalPopulationOf = (state, offspringCount = 0) =>
   Math.max(num(state?.villagers, ESTATE_TUNING.villagers), 0) + Math.max(num(offspringCount), 0)
@@ -772,14 +793,12 @@ export const nextQuoteOf = (state, id, realmTier = 'qi') => {
  *
  * @param {object} state
  * @param {number|null} laborTotal 显式徭役总数（含子嗣时由调用方算）；null = 用 state.laborTotal
+ * @param {{labor?:number}} bonus 词条 v2 · M4 第 8 批：`u_estate_labor` 需求节省比例（cap 30%）
  */
-export const laborSatisfactionOf = (state, laborTotal = null) => {
-  const builds = Object.values(state?.builds || {})
-  const demand = builds.reduce((sum, job) => sum + Math.max(num(job?.labor), 0), 0)
-  if (demand <= 0) return 1
-  const total =
-    laborTotal == null ? laborTotalOf(state, 0) : Math.max(num(laborTotal), 0)
-  return clamp(total / demand, 0, 1)
+export const laborSatisfactionOf = (state, laborTotal = null, bonus = {}) => {
+  const plan = laborPlanOf(state, laborTotal, bonus)
+  if (plan.demand <= 0) return 1
+  return clamp(plan.total / plan.demand, 0, 1)
 }
 
 /**
@@ -795,12 +814,15 @@ export const laborSatisfactionOf = (state, laborTotal = null) => {
  * 排序键：`job.seq`（开工流水号，store 下单时写）；老档没有 seq（=0）时
  * 按 `builds` 对象的插入顺序兜底（JSON 往返保序）。
  *
+ * @param {{labor?:number}} bonus 词条 v2 · M4 第 8 批：`u_estate_labor` 需求节省比例（cap 30%，
+ *   直接折在**分配需求**上，下单快照 `job.labor` 保持原值，避免新单与老单口径分裂 / 双叠）
  * @returns {{
  *   total:number, demand:number, assigned:number,
  *   plan:Object<string,{demand:number, assigned:number, satisfaction:number, waiting:boolean}>
  * }}
  */
-export const laborPlanOf = (state, laborTotal = null) => {
+export const laborPlanOf = (state, laborTotal = null, bonus = {}) => {
+  const laborSave = clamp(num(bonus?.labor), 0, 0.3)
   const raw = state?.builds && typeof state.builds === 'object' ? state.builds : {}
   const entries = Object.entries(raw)
     .map(([id, job], index) => ({ id, job, index }))
@@ -815,7 +837,8 @@ export const laborPlanOf = (state, laborTotal = null) => {
   const plan = {}
 
   for (const { id, job } of entries) {
-    const demand = Math.max(num(job.labor), 0)
+    const rawDemand = Math.max(num(job.labor), 0)
+    const demand = laborSave > 0 ? Math.round(rawDemand * (1 - laborSave)) : rawDemand
     demandSum += demand
     // 需求 0（手工档 / 特殊项目）：不占徭役，直接算满速
     if (demand <= 0) {
@@ -850,15 +873,16 @@ export const laborAssignedOf = (state, id, laborTotal = null) => {
   return num(plan[id]?.assigned)
 }
 
-/** 月税收（一阶）；乡侯府 Lv1 未开征收 ⇒ 0 */
-export const taxMonthlyStone1Of = (state, offspringCount = 0) => {
+/** 月税收（一阶）；乡侯府 Lv1 未开征收 ⇒ 0。词条 v2 · M4 第 8 批：`bonus.tax` 百分比加算 */
+export const taxMonthlyStone1Of = (state, offspringCount = 0, bonus = {}) => {
   const manorLevel = num(state?.buildings?.manor)
   if (manorLevel < ESTATE_TUNING.tax.minManorLevel) return 0
   return (
     totalPopulationOf(state, offspringCount) *
     ESTATE_TUNING.tax.perCapitaStone1PerMonth *
     Math.pow(2, manorLevel - 1) *
-    (1 + num(state?.prosperity, ESTATE_TUNING.prosperity) / 100)
+    (1 + num(state?.prosperity, ESTATE_TUNING.prosperity) / 100) *
+    (1 + clamp(num(bonus?.tax), 0, 1))
   )
 }
 
@@ -870,16 +894,25 @@ export const taxMonthlyStone1Of = (state, offspringCount = 0) => {
  * 探索 / 秘境时 dayLoop 冻结 ⇒ 调用方传 0 ⇒ 系数 = 1（预期行为）。
  *
  * S 上限按 `dayLoop.TUNING.patrol.maxHours = 5`，这里只兜脏档，不改玩法数值。
+ * 词条 v2 · M4 第 8 批：`u_estate_patrol` 直接给系数加 pp（cap +10pp），不改 S 上限。
  */
-export const patrolFactorOf = (patrolHours = 0) => (24 + clamp(num(patrolHours), 0, 5)) / 24
+export const patrolFactorOf = (patrolHours = 0, bonus = {}) =>
+  (24 + clamp(num(patrolHours), 0, 5)) / 24 + clamp(num(bonus?.patrol), 0, 0.1)
 
-/** 建筑日产出（取整后的实物数量）；非产出型返回 0。v2 不再乘民心。 */
-export const productionOf = (state, id, { patrolHours = 0 } = {}) => {
+/**
+ * 建筑日产出（取整后的实物数量）；非产出型返回 0。v2 不再乘民心。
+ * 词条 v2 · M4 第 8 批：`bonus.produce` 乘在产出效率上、`bonus.patrol` 透传巡视系数。
+ */
+export const productionOf = (state, id, { patrolHours = 0, bonus = {} } = {}) => {
   const building = buildingById(id)
   if (!building?.produces) return 0
   const level = num(state?.buildings?.[id])
   if (level <= 0) return 0
-  const base = building.produces.perLevel * level * patrolFactorOf(patrolHours)
+  const base =
+    building.produces.perLevel *
+    level *
+    patrolFactorOf(patrolHours, bonus) *
+    (1 + clamp(num(bonus?.produce), 0, 1))
   return Math.max(Math.round(base), 0)
 }
 
@@ -975,24 +1008,41 @@ export const marketLevelCoefOf = level => {
   return num(ESTATE_TUNING.market.levelCoef[lv], ESTATE_TUNING.market.levelCoef[1])
 }
 
-/** 市集单价（一阶/件）= 基础价(阶) × 固定系数 × 市集等级系数 */
-export const productUnitPriceOf = (productKey, tier, marketLevel = 1) => {
+/**
+ * 市集单价（一阶/件）= 基础价(阶) × 固定系数 × 市集等级系数
+ * 词条 v2 · M4 第 8 批：`bonus.market` 按百分比抬高售价（溢出回收价另走 `u_estate_overflow`，不双叠）
+ */
+export const productUnitPriceOf = (productKey, tier, marketLevel = 1, bonus = {}) => {
   if (!PRODUCTS[productKey]) return 0
   const base = num(ITEM_BASE_PRICE[clamp(Math.floor(num(tier, 1)), 1, 5)], 0)
-  return base * ESTATE_TUNING.market.priceCoef * marketLevelCoefOf(marketLevel)
+  return (
+    base *
+    ESTATE_TUNING.market.priceCoef *
+    marketLevelCoefOf(marketLevel) *
+    (1 + clamp(num(bonus?.market), 0, 1))
+  )
 }
 
 /**
  * 某条链按「只算等级」的日产能（成品件数，未扣库存）。
  * 用于 UI 展示「产/天」，也用于日结的产出上限。
+ * 词条 v2 · M4 第 8 批：`bonus.produce` 同口径抬高加工产能。
  */
-export const chainCapacityOf = (state, buildingId, { patrolHours = 0 } = {}) => {
+export const chainCapacityOf = (state, buildingId, { patrolHours = 0, bonus = {} } = {}) => {
   const link = CHAIN_LINKS.find(row => row.building === buildingId)
   if (!link) return 0
   const level = num(state?.buildings?.[buildingId])
   if (level <= 0) return 0
   const product = PRODUCTS[link.product]
-  return Math.max(Math.round(product.outputPerLevel * level * patrolFactorOf(patrolHours)), 0)
+  return Math.max(
+    Math.round(
+      product.outputPerLevel *
+        level *
+        patrolFactorOf(patrolHours, bonus) *
+        (1 + clamp(num(bonus?.produce), 0, 1))
+    ),
+    0
+  )
 }
 
 /**
@@ -1001,18 +1051,18 @@ export const chainCapacityOf = (state, buildingId, { patrolHours = 0 } = {}) => 
  * `reason`：`ok` 运转 · `unbuilt` 未建造 · `no-market` 市集未建 · `starved` 原料不足。
  * **市集未建时 `made = 0`** —— 不耗料、不产成品。
  */
-export const chainViewOf = (state, { realmTier = 'qi', patrolHours = 0 } = {}) => {
+export const chainViewOf = (state, { realmTier = 'qi', patrolHours = 0, bonus = {} } = {}) => {
   const marketLevel = num(state?.buildings?.market)
   const tier = productTierOf(realmTier)
   return CHAIN_LINKS.map(link => {
     const product = PRODUCTS[link.product]
     const level = num(state?.buildings?.[link.building])
     const stock = Math.max(num(state?.storage?.[product.input]), 0)
-    const capacity = chainCapacityOf(state, link.building, { patrolHours })
+    const capacity = chainCapacityOf(state, link.building, { patrolHours, bonus })
     const affordable = Math.floor(stock / product.inputPerOutput)
     const canMake = level > 0 ? Math.min(capacity, affordable) : 0
     const made = marketLevel >= ESTATE_TUNING.market.minLevel ? canMake : 0
-    const unitPrice = productUnitPriceOf(link.product, tier, Math.max(marketLevel, 1))
+    const unitPrice = productUnitPriceOf(link.product, tier, Math.max(marketLevel, 1), bonus)
     let reason = 'ok'
     if (level <= 0) reason = 'unbuilt'
     else if (marketLevel < ESTATE_TUNING.market.minLevel) reason = 'no-market'
@@ -1044,12 +1094,20 @@ export const chainViewOf = (state, { realmTier = 'qi', patrolHours = 0 } = {}) =
 
 // ---------- 乡间自动百艺（B11-b，2026-11-08） ----------
 
-/** 某栋乡间建筑的日产能（件，未扣料）：每级 1 件 × 巡视系数 */
-export const autoArtCapacityOf = (state, buildingId, { patrolHours = 0 } = {}) => {
+/**
+ * 某栋乡间建筑的日产能（件，未扣料）：每级 1 件 × 巡视系数
+ * 词条 v2 · M4 第 8 批：`bonus.autoart` 乘在自动百艺产量上
+ */
+export const autoArtCapacityOf = (state, buildingId, { patrolHours = 0, bonus = {} } = {}) => {
   const level = num(state?.buildings?.[buildingId])
   if (level <= 0) return 0
   return Math.max(
-    Math.round(ESTATE_TUNING.autoArt.perLevelPerDay * level * patrolFactorOf(patrolHours)),
+    Math.round(
+      ESTATE_TUNING.autoArt.perLevelPerDay *
+        level *
+        patrolFactorOf(patrolHours, bonus) *
+        (1 + clamp(num(bonus?.autoart), 0, 1))
+    ),
     0
   )
 }
@@ -1060,10 +1118,14 @@ export const autoArtCapacityOf = (state, buildingId, { patrolHours = 0 } = {}) =
  * `reason`：`ok` 运转 · `unbuilt` 未建造 · `no-recipe` 该艺未解锁 / 本段无可用配方 ·
  * `starved` 原料不足。
  */
-export const autoArtRowOf = (state, line, { bagItems = [], recipes = {}, patrolHours = 0 } = {}) => {
+export const autoArtRowOf = (
+  state,
+  line,
+  { bagItems = [], recipes = {}, patrolHours = 0, bonus = {} } = {}
+) => {
   const level = num(state?.buildings?.[line.building])
   const recipe = recipes?.[line.art] || null
-  const capacity = autoArtCapacityOf(state, line.building, { patrolHours })
+  const capacity = autoArtCapacityOf(state, line.building, { patrolHours, bonus })
   let made = 0
   let stock = 0
   if (level > 0 && recipe) {
@@ -1202,7 +1264,8 @@ const finishBuilding = (state, id, job, building, settledDay, out) => {
  * @param {object} state 封地状态（默认不改原对象；`clone:false` 时**原地改**）
  * @param {{midnight?:number, patrolHours?:number, stones?:number, offspringCount?:number,
  *          realmTier?:string, bagItems?:Array, autoRecipes?:object, clone?:boolean,
- *          estateGrowthBonus?:number, estateOverflowBonus?:number, estateStorageBonus?:number}} ctx
+ *          estateGrowthBonus?:number, estateOverflowBonus?:number, estateStorageBonus?:number,
+ *          estateBonus?:object}} ctx
  *   `patrolHours` = 那一天**实际巡视的小时数**（0 = 没巡视）；三处加速共用 `(24+S)/24`
  *   `stones` = 当前一阶灵石余额，只用来判断「今天付不付得起」
  *   `offspringCount` = 活着的子嗣数（总人口 / 徭役 / 税收的分母）
@@ -1211,6 +1274,8 @@ const finishBuilding = (state, id, job, building, settledDay, out) => {
  *   `autoRecipes` = 四艺当前排班配方 `{ alchemy, talisman, array, forge }`（可为 null）
  *   `estateGrowthBonus` / `estateOverflowBonus` / `estateStorageBonus` = 词条 v2 · M4 第 5 批
  *     桂冈抢来的 `u_estate_growth` / `u_estate_overflow` / `u_estate_storage`（缺省 0 旧行为不变）
+ *   `estateBonus` = 词条 v2 · M4 第 8 批桂冈乡间 B 级 7 条（经 `normalizeEstateBonusOf` 规范化，
+ *     缺省全 0 旧行为逐位不变）
  *   `clone` = 默认 `true`（在线路径照旧）。**只有离线块化路径传 `false`**：
  *     调用方在块首已 `cloneEstate` 过一份纯对象，块内 180 天都在这同一份上改。
  *     ⚠ 传 `false` 等于「入参归调用方所有」，别在别处再传。
@@ -1233,9 +1298,12 @@ export const advanceEstateDay = (
     // 词条 v2 · M4 第 5 批：桂冈抢来的乡间 A 级三条（缺省 0 旧行为不变）
     estateGrowthBonus = 0,
     estateOverflowBonus = 0,
-    estateStorageBonus = 0
+    estateStorageBonus = 0,
+    // 词条 v2 · M4 第 8 批：桂冈抢来的乡间 B 级七条（块首算一次，块内逐日同口径）
+    estateBonus = {}
   } = {}
 ) => {
+  const b8 = normalizeEstateBonusOf(estateBonus)
   const s = clone ? cloneEstate(state) : state
   const settledDay = Math.floor(num(midnight) / DAY) - 1
   const out = {
@@ -1261,11 +1329,11 @@ export const advanceEstateDay = (
   const levelState = { ...s, buildings: levelSnapshot }
   const populationSnapshot = totalPopulationOf(s, offspringCount)
   const laborTotal = Math.round(populationSnapshot * ESTATE_TUNING.laborRate)
-  const patrolFactor = patrolFactorOf(patrolHours)
+  const patrolFactor = patrolFactorOf(patrolHours, b8)
 
   // ③ 徭役快照（今天完工的项目，徭役明天才释放）
   //    逐项分配：先开工的优先拿满，够不到 50% 的排队（不占徭役），前面的完工后自动接上。
-  const laborPlan = laborPlanOf(s, laborTotal)
+  const laborPlan = laborPlanOf(s, laborTotal, b8)
 
   // ④ 产出：每个已建成的产出型建筑按「天」进独立仓
   //    #10（2026-11-26）起**不在这里卡上限**：当天产出全额入仓，等经营链与乡间百艺
@@ -1273,7 +1341,7 @@ export const advanceEstateDay = (
   for (const building of BUILDINGS) {
     if (!building.produces) continue
     if (!num(levelSnapshot[building.id])) continue
-    const amount = productionOf(levelState, building.id, { patrolHours })
+    const amount = productionOf(levelState, building.id, { patrolHours, bonus: b8 })
     if (!amount) continue
     const key = building.produces.key
     const have = Math.max(num(s.storage[key]), 0)
@@ -1291,13 +1359,13 @@ export const advanceEstateDay = (
       const product = PRODUCTS[link.product]
       const level = num(levelSnapshot[link.building])
       if (level <= 0) continue
-      const capacity = chainCapacityOf(levelState, link.building, { patrolHours })
+      const capacity = chainCapacityOf(levelState, link.building, { patrolHours, bonus: b8 })
       const stock = Math.max(num(s.storage[product.input]), 0)
       const made = Math.min(capacity, Math.floor(stock / product.inputPerOutput))
       if (made <= 0) continue
       const consumed = made * product.inputPerOutput
       s.storage[product.input] = stock - consumed
-      const unitPrice = productUnitPriceOf(link.product, productTierOf(realmTier), marketLevel)
+      const unitPrice = productUnitPriceOf(link.product, productTierOf(realmTier), marketLevel, b8)
       const income = Math.round(made * unitPrice)
       out.productGains[link.product] += made
       out.gains.chainStone1 += income
@@ -1311,7 +1379,7 @@ export const advanceEstateDay = (
   //    · 顺序放在酒链之后：当天新料当天可用；背包侧**只出计划、不扣料**
   //      （实扣在 store 里统一 `takeUnits`，纯函数层不碰响应式数组）
   for (const line of AUTO_ART_LINES) {
-    const row = autoArtRowOf(s, line, { bagItems, recipes: autoRecipes, patrolHours })
+    const row = autoArtRowOf(s, line, { bagItems, recipes: autoRecipes, patrolHours, bonus: b8 })
     if (row.made > 0) {
       if (line.source === 'storage') {
         const consumed = row.made * line.inputPerOutput
@@ -1414,7 +1482,8 @@ export const advanceEstateDay = (
 
     const remainPct = 100 - progress
     // v2 起不再乘民心，只有巡视加速
-    const rawDelta = (100 / Math.max(num(job.days, 1), 1)) * share.satisfaction * patrolFactor
+    const rawDelta =
+      (100 / Math.max(num(job.days, 1), 1)) * share.satisfaction * patrolFactor * (1 + b8.build)
     const nextProgress = Math.min(progress + rawDelta, 100)
     const deltaPct = nextProgress - progress
     if (deltaPct <= 0) continue
@@ -1468,7 +1537,7 @@ export const advanceEstateDay = (
     )
     if (s.taxProgress >= 100 - 1e-9) {
       // 金额用**日初等级 / 日初人口**算：今天从 Lv2 升到 Lv3，今天的税仍按 Lv2
-      const stone1 = taxMonthlyStone1Of(levelState, offspringCount)
+      const stone1 = taxMonthlyStone1Of(levelState, offspringCount, b8)
       const rounded = Math.round(stone1)
       out.gains.taxStone1 = stone1
       out.gains.spiritual += rounded
