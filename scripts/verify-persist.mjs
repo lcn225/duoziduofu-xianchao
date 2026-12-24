@@ -247,6 +247,22 @@ check(
   /if \(freshStart\) this\.attributeScaleVersion = 1/.test(persistenceSource),
   true
 )
+// 2026-12-24 R89/R90：v3 老档此前被 `version >= 3` 挡住，吃不到新 INNER_PACE。
+check(
+  '静态：PACE 迁移已升 v4（老档吃到 R89/R90 新门槛）',
+  /if \(version >= 4\) return false/.test(persistenceSource),
+  true
+)
+check(
+  '静态：v4 按新/旧上限等比缩放内功修为并落版本',
+  /v4OldMax[\s\S]{0,240}?this\.paceVersion = 4/.test(persistenceSource),
+  true
+)
+check(
+  '静态：新档 paceVersion 直接置 4（不重复迁移）',
+  /if \(freshStart\) this\.paceVersion = 4/.test(persistenceSource),
+  true
+)
 check(
   '静态：新档发开局灵宠（排在迁移之后）',
   /if \(freshStart\) \{[\s\S]{0,120}grantStarterPet/.test(persistenceSource),

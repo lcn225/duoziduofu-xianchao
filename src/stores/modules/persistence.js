@@ -219,6 +219,8 @@ export const actions = {
      * **只动这一条** —— 其余迁移对新档本来就是 no-op（空背包 / 空子嗣 / 默认功法）。
      */
     if (freshStart) this.attributeScaleVersion = 1
+    // 新档 state 初值已是现行 INNER_PACE / OUTER_PACE，直接置 PACE 迁移到当前版本（v4）
+    if (freshStart) this.paceVersion = 4
     // 词条 v2 · M3（2026-12-23）：新档显式空表（`buildInitialPractice` 也带默认，双保险）
     if (freshStart && this.practice) this.practice.robbedTraits = []
 
@@ -636,7 +638,10 @@ export const actions = {
    * 版本：
    *   1 —— 2026-11-01 P56-d，**内功** `INNER_PACE`；
    *   2 —— 2026-11-01 B9-c，**外功** `OUTER_PACE`；
-   *   3 —— 2026-11-07 内功**仙龄锚重标**（筑基 ×4.16 / 金丹 ×4.82）。
+   *   3 —— 2026-11-07 内功**仙龄锚重标**（筑基 ×4.16 / 金丹 ×4.82）；
+   *   4 —— 2026-12-24 内功**标准玩家全 30 级门槛重标**（R89/R90：练气末三层 /
+   *        筑基全段 ×5 / 金丹全段 ×35.6238）。v3 档此前被 `version >= 3` 直接跳过，
+   *        导致老档 `maxCultivation` 仍停在旧 PACE、新门槛只对全新档生效。
    * 分档是为了让已经跑过旧版的档只补缺的那一步。
    * ⚠ 若 `migrateRealmScale` 刚在同一个档上跑过，外功上限已经是 PACE（比值 1），这里是无害 no-op。
    * ⚠ v3 的分母读存档里的旧 `maxCultivation` —— 老档存的正是旧 PACE，直接按
@@ -644,7 +649,7 @@ export const actions = {
    */
   migratePaceScale() {
     const version = Number(this.paceVersion) || 0
-    if (version >= 3) return false
+    if (version >= 4) return false
     const scaleProgress = (value, oldMax, newMax) => {
       const ratio = Number(oldMax) > 0 ? Number(newMax) / Number(oldMax) : 1
       return Math.min(Number(newMax), Math.max(0, (Number(value) || 0) * ratio))
@@ -674,6 +679,15 @@ export const actions = {
     this.cultivation = scaleProgress(this.cultivation, innerOldMax, innerRealm.maxCultivation)
     this.maxCultivation = innerRealm.maxCultivation
     this.paceVersion = 3
+    // ---- 内功标准玩家全 30 级门槛重标（2026-12-24，R89/R90）----
+    // v3 档的 maxCultivation 是旧 PACE；按新/旧等比缩放已攒修为（进度百分比不变，不掉进度）。
+    // v0~v2 档刚在 v3 块直接写到新表，这里比值 1、无副作用；外功 OUTER_PACE 未动，不迁。
+    const v4Lv = Math.min(Math.max(Math.floor(Number(this.level) || 1), 1), REALM_MAX_LEVEL)
+    const v4Realm = getRealmName(v4Lv)
+    const v4OldMax = Number(this.maxCultivation) || v4Realm.baseExp
+    this.cultivation = scaleProgress(this.cultivation, v4OldMax, v4Realm.maxCultivation)
+    this.maxCultivation = v4Realm.maxCultivation
+    this.paceVersion = 4
     return true
   },
 
