@@ -32,6 +32,7 @@ import {
   JSON_SLICE_MS,
   JSON_ARRAY_CHUNK
 } from '../src/plugins/jsonSnapshot.js'
+import { holdClockTicks, releaseClockTicks, isClockTicksHeld } from '../src/plugins/gameClock.js'
 
 let failures = 0
 let skipped = 0
@@ -496,7 +497,7 @@ const makeFakeSpawn = ({ autoReply = true, failSpawn = false } = {}) => {
     })(),
     nullProto: Object.assign(Object.create(null), { x: 1, y: 'z' })
   }
-  check('切片序列化：混合样本与 JSON.stringify 逐字节一致', stringifySnapshotSync(tricky), JSON.stringify(tricky))
+  check('切片序列化：混合样本与 JSON.stringify 逐字节一致', stringifySnapshotSync(tricky) === JSON.stringify(tricky), true)
 
   // 大数组（≥ 阈值）按块走原生 stringify：跨块边界、块内 undefined、块内 toJSON、末尾补 undefined
   const big = []
@@ -515,16 +516,16 @@ const makeFakeSpawn = ({ autoReply = true, failSpawn = false } = {}) => {
   }
   big.push(undefined)
   big.push({ toJSON: () => 'tj' })
-  check('切片序列化：大数组（跨多块）与原生一致', stringifySnapshotSync({ big }), JSON.stringify({ big }))
+  check('切片序列化：大数组（跨多块）与原生一致', stringifySnapshotSync({ big }) === JSON.stringify({ big }), true)
   check(
     '切片序列化：恰好一块（阈值处）与原生一致',
-    stringifySnapshotSync(big.slice(0, JSON_ARRAY_CHUNK)),
-    JSON.stringify(big.slice(0, JSON_ARRAY_CHUNK))
+    stringifySnapshotSync(big.slice(0, JSON_ARRAY_CHUNK)) === JSON.stringify(big.slice(0, JSON_ARRAY_CHUNK)),
+    true
   )
   check(
     '切片序列化：块边界 +1 与原生一致',
-    stringifySnapshotSync(big.slice(0, JSON_ARRAY_CHUNK + 1)),
-    JSON.stringify(big.slice(0, JSON_ARRAY_CHUNK + 1))
+    stringifySnapshotSync(big.slice(0, JSON_ARRAY_CHUNK + 1)) === JSON.stringify(big.slice(0, JSON_ARRAY_CHUNK + 1)),
+    true
   )
 
   // 顶层 undefined：与原生相同返回 undefined（不是字符串 'null'）
@@ -562,7 +563,7 @@ const makeFakeSpawn = ({ autoReply = true, failSpawn = false } = {}) => {
     }
   })
   check('切片序列化：超预算会让出主线程（多次）', yields > 2, true)
-  check('切片序列化：分片输出与原生一致', sliced, JSON.stringify(tricky))
+  check('切片序列化：分片输出与原生一致', sliced === JSON.stringify(tricky), true)
 
   // sliceMs = Infinity（隐藏页 / 关页 / Node）：一次同步跑完，一次都不让出
   let yieldsWhole = 0
@@ -574,18 +575,37 @@ const makeFakeSpawn = ({ autoReply = true, failSpawn = false } = {}) => {
     }
   })
   check('切片序列化：Infinity 预算一次跑完（不让出）', yieldsWhole, 0)
-  check('切片序列化：不让出的输出也一致', whole, JSON.stringify(tricky))
+  check('切片序列化：不让出的输出也一致', whole === JSON.stringify(tricky), true)
 
   // 大数组在 Infinity 预算下也照常分块拼（结果不变）
   check(
     '切片序列化：Infinity 预算下大数组输出一致',
-    await stringifySnapshot({ big }, { sliceMs: Infinity }),
-    JSON.stringify({ big })
+    (await stringifySnapshot({ big }, { sliceMs: Infinity })) === JSON.stringify({ big }),
+    true
   )
 
   // 口径常量与默认预算：Node 没有 document ⇒ Infinity（不让出）
   check('切片序列化：Node 下默认不切片（snapshotSliceMs = Infinity）', snapshotSliceMs(), Infinity)
   check('切片序列化：默认预算 8ms / 块 64 项', `${JSON_SLICE_MS}/${JSON_ARRAY_CHUNK}`, '8/64')
+}
+
+// 切片期间「扣住时钟 tick」的持有者计数（配对 / 嵌套 / 不欠账）
+{
+  check('扣钟：初始未扣', isClockTicksHeld(), false)
+  holdClockTicks()
+  check('扣钟：扣住后为真', isClockTicksHeld(), true)
+  holdClockTicks()
+  releaseClockTicks()
+  check('扣钟：嵌套两次只释放一次仍在扣', isClockTicksHeld(), true)
+  releaseClockTicks()
+  check('扣钟：配平后恢复', isClockTicksHeld(), false)
+  releaseClockTicks()
+  releaseClockTicks()
+  check('扣钟：多释放不欠账（不会变负）', isClockTicksHeld(), false)
+  holdClockTicks()
+  check('扣钟：多释放之后仍能正常再扣', isClockTicksHeld(), true)
+  releaseClockTicks()
+  check('扣钟：收尾恢复', isClockTicksHeld(), false)
 }
 
 // ---------- 静态扫描：persistSnapshot 走传输层 / Worker 不假装成功 ----------

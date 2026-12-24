@@ -24,7 +24,7 @@
 //   · 顶层是 `undefined` 时返回 `undefined`（与 `JSON.stringify` 一致）；其余任何值都返回字符串。
 //
 // ⚠ 别把大数组阈值调得太小：每块一次 `slice` + 原生 stringify，块太碎反而比整段慢；
-//   128 项一块在真档上约 0.4ms。
+//   64 项一块在真档上约 0.5~2ms（实测 8ms 预算下 12.1MB 共 13~17 片、最长片 9ms）。
 
 /** 每片最多占用主线程多少毫秒（超出就让出一次） */
 export const JSON_SLICE_MS = 8
@@ -162,6 +162,7 @@ export const stringifySnapshot = async (
   value,
   { sliceMs = snapshotSliceMs(), now = defaultNow, yieldTask = defaultYield } = {}
 ) => {
+  if (isTopLevelVoid(value)) return undefined
   const sliceable = Number.isFinite(sliceMs) && sliceMs > 0
   const out = []
   let buf = ''
@@ -172,8 +173,8 @@ export const stringifySnapshot = async (
       out.push(buf)
       buf = ''
     }
-    // 每个片段后都看表：单个片段本身最大也就一块（128 项，真档约 1ms），
-    // 所以「一片最长 ≈ sliceMs + 1ms」，不会像按次数跳检那样攒出 30ms 的块。
+    // 每个片段后都看表：单个片段本身最大也就一块（64 项，真档约 0.5~2ms），
+    // 所以「一片最长 ≈ sliceMs + 一个块」，不会像按次数跳检那样攒出 30ms 的块。
     if (!sliceable) continue
     if (now() < deadline) continue
     if (buf) {
