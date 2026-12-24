@@ -3755,8 +3755,10 @@ check('通用心法红点：已习得黄庭经、未安排 → 亮', universalRe
 check('通用心法红点：黄庭经设为主修 → 消', universalRedDotOf({ active: 'huangting_jing', backup: null, known: htKnown }), false)
 check('通用心法红点：黄庭经设为备选 → 消', universalRedDotOf({ active: 'lv_sequential', backup: 'huangting_jing', known: htKnown }), false)
 check('通用心法红点：未安排但已练满 → 不亮', universalRedDotOf({ active: 'lv_sequential', backup: null, known: { huangting_jing: { practiceSeconds: 1e12 } } }), false)
-check('通用心法红点：两本都习得、只安排黄庭经 → 仍亮', universalRedDotOf({ active: 'huangting_jing', backup: null, known: { ...htKnown, ...tmKnown } }), true)
-check('通用心法红点：两本都安排 → 消', universalRedDotOf({ active: 'huangting_jing', backup: 'tongming_jing', known: { ...htKnown, ...tmKnown } }), false)
+check('通用心法红点：两本都习得、只安排黄庭经 → 消（安排任意一本即全消）', universalRedDotOf({ active: 'huangting_jing', backup: null, known: { ...htKnown, ...tmKnown } }), false)
+check('通用心法红点：通明经备选、黄庭经未安排 → 消（截图场景）', universalRedDotOf({ active: 'beast_vessel_found', backup: 'tongming_jing', known: { ...htKnown, ...tmKnown } }), false)
+check('通用心法红点：只把非通用心法设备选、通用都没安排 → 仍亮', universalRedDotOf({ active: 'beast_vessel_found', backup: 'lv_sequential', known: { ...htKnown, ...tmKnown, lv_sequential: { practiceSeconds: 0 } } }), true)
+check('通用心法红点：两本都安排（一本主修一本备选）→ 消', universalRedDotOf({ active: 'huangting_jing', backup: 'tongming_jing', known: { ...htKnown, ...tmKnown } }), false)
 check('通用心法红点：未习得通用心法 → 不亮', universalRedDotOf({ active: 'lv_sequential', backup: null, known: { lv_sequential: { practiceSeconds: 0 } } }), false)
 
 // ---------- 输出 ----------

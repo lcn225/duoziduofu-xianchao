@@ -18,21 +18,24 @@ import { QI_ART_MAP, artGradeOf } from './cultivationData.js'
 import { qiArtCumulativeHoursOf, qiArtLevelOf, isUniversalArt } from './harmony.js'
 
 /**
- * 通用心法红点判据（2026-12-24 改「安排上就消」）：
- * 已习得、未满级、且既不是主修也不是备选的通用心法。
+ * 通用心法红点判据（2026-12-24 拍板「安排上就消」，当晚补「安排任意一本即全消」）：
+ * ① 主修或备选里**已有一本通用心法**（不分是否满级）⇒ 视为已处理，红点全消；
+ * ② 否则，只要有**已习得且未满级**的通用心法 ⇒ 亮。
+ *
+ * 为什么不是「每本都要各自安排」：通用心法有 2 本（黄庭经 / 通明经），而主修/备选位
+ * 各只有 1 个。逐本判定时把一本设成备选顶掉另一本，红点只会在两本之间转移、永远消不掉。
  * 纯函数便于 node 断言直接加载；`practice.hasUnassignedUniversalQiArt` 转发它。
  */
 export const hasUnassignedUniversalArtOf = qiArts => {
   const known = qiArts?.known || {}
+  const arrangedUniversal = [qiArts?.active, qiArts?.backup].some(id => {
+    const art = QI_ART_MAP[id]
+    return !!art && isUniversalArt(art)
+  })
+  if (arrangedUniversal) return false
   return Object.entries(known).some(([id, entry]) => {
     const art = QI_ART_MAP[id]
-    return (
-      !!art &&
-      isUniversalArt(art) &&
-      qiArtLevelOf(entry, art) < artGradeOf(art).maxLevel &&
-      id !== qiArts.active &&
-      id !== qiArts.backup
-    )
+    return !!art && isUniversalArt(art) && qiArtLevelOf(entry, art) < artGradeOf(art).maxLevel
   })
 }
 

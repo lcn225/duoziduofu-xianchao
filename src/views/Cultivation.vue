@@ -23,7 +23,8 @@
         <b>导航「功法·同参」的红点来自{{ unassignedUniversalNames }}</b>：通用心法不参与「取最高」，
         只按阶数 × 等级另加全局契合（多本叠加封顶 +5%），现在还没安排去练。
         <br />
-        消除方法：在下方「功法」列表把它设为<strong>主修</strong>或<strong>备选</strong>，红点即消；
+        消除方法：在下方「功法」列表把它设为<strong>主修</strong>或<strong>备选</strong>，红点即消
+        （任意一本通用心法安排上就全消，不必两本都排）；
         之后在「镇守」练功中慢慢涨级（主修练满后熟练度才转给备选，卡门也不影响熟练度）。
         <template #action>
           <n-button
@@ -755,8 +756,8 @@
     item.category === '心法' && isUniversalArt(item) && item.maxed ? 'is-maxed-universal' : null
 
   // ---------- 通用心法红点指引（2026-12-24）----------
-  // 红点判据在 practice.hasUnassignedUniversalQiArt：已习得通用心法未满级、且未安排为主修/备选就亮。
-  // 这里只做页内解释与一次性引导弹窗，不动判据与数值。
+  // 红点判据在 practice.hasUnassignedUniversalQiArt：主修/备选里已有任意一本通用心法则全消；
+  // 否则只要有已习得未满级的通用心法就亮。这里与判据同源，并做页内解释与一次性引导弹窗。
   const universalArts = computed(() =>
     QI_ARTS.filter(art => isUniversalArt(art) && playerStore.practice.qiArts.known[art.id]).map(art => {
       const maxLevel = artGradeOf(art).maxLevel
@@ -764,10 +765,12 @@
       return { art, level, maxLevel, maxed: level >= maxLevel }
     })
   )
-  /** 与红点同源：未满级且既不是主修也不是备选的通用心法 */
+  /** 与红点同源：仅当主修/备选里还没有任何一本通用心法时，列出未满级的通用心法 */
   const unassignedUniversalArts = computed(() => {
     const { active, backup } = playerStore.practice.qiArts
-    return universalArts.value.filter(({ art, maxed }) => !maxed && art.id !== active && art.id !== backup)
+    const arrangedUniversal = universalArts.value.some(({ art }) => art.id === active || art.id === backup)
+    if (arrangedUniversal) return []
+    return universalArts.value.filter(({ maxed }) => !maxed)
   })
   const bookNamesOf = rows => rows.map(({ art }) => `《${art.name}》`).join('、')
   const unassignedUniversalNames = computed(() => bookNamesOf(unassignedUniversalArts.value))
