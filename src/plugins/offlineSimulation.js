@@ -474,9 +474,11 @@ export const stepOfflineSecretRealmSegment = ({
   rng = Math.random,
   tuning,
   /** B11-a3：离线秘境同样吃消耗品，库存视图由 store 传（本函数不碰背包） */
-  consumables = null
+  consumables = null,
+  /** 词条新制 M4 第 2 批：回血丹触发线，与在线同口径（缺省=70%） */
+  healPillThresholdPct
 } = {}) => {
-  const segment = runSegment({ run, partyBase, bossFirstClears, rng, tuning, consumables })
+  const segment = runSegment({ run, partyBase, bossFirstClears, rng, tuning, consumables, healPillThresholdPct })
   let nextRun = segment.run
   let pickedBuff = null
   if (segment.pendingBuff) {

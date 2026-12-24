@@ -16,6 +16,7 @@ import { locationById, TUNING as EXP_TUNING, addRewardStats } from '../../plugin
 import {
   TUNING as SECRET_TUNING,
   clampStartFloor,
+  healPillThresholdOf,
   sweepLimitOf,
   sweepLoot,
   timeCostDaysOf
@@ -567,7 +568,9 @@ export const actions = {
           rng: Math.random,
           // B11-a3：离线秘境同样吃消耗品。每段重读库存 —— 上一段已经扣过了，
           // 拿旧快照会把同一批丹药重复算给后面几段。
-          consumables: this.secretRealmConsumableStock
+          consumables: this.secretRealmConsumableStock,
+          // 词条新制 M4 第 2 批：回血丹触发线，与在线同口径
+          healPillThresholdPct: healPillThresholdOf(this.gangTraitBonusOf?.('u_heal_pill_threshold'))
         })
         this.secretRealm.run = segment.run
         run = segment.run

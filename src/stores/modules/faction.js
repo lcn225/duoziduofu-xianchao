@@ -62,6 +62,7 @@ import {
   buildPlayerUnit,
   combatPowerOf,
   consumeHealPillsOf,
+  healPillThresholdOf,
   normalizeConsumableStockOf,
   simulateBattle
 } from '../../plugins/secretRealm.js'
@@ -675,7 +676,12 @@ export const actions = {
     const consumedMap = new Map()
     for (let floor = 1; floor <= floors; floor++) {
       // 层间自动服回血丹（第 1 层满血，函数自己会跳过）
-      const usedNow = FACTION_TUNING.combatHealPills ? consumeHealPillsOf(allies, healStock) : []
+      // 词条新制 M4 第 2 批：触发线 = 70% + 桂冈 u_heal_pill_threshold 通道（与秘境同口径）
+      const usedNow = FACTION_TUNING.combatHealPills
+        ? consumeHealPillsOf(allies, healStock, {
+            thresholdPct: healPillThresholdOf(this.gangTraitBonusOf?.('u_heal_pill_threshold'))
+          })
+        : []
       for (const entry of usedNow) {
         const at = consumedMap.get(entry.itemId)
         if (at) at.count += entry.count

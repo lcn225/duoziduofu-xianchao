@@ -151,67 +151,67 @@
                         <n-divider>战斗属性</n-divider>
                         <n-descriptions bordered :column="3">
                           <n-descriptions-item label="暴击率">
-                            {{ (playerStore.combatAttributes.critRate * 100).toFixed(1) }}%
+                            {{ (playerStore.combatRateStats.critRate * 100).toFixed(1) }}%
                           </n-descriptions-item>
                           <n-descriptions-item label="连击率">
-                            {{ (playerStore.combatAttributes.comboRate * 100).toFixed(1) }}%
+                            {{ (playerStore.combatRateStats.comboRate * 100).toFixed(1) }}%
                           </n-descriptions-item>
                           <n-descriptions-item label="反击率">
-                            {{ (playerStore.combatAttributes.counterRate * 100).toFixed(1) }}%
+                            {{ (playerStore.combatRateStats.counterRate * 100).toFixed(1) }}%
                           </n-descriptions-item>
                           <n-descriptions-item label="眩晕率">
-                            {{ (playerStore.combatAttributes.stunRate * 100).toFixed(1) }}%
+                            {{ (playerStore.combatRateStats.stunRate * 100).toFixed(1) }}%
                           </n-descriptions-item>
                           <n-descriptions-item label="闪避率">
-                            {{ (playerStore.combatAttributes.dodgeRate * 100).toFixed(1) }}%
+                            {{ (playerStore.combatRateStats.dodgeRate * 100).toFixed(1) }}%
                           </n-descriptions-item>
                           <n-descriptions-item label="吸血率">
-                            {{ (playerStore.combatAttributes.vampireRate * 100).toFixed(1) }}%
+                            {{ (playerStore.combatRateStats.vampireRate * 100).toFixed(1) }}%
                           </n-descriptions-item>
                         </n-descriptions>
                         <n-divider>战斗抗性</n-divider>
                         <n-descriptions bordered :column="3">
                           <n-descriptions-item label="抗暴击">
-                            {{ (playerStore.combatResistance.critResist * 100 || 0).toFixed(1) }}%
+                            {{ (playerStore.combatRateStats.critResist * 100 || 0).toFixed(1) }}%
                           </n-descriptions-item>
                           <n-descriptions-item label="抗连击">
-                            {{ (playerStore.combatResistance.comboResist * 100 || 0).toFixed(1) }}%
+                            {{ (playerStore.combatRateStats.comboResist * 100 || 0).toFixed(1) }}%
                           </n-descriptions-item>
                           <n-descriptions-item label="抗反击">
-                            {{ (playerStore.combatResistance.counterResist * 100 || 0).toFixed(1) }}%
+                            {{ (playerStore.combatRateStats.counterResist * 100 || 0).toFixed(1) }}%
                           </n-descriptions-item>
                           <n-descriptions-item label="抗眩晕">
-                            {{ (playerStore.combatResistance.stunResist * 100 || 0).toFixed(1) }}%
+                            {{ (playerStore.combatRateStats.stunResist * 100 || 0).toFixed(1) }}%
                           </n-descriptions-item>
                           <n-descriptions-item label="抗闪避">
-                            {{ (playerStore.combatResistance.dodgeResist * 100 || 0).toFixed(1) }}%
+                            {{ (playerStore.combatRateStats.dodgeResist * 100 || 0).toFixed(1) }}%
                           </n-descriptions-item>
                           <n-descriptions-item label="抗吸血">
-                            {{ (playerStore.combatResistance.vampireResist * 100 || 0).toFixed(1) }}%
+                            {{ (playerStore.combatRateStats.vampireResist * 100 || 0).toFixed(1) }}%
                           </n-descriptions-item>
                         </n-descriptions>
                         <n-divider>特殊属性</n-divider>
                         <n-descriptions bordered :column="4">
                           <n-descriptions-item label="强化治疗">
-                            {{ (playerStore.specialAttributes.healBoost * 100 || 0).toFixed(1) }}%
+                            {{ (playerStore.combatRateStats.healBoost * 100 || 0).toFixed(1) }}%
                           </n-descriptions-item>
                           <n-descriptions-item label="强化爆伤">
-                            {{ (playerStore.specialAttributes.critDamageBoost * 100 || 0).toFixed(1) }}%
+                            {{ (playerStore.combatRateStats.critDamageBoost * 100 || 0).toFixed(1) }}%
                           </n-descriptions-item>
                           <n-descriptions-item label="弱化爆伤">
-                            {{ (playerStore.specialAttributes.critDamageReduce * 100 || 0).toFixed(1) }}%
+                            {{ (playerStore.combatRateStats.critDamageReduce * 100 || 0).toFixed(1) }}%
                           </n-descriptions-item>
                           <n-descriptions-item label="最终增伤">
-                            {{ (playerStore.specialAttributes.finalDamageBoost * 100 || 0).toFixed(1) }}%
+                            {{ (playerStore.combatRateStats.finalDamageBoost * 100 || 0).toFixed(1) }}%
                           </n-descriptions-item>
                           <n-descriptions-item label="最终减伤">
-                            {{ (playerStore.specialAttributes.finalDamageReduce * 100 || 0).toFixed(1) }}%
+                            {{ (playerStore.combatRateStats.finalDamageReduce * 100 || 0).toFixed(1) }}%
                           </n-descriptions-item>
                           <n-descriptions-item label="战斗属性提升">
-                            {{ (playerStore.specialAttributes.combatBoost * 100 || 0).toFixed(1) }}%
+                            {{ (playerStore.combatRateStats.combatBoost * 100 || 0).toFixed(1) }}%
                           </n-descriptions-item>
                           <n-descriptions-item label="战斗抗性提升">
-                            {{ (playerStore.specialAttributes.resistanceBoost * 100 || 0).toFixed(1) }}%
+                            {{ (playerStore.combatRateStats.resistanceBoost * 100 || 0).toFixed(1) }}%
                           </n-descriptions-item>
                         </n-descriptions>
                     </div>

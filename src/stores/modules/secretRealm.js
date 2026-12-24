@@ -18,6 +18,7 @@ import {
   clampStartFloor,
   difficultyProgressOf,
   emptyLoot,
+  healPillThresholdOf,
   mergeLoot,
   runSegment,
   shrineBonuses,
@@ -178,9 +179,7 @@ export const actions = {
         damage: this.combatPanel.attack,
         defense: this.totalDefense,
         speed: this.combatPanel.speed,
-        ...this.combatAttributes,
-        ...this.combatResistance,
-        ...this.specialAttributes
+        ...this.combatRateStats
       }
     }
   },
@@ -306,7 +305,9 @@ export const actions = {
       bossFirstClears: this.secretRealm.bossFirstClears,
       rng,
       // B11-a3：消耗品从背包直读（不预扣），实扣在 applySecretRealmSegment 里落账
-      consumables: this.secretRealmConsumableStock
+      consumables: this.secretRealmConsumableStock,
+      // 词条新制 M4 第 2 批（2026-12-24）：回血丹阈值 = 70% + 桂冈 u_heal_pill_threshold 通道
+      healPillThresholdPct: healPillThresholdOf(this.gangTraitBonusOf?.('u_heal_pill_threshold'))
     })
     if (!silent) pendingFrames = segment.frames
 

@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
+  COMBAT_RATE_CHANNEL_MAP,
   FILLER_BY_ID,
   PRIMARY_BY_ID,
   PRIMARY_TRAITS,
@@ -35,6 +36,7 @@ import {
   applyTraitSoftCapOf,
   buildRobbedTraitRecordOf,
   effectiveTraitBonusOf,
+  mergeGangCombatRatesOf,
   summarizeChildTraitSetOf,
   isFillerSecondaryOf,
   isPrimaryTraitOf,
@@ -74,7 +76,11 @@ import {
   rollTraitList,
   rollWashedProfileOf
 } from '../src/plugins/innerCourt.js'
-import { buildOffspringUnit } from '../src/plugins/secretRealm.js'
+import {
+  buildOffspringUnit,
+  consumeHealPillsOf,
+  healPillThresholdOf
+} from '../src/plugins/secretRealm.js'
 import { offspringPanelOf } from '../src/plugins/offspringEquipment.js'
 import { TRAIT_CATALOG, newOffspring } from '../src/plugins/innerCourtData.js'
 import { buildInitialPractice } from '../src/plugins/cultivationData.js'
@@ -1039,8 +1045,95 @@ check(
 )
 check(
   'M4-1·attributes.combatPanel 已乘 (1 + 桂冈 u_combat)',
-  /gangTraitBonusOf\?\.\('u_combat'\)/.test(attributesSrc),
+  /(?:gangTraitBonusOf\?\.\(|bonusOf\()'u_combat'\)/.test(attributesSrc),
   true
+)
+
+// ================= M4 第 2 批：战斗面板细项（19 战斗% / 四维 / 回血丹阈值，2026-12-24） =================
+const rateKeys = Object.keys(COMBAT_RATE_CHANNEL_MAP)
+const RATE_FIELDS_19 = [
+  'critRate', 'critDamageBoost', 'comboRate', 'counterRate', 'stunRate', 'dodgeRate', 'vampireRate',
+  'critResist', 'comboResist', 'counterResist', 'stunResist', 'dodgeResist', 'vampireResist',
+  'healBoost', 'critDamageReduce', 'finalDamageBoost', 'finalDamageReduce', 'combatBoost', 'resistanceBoost'
+]
+check(
+  'M4-2·战斗百分比通道映射 19 条，键集与 PERCENT_FIELDS 一致、全部命中 pp 级 gang 有用二级',
+  [
+    rateKeys.length,
+    RATE_FIELDS_19.every(k => rateKeys.includes(k)),
+    rateKeys.every(k => {
+      const e = USEFUL_BY_ID[COMBAT_RATE_CHANNEL_MAP[k]]
+      return !!e && e.unit === 'pp' && e.channel === COMBAT_RATE_CHANNEL_MAP[k] && e.target === 'gang'
+    })
+  ],
+  [19, true, true]
+)
+const rateBase = { critRate: 0.05, finalDamageBoost: 0.1, other: 1 }
+const rateMerged = mergeGangCombatRatesOf(rateBase, {
+  u_crit_rate: { value: 0.02 },
+  u_final_damage_boost: { value: 0.03 },
+  u_cultivation: { value: 0.5 }
+})
+check(
+  'M4-2·mergeGangCombatRatesOf：只加映射内通道（critRate 0.05→0.07 / finalDamageBoost 0.1→0.13），入参不被改',
+  [r6(rateMerged.critRate), r6(rateMerged.finalDamageBoost), rateMerged.other, rateBase.critRate],
+  [0.07, 0.13, 1, 0.05]
+)
+check(
+  'M4-2·mergeGangCombatRatesOf：非战斗通道不加；无通道时原值不变',
+  [
+    mergeGangCombatRatesOf(rateBase, { u_cultivation: { value: 0.5 } }).critRate,
+    mergeGangCombatRatesOf(rateBase, {}).finalDamageBoost
+  ],
+  [0.05, 0.1]
+)
+check(
+  'M4-2·healPillThresholdOf：无词条 0.7 / +15pp→0.85 / 超量夹在 0.95',
+  [healPillThresholdOf(0), healPillThresholdOf(0.15), healPillThresholdOf(0.5)].map(r6),
+  [0.7, 0.85, 0.95]
+)
+const pillCheckOf = (hp, thresholdPct) => {
+  const unit = { alive: true, withdrawn: false, stats: { maxHealth: 100, health: 100 }, currentHealth: hp }
+  const stock = {
+    heal: [
+      { itemId: 'heal1', baseId: 'heal1', name: '回血丹', tier: 1, effect: { type: 'recover', value: 0.3 }, remaining: 1 }
+    ]
+  }
+  consumeHealPillsOf([unit], stock, { thresholdPct })
+  return [unit.currentHealth, stock.heal[0].remaining]
+}
+check(
+  'M4-2·回血丹阈值 0.8：75% 血吃 1 粒回满（默认 0.7 不吃）',
+  [pillCheckOf(75, 0.8), pillCheckOf(75, 0.7)],
+  [[100, 0], [75, 1]]
+)
+const attributesSrc2 = readFileSync(join(root, 'src/stores/modules/attributes.js'), 'utf8')
+const secretRealmPluginSrc = readFileSync(join(root, 'src/plugins/secretRealm.js'), 'utf8')
+const secretRealmStoreSrc = readFileSync(join(root, 'src/stores/modules/secretRealm.js'), 'utf8')
+const offlineStoreSrc = readFileSync(join(root, 'src/stores/modules/offline.js'), 'utf8')
+const factionStoreSrc = readFileSync(join(root, 'src/stores/modules/faction.js'), 'utf8')
+const appSrc = readFileSync(join(root, 'src/App.vue'), 'utf8')
+check(
+  'M4-2·接线：combatRateStats 读 gangTraitRawByChannel；快照与顶栏都改读它；四维通道进 combatPanel',
+  [
+    /combatRateStats\(\)\s*\{\s*return mergeGangCombatRatesOf/.test(attributesSrc2) ||
+      /mergeGangCombatRatesOf\(\s*\{[^}]*combatAttributes[^}]*\},\s*this\.gangTraitRawByChannel\s*\)/.test(attributesSrc2),
+    ['u_max_health', 'u_damage', 'u_defense', 'u_speed'].every(ch => attributesSrc2.includes(`'${ch}'`)),
+    /\.\.\.this\.combatRateStats/.test(secretRealmStoreSrc),
+    appSrc.includes('playerStore.combatRateStats.')
+  ],
+  [true, true, true, true]
+)
+check(
+  'M4-2·接线：回血丹阈值（秘境在线 / 离线 / 飞鹰阁三处传 healPillThresholdPct 或 thresholdPct）',
+  [
+    /healPillThresholdPct\s*=\s*HEAL_PILL_TUNING\.thresholdPct/.test(secretRealmPluginSrc),
+    /consumeHealPillsOf\(allies, consumableStock, \{ thresholdPct: healPillThresholdPct \}\)/.test(secretRealmPluginSrc),
+    /healPillThresholdPct:\s*healPillThresholdOf\(this\.gangTraitBonusOf\?\.\('u_heal_pill_threshold'\)\)/.test(secretRealmStoreSrc),
+    /healPillThresholdPct:\s*healPillThresholdOf\(this\.gangTraitBonusOf\?\.\('u_heal_pill_threshold'\)\)/.test(offlineStoreSrc),
+    /thresholdPct:\s*healPillThresholdOf\(this\.gangTraitBonusOf\?\.\('u_heal_pill_threshold'\)\)/.test(factionStoreSrc)
+  ],
+  [true, true, true, true, true]
 )
 
 // ================= 十一、静态扫描 =================

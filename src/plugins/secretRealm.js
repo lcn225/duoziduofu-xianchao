@@ -866,6 +866,14 @@ export const HEAL_PILL_TUNING = {
 }
 
 /**
+ * 桂冈词条「回血丹阈值」（`u_heal_pill_threshold`，M4 第 2 批，2026-12-24）后的实际触发线：
+ * `HEAL_PILL_TUNING.thresholdPct + 词条通道值`（通道已按桂冈大境界套软上限，cap 15pp），
+ * 上限 95%（再高就永远「该吃」了，留 5% 口子给它偶尔硬扛）。无词条时恒为 0.7。
+ */
+export const healPillThresholdOf = (gangBonus = 0) =>
+  Math.min(0.95, HEAL_PILL_TUNING.thresholdPct + Math.max(num(gangBonus, 0), 0))
+
+/**
  * 层间自动服回血丹（2026-11-17 战斗模型批）。
  *
  * 每个**活着且在场**的单位：当前血量 ≤ `thresholdPct × 上限` 时吃 1 粒，
@@ -1359,7 +1367,16 @@ export const sweepLoot = (cap, rng = Math.random, tuning = TUNING, difficulty = 
  * @returns {{ run, frames, pendingBuff, loot, deaths, firstClears, consumed, result }}
  */
 export const runSegment = (
-  { run, partyBase = [], bossFirstClears = {}, rng = Math.random, tuning = TUNING, consumables = null } = {}
+  {
+    run,
+    partyBase = [],
+    bossFirstClears = {},
+    rng = Math.random,
+    tuning = TUNING,
+    consumables = null,
+    /** 词条新制 M4 第 2 批：回血丹触发线（缺省 = HEAL_PILL_TUNING.thresholdPct，见 `healPillThresholdOf`） */
+    healPillThresholdPct = HEAL_PILL_TUNING.thresholdPct
+  } = {}
 ) => {
   let floor = Math.max(Math.floor(num(run?.floor, 1)), 1)
   let highest = Math.max(num(run?.highestFloorReached, floor - 1), floor - 1)
@@ -1460,7 +1477,7 @@ export const runSegment = (
       return unit
     })
     const allies = applyConsumableEffectsOf(applyBuffIds(carried, buffs), settled.effects)
-    noteConsumed(consumeHealPillsOf(allies, consumableStock))
+    noteConsumed(consumeHealPillsOf(allies, consumableStock, { thresholdPct: healPillThresholdPct }))
     const enemy = applyEnemyConsumableEffectsOf(
       buildEnemy(floor, { difficulty, rng, tuning }),
       settled.effects

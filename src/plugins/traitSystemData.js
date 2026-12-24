@@ -489,3 +489,31 @@ export const TRAIT_CHANNELS = Object.fromEntries(
   ])
 )
 
+/**
+ * 战斗百分比通道 → 战斗属性字段（M4 第 2 批，2026-12-24）。
+ * 19 条 `u_*`（`unit: 'pp'`，A 级）与 `secretRealm.js` 的 `PERCENT_FIELDS` 一一对应；
+ * 数值已是小数（0.005 = +0.5pp），直接与 `combatAttributes` / `combatResistance` /
+ * `specialAttributes` 同名字段相加（不另起单位换算）。
+ */
+export const COMBAT_RATE_CHANNEL_MAP = {
+  critRate: 'u_crit_rate',
+  critDamageBoost: 'u_crit_damage',
+  comboRate: 'u_combo_rate',
+  counterRate: 'u_counter_rate',
+  stunRate: 'u_stun_rate',
+  dodgeRate: 'u_dodge_rate',
+  vampireRate: 'u_vampire_rate',
+  critResist: 'u_crit_resist',
+  comboResist: 'u_combo_resist',
+  counterResist: 'u_counter_resist',
+  stunResist: 'u_stun_resist',
+  dodgeResist: 'u_dodge_resist',
+  vampireResist: 'u_vampire_resist',
+  healBoost: 'u_heal_boost',
+  critDamageReduce: 'u_crit_damage_reduce',
+  finalDamageBoost: 'u_final_damage_boost',
+  finalDamageReduce: 'u_final_damage_reduce',
+  combatBoost: 'u_combat_boost',
+  resistanceBoost: 'u_resistance_boost'
+}
+

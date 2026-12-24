@@ -20,6 +20,8 @@ import {
   realmPanelMultiplierOf
 } from '../../plugins/stats.js'
 import { specialtyCoefForType } from '../../plugins/innerCourt.js'
+// 词条新制 M4 第 2 批（2026-12-24）：桂冈战斗百分比 19 条通道 → 战斗属性字段
+import { mergeGangCombatRatesOf } from '../../plugins/traitRoll.js'
 // P62：炼器产物是一条带 count 的堆，穿/脱要按「拆一件 / 还一件」处理
 import { gainInto, instanceOf, isStackable, nextInstanceIdOf, unitsOf } from '../../plugins/stacks.js'
 // P56-c：器诀的装备百分比（与专精词条**同一加区**，见 `artifactPanel`）
@@ -179,9 +181,11 @@ export const getters = {
   /**
    * 桂冈四属性**真值**（战斗、顶栏、秘境快照都读它）。
    *
-   * `= (本体 × 境界乘区 + 装备 + 灵宠 + 炼体) × (1 + 传承战力词条) × (1 + 桂冈词条战力) × (1 + 非心法功法)`
-   * —— 后三个是**三个乘区**（《装备系统》§十 + §15.5.4 B 类 + 词条新制 `u_combat`；
+   * `= (本体 × 境界乘区 + 装备 + 灵宠 + 炼体) × (1 + 传承战力词条) × (1 + 桂冈词条战力) × (1 + 非心法功法) × (1 + 对应四维通道)`
+   * —— 前四个是乘在四维上的**共同乘区**（《装备系统》§十 + §15.5.4 B 类 + 词条新制 `u_combat`；
    * 《功法系统》§5.4 第 2 条「跨系统乘算」）。非心法的四项已各自套过软上限（P56-c）。
+   * 词条新制 M4 第 2 批（2026-12-24）：四维各自再乘 `(1 + u_max_health / u_damage / u_defense / u_speed)`，
+   * 只影响对应那一维（生命 / 攻击 / 防御 / 速度）。
    */
   combatPanel() {
     const panel = playerPanel({
@@ -191,15 +195,36 @@ export const getters = {
       pet: this.activePet?.combatAttributes || {},
       body: this.bodyBonus
     })
-    const gangCombat = Number(this.gangTraitBonusOf?.('u_combat')) || 0
-    const combatMult = (1 + (Number(this.legacyCombatBonus) || 0)) * (1 + gangCombat)
+    const bonusOf = channel => Number(this.gangTraitBonusOf?.(channel)) || 0
+    const combatMult = (1 + (Number(this.legacyCombatBonus) || 0)) * (1 + bonusOf('u_combat'))
     const art = this.nonArtEffects || {}
+    // 四维单通道：各乘各的，缺省 0 → 乘 1（无词条行为与旧版完全一致）
+    const single = {
+      health: bonusOf('u_max_health'),
+      attack: bonusOf('u_damage'),
+      defense: bonusOf('u_defense'),
+      speed: bonusOf('u_speed')
+    }
     const artActive = art.attack || art.speed || art.health || art.defense
-    if (combatMult === 1 && !artActive) return panel
+    const singleActive = single.health || single.attack || single.defense || single.speed
+    if (combatMult === 1 && !artActive && !singleActive) return panel
     for (const key of Object.keys(panel)) {
-      panel[key] *= combatMult * (1 + (Number(art[key]) || 0))
+      panel[key] *= combatMult * (1 + (Number(art[key]) || 0)) * (1 + (single[key] || 0))
     }
     return panel
+  },
+
+  /**
+   * 战斗百分比真值（基础三组 + 桂冈词条 19 条通道，M4 第 2 批，2026-12-24）。
+   * 基础值 = state 的 `combatAttributes` / `combatResistance` / `specialAttributes`（三组键互不重名）；
+   * 词条按 `COMBAT_RATE_CHANNEL_MAP` 逐字段加算（pp 已是小数，直接相加）。
+   * 秘境 / 飞鹰阁快照（`buildPlayerSnapshot`）与顶栏展示都读它 —— 别绕过它直读 state。
+   */
+  combatRateStats() {
+    return mergeGangCombatRatesOf(
+      { ...this.combatAttributes, ...this.combatResistance, ...this.specialAttributes },
+      this.gangTraitRawByChannel
+    )
   }
 }
 

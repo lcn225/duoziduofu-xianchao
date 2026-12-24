@@ -16,6 +16,7 @@
 //   · 岗位 6 条：+10% / 条，**同岗位 3 条封顶**（`maxStacks`）
 
 import {
+  COMBAT_RATE_CHANNEL_MAP,
   FILLER_BY_ID,
   PRIMARY_BY_ID,
   PRIMARY_TRAITS,
@@ -516,4 +517,19 @@ export const traitChannelValueTextOf = channelEntry => {
   const sign = value < 0 ? '−' : '+'
   const unit = channelEntry.unit === 'pp' ? 'pp' : '%'
   return `${sign}${(Math.abs(value) * 100).toFixed(1)}${unit}`
+}
+
+/**
+ * 战斗百分比通道 → 战斗属性字段合并（M4 第 2 批，2026-12-24）。
+ * `base` = `combatAttributes` / `combatResistance` / `specialAttributes` 合并后的基础值；
+ * `channels` = `gangTraitRawByChannel`（已按桂冈大境界套过软上限）。
+ * 只对 `COMBAT_RATE_CHANNEL_MAP` 的 19 个键加算，其余键原样带过（返回新对象，不改入参）。
+ */
+export const mergeGangCombatRatesOf = (base = {}, channels = {}) => {
+  const out = { ...(base || {}) }
+  for (const [key, channel] of Object.entries(COMBAT_RATE_CHANNEL_MAP)) {
+    const bonus = Number(channels?.[channel]?.value) || 0
+    if (bonus) out[key] = (Number(out[key]) || 0) + bonus
+  }
+  return out
 }
