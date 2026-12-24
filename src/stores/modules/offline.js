@@ -486,7 +486,7 @@ export const actions = {
       const per = Math.max(timeCostDaysOf(cap), 1)
       const sweeps = Math.floor(spanDays / per)
       for (let i = 0; i < sweeps; i += 1) {
-        const loot = sweepLoot(cap, Math.random, SECRET_TUNING, difficulty)
+        const loot = sweepLoot(cap, Math.random, SECRET_TUNING, difficulty, this.secretRealmTraitBonus)
         this.applySecretRealmLoot(loot)
         // 残页没有可对齐的顶层计数，按批累进报告；其余资源走快照差
         absorbRewards(report, this.offlineLootRewards(loot), { only: ['craft_fragment'] })
@@ -571,7 +571,9 @@ export const actions = {
           // 拿旧快照会把同一批丹药重复算给后面几段。
           consumables: this.secretRealmConsumableStock,
           // 词条新制 M4 第 2 批：回血丹触发线，与在线同口径
-          healPillThresholdPct: healPillThresholdOf(this.gangTraitBonusOf?.('u_heal_pill_threshold'))
+          healPillThresholdPct: healPillThresholdOf(this.gangTraitBonusOf?.('u_heal_pill_threshold')),
+          // 词条新制 M4 第 10 批：秘境产出 / 肉鸽 8 条，与在线同口径
+          bonus: this.secretRealmTraitBonus
         })
         this.secretRealm.run = segment.run
         run = segment.run

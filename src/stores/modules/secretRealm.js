@@ -20,6 +20,7 @@ import {
   emptyLoot,
   healPillThresholdOf,
   mergeLoot,
+  realmTraitBonusOf,
   runSegment,
   shrineBonuses,
   sweepLimitOf,
@@ -163,6 +164,10 @@ export const getters = {
       .map(item => (active?.id && item.id === active.id ? active : item))
     if (active && active.id && !list.some(p => p.id === active.id)) list.push(active)
     return list
+  },
+  /** 桂冈抢夺词条对秘境产出 / 肉鸽 8 条通道的加成（一次取表、已套软上限；无词条时全 0） */
+  secretRealmTraitBonus() {
+    return realmTraitBonusOf(this.gangTraitRawByChannel)
   }
 }
 
@@ -307,7 +312,9 @@ export const actions = {
       // B11-a3：消耗品从背包直读（不预扣），实扣在 applySecretRealmSegment 里落账
       consumables: this.secretRealmConsumableStock,
       // 词条新制 M4 第 2 批（2026-12-24）：回血丹阈值 = 70% + 桂冈 u_heal_pill_threshold 通道
-      healPillThresholdPct: healPillThresholdOf(this.gangTraitBonusOf?.('u_heal_pill_threshold'))
+      healPillThresholdPct: healPillThresholdOf(this.gangTraitBonusOf?.('u_heal_pill_threshold')),
+      // 词条新制 M4 第 10 批（2026-12-24）：秘境产出 / 肉鸽 8 条（缺省全 0 走旧路径）
+      bonus: this.secretRealmTraitBonus
     })
     if (!silent) pendingFrames = segment.frames
 
@@ -605,7 +612,7 @@ export const actions = {
     // 否则会把这几天当成「今天已经过去」补算一遍。
     this.resetDayLoop()
     this.applySecretRealmLoot(
-      sweepLoot(cap, Math.random, TUNING, this.secretRealm.difficulty)
+      sweepLoot(cap, Math.random, TUNING, this.secretRealm.difficulty, this.secretRealmTraitBonus)
     )
     this.secretRealm.stats.sweeps += 1
     this.dungeonTotalRuns += 1

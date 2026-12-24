@@ -86,9 +86,17 @@ import {
 import { routePracticeSecondsOf, maxPracticeSecondsOf } from '../src/plugins/practicePace.js'
 import { QI_ART_MAP } from '../src/plugins/cultivationData.js'
 import {
+  EMPTY_REALM_BONUS,
+  buffWeightsOf,
   buildOffspringUnit,
   consumeHealPillsOf,
-  healPillThresholdOf
+  healPillThresholdOf,
+  normalizeRealmBonusOf,
+  pickBuffOptions,
+  realmTraitBonusOf,
+  rollFloorLoot,
+  scaleRealmCountOf,
+  sweepLoot
 } from '../src/plugins/secretRealm.js'
 import { offspringPanelOf } from '../src/plugins/offspringEquipment.js'
 import { TRAIT_CATALOG, newOffspring } from '../src/plugins/innerCourtData.js'
@@ -2329,6 +2337,204 @@ check(
     /buyRateWithBonusOf\(shopBonuses\.value\.exchange\)/.test(shopViewSrc9)
   ],
   [true, true, true, true, true, true, true, true, true, true, true, true, 4, true, true, true, true, true, true]
+)
+
+// ================= 十i、M4 第 10 批 A：秘境产出 / 肉鸽 B 8 条（2026-12-24，R103）=================
+const M4_B10A_MAP = {
+  spiritual: 'u_realm_spiritual',
+  plants: 'u_realm_plants',
+  refine: 'u_realm_refine',
+  fragment: 'u_realm_fragment',
+  chest: 'u_realm_chest',
+  firstClear: 'u_realm_first_clear',
+  sweep: 'u_realm_sweep',
+  rogueQuality: 'u_rogue_quality'
+}
+const M4_B10A_IDS = Object.values(M4_B10A_MAP)
+check(
+  'M4-10A·八通道元数据：全为 B 级 gang / softCap / pct / dir=1，cap 1×7 + 0.5，m 0.02×7 + 0.01，缺省全 0',
+  [
+    M4_B10A_IDS.every(id => {
+      const e = USEFUL_BY_ID[id]
+      return e && e.channel === id && e.target === 'gang' && e.cost === 'B' && e.softCap === true && e.unit === 'pct' && e.dir === 1
+    }),
+    M4_B10A_IDS.map(id => USEFUL_BY_ID[id].cap),
+    M4_B10A_IDS.map(id => USEFUL_BY_ID[id].m),
+    Object.keys(EMPTY_REALM_BONUS).every(k => EMPTY_REALM_BONUS[k] === 0)
+  ],
+  [
+    true,
+    [1, 1, 1, 1, 1, 1, 1, 0.5],
+    [0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.01],
+    true
+  ]
+)
+const gangB10A = summarizeGangRobbedTraitsOf(
+  robRecs(M4_B10A_IDS.map(id => [id, 20])),
+  { realmTier: 'qi' }
+).channels
+check(
+  'M4-10A·桂冈侧软上限：20 条各自收敛（33.0×7 + 16.5%）',
+  M4_B10A_IDS.map(id => p1(gangB10A[id].value)),
+  [33.0, 33.0, 33.0, 33.0, 33.0, 33.0, 33.0, 16.5]
+)
+check(
+  'M4-10A·归一化 normalizeRealmBonusOf：夹进 cap（spiritual 2→1 / rogueQuality 9→0.5）、负值归 0、脏值归 0、缺省全 0',
+  [
+    normalizeRealmBonusOf({ spiritual: 2, rogueQuality: 9, plants: -1, chest: 'x' }),
+    normalizeRealmBonusOf()
+  ],
+  [
+    { spiritual: 1, plants: 0, refine: 0, fragment: 0, chest: 0, firstClear: 0, sweep: 0, rogueQuality: 0.5 },
+    { spiritual: 0, plants: 0, refine: 0, fragment: 0, chest: 0, firstClear: 0, sweep: 0, rogueQuality: 0 }
+  ]
+)
+let rngTouched10a = false
+check(
+  'M4-10A·整数无偏取整 scaleRealmCountOf：1 条 +50% 掷 0.49 得 2 / 掷 0.5 得 1；2 条 +50% 必 3；无加成不碰 rng',
+  [
+    scaleRealmCountOf(1, 0.5, () => 0.49),
+    scaleRealmCountOf(1, 0.5, () => 0.5),
+    scaleRealmCountOf(2, 0.5, () => 0.5),
+    scaleRealmCountOf(2, 0, () => { rngTouched10a = true; return 0.1 }),
+    scaleRealmCountOf(0, 1, () => 0.1),
+    rngTouched10a
+  ],
+  [2, 1, 3, 2, 0, false]
+)
+const rng99_10a = () => 0.99
+check(
+  'M4-10A·秘境灵石 spiritual：1 层 3 → +50% 5；10 层 Boss 22 → +33% 29',
+  [
+    rollFloorLoot(1, {}, rng99_10a).spiritual,
+    rollFloorLoot(1, { bonus: { spiritual: 0.5 } }, rng99_10a).spiritual,
+    rollFloorLoot(10, { kind: 'boss' }, rng99_10a).spiritual,
+    rollFloorLoot(10, { kind: 'boss', bonus: { spiritual: 0.33 } }, rng99_10a).spiritual
+  ],
+  [3, 5, 22, 29]
+)
+check(
+  'M4-10A·秘境灵草 plants：掉 2 株 → +50% 必 3；+33% 掷 0.5 得 3、掷 0.8 仍 2',
+  [
+    rollFloorLoot(1, {}, rngSeq([0.1, 0.9, 0.9])).plants,
+    rollFloorLoot(1, { bonus: { plants: 0.5 } }, rngSeq([0.1, 0.9, 0.5, 0.9])).plants,
+    rollFloorLoot(1, { bonus: { plants: 0.33 } }, rngSeq([0.1, 0.9, 0.5, 0.9])).plants,
+    rollFloorLoot(1, { bonus: { plants: 0.33 } }, rngSeq([0.1, 0.9, 0.8, 0.9])).plants
+  ],
+  [2, 3, 3, 2]
+)
+check(
+  'M4-10A·秘境残页 fragment：掉率 0.1 → +50% 0.15，rng 0.12 由不中变中',
+  [
+    rollFloorLoot(1, {}, rngSeq([0.9, 0.12])).craftFragments,
+    rollFloorLoot(1, { bonus: { fragment: 0.5 } }, rngSeq([0.9, 0.12])).craftFragments
+  ],
+  [0, 1]
+)
+check(
+  'M4-10A·炼器石 refine / 宝匣 chest：Boss 层各 1 → +50% 掷 0.4 各得 2；宝匣 pick 加成不变（难度 1 第 10 层 +0）',
+  [
+    rollFloorLoot(10, { kind: 'boss' }, rng99_10a).refinementStones,
+    rollFloorLoot(10, { kind: 'boss', bonus: { refine: 0.5 } }, rngSeq([0.4, 0.99, 0.99])).refinementStones,
+    rollFloorLoot(10, { kind: 'boss' }, rng99_10a).chests,
+    rollFloorLoot(10, { kind: 'boss', bonus: { chest: 0.5 } }, rngSeq([0.4, 0.99, 0.99])).chests,
+    rollFloorLoot(10, { kind: 'boss', bonus: { chest: 0.5 } }, rngSeq([0.4, 0.99, 0.99])).chestBonusPicks
+  ],
+  [1, 2, 1, 2, 0]
+)
+check(
+  'M4-10A·首破 firstClear：10 层 Boss 首破灵石 240（+常规 22 = 262）→ +50% 360（+22 = 382）；首破炼器石 5→7（+常规 1 = 8）、首破灵草 2→3',
+  [
+    rollFloorLoot(10, { kind: 'boss', firstClear: true, difficulty: 1 }, rng99_10a).spiritual,
+    rollFloorLoot(10, { kind: 'boss', firstClear: true, difficulty: 1, bonus: { firstClear: 0.5 } }, rngSeq([0.99])).spiritual,
+    rollFloorLoot(10, { kind: 'boss', firstClear: true, difficulty: 1, bonus: { firstClear: 0.5 } }, rngSeq([0.99])).refinementStones,
+    rollFloorLoot(10, { kind: 'boss', firstClear: true, difficulty: 1, bonus: { firstClear: 0.5 } }, rngSeq([0.99])).plants
+  ],
+  [262, 382, 8, 3]
+)
+const sweepBase10a = sweepLoot(10, rng99_10a)
+const sweepBonus10a = sweepLoot(10, rng99_10a, undefined, 1, { sweep: 0.5 })
+const sweepSpirit10a = sweepLoot(10, rng99_10a, undefined, 1, { spiritual: 0.5 })
+check(
+  'M4-10A·扫荡 sweep：10 层扫荡 88 灵石 / 2 炼器石 / 2 宝匣 → +50% = 132 / 3 / 3；逐层 spiritual +50% 同享（88 → 134，炼器石仍 2）',
+  [
+    sweepBase10a.spiritual, sweepBase10a.refinementStones, sweepBase10a.chests,
+    sweepBonus10a.spiritual, sweepBonus10a.refinementStones, sweepBonus10a.chests,
+    sweepSpirit10a.spiritual, sweepSpirit10a.refinementStones
+  ],
+  [88, 2, 2, 132, 3, 3, 134, 2]
+)
+const rd4_10a = v => Math.round(v * 1e6) / 1e6
+const wArr10a = w => [rd4_10a(w.common), rd4_10a(w.rare), rd4_10a(w.epic)]
+check(
+  'M4-10A·肉鸽品质上移 rogueQuality：非普通 ×(1+b)、普通补差使总和 1 —— 1 层 +50% {0.55,0.375,0.075}；5 层 +10% {0.45,0.385,0.165}；10 层 +50% {0.25,0.45,0.3}；默认不变',
+  [
+    wArr10a(buffWeightsOf(1, 0.5)),
+    wArr10a(buffWeightsOf(5, 0.1)),
+    wArr10a(buffWeightsOf(10, 0.5)),
+    wArr10a(buffWeightsOf(1, 0)),
+    Object.values(buffWeightsOf(1, 0.5)).reduce((a, b) => a + b, 0)
+  ],
+  [
+    [0.55, 0.375, 0.075],
+    [0.45, 0.385, 0.165],
+    [0.25, 0.45, 0.3],
+    [0.7, 0.25, 0.05],
+    1
+  ]
+)
+check(
+  'M4-10A·pickBuffOptions：同 rng 0.56，1 层默认出普通 / +50% 上移成稀有；rng 0.99 +50% 出史诗',
+  [
+    pickBuffOptions(1, rngSeq([0.56, 0]), 0)[0].quality,
+    pickBuffOptions(1, rngSeq([0.56, 0]), 0.5)[0].quality,
+    pickBuffOptions(1, rngSeq([0.99, 0]), 0.5)[0].quality
+  ],
+  ['common', 'rare', 'epic']
+)
+const realmBonusChannels10a = {
+  u_realm_spiritual: { value: 0.33 },
+  u_realm_plants: { value: 0.1 },
+  u_realm_refine: { value: 0.2 },
+  u_realm_fragment: { value: 0.3 },
+  u_realm_chest: { value: 0.4 },
+  u_realm_first_clear: { value: 0.5 },
+  u_realm_sweep: { value: 0.6 },
+  u_rogue_quality: { value: 0.165 },
+  u_cultivation: { value: 0.9 }
+}
+check(
+  'M4-10A·realmTraitBonusOf：8 条一次读出、忽略非秘境通道；无词条 / 缺省全 0',
+  [
+    realmTraitBonusOf(realmBonusChannels10a),
+    realmTraitBonusOf(),
+    realmTraitBonusOf({ u_realm_spiritual: { value: -0.2 } })
+  ],
+  [
+    { spiritual: 0.33, plants: 0.1, refine: 0.2, fragment: 0.3, chest: 0.4, firstClear: 0.5, sweep: 0.6, rogueQuality: 0.165 },
+    { spiritual: 0, plants: 0, refine: 0, fragment: 0, chest: 0, firstClear: 0, sweep: 0, rogueQuality: 0 },
+    { spiritual: 0, plants: 0, refine: 0, fragment: 0, chest: 0, firstClear: 0, sweep: 0, rogueQuality: 0 }
+  ]
+)
+const realmPluginSrc10a = readFileSync(join(root, 'src/plugins/secretRealm.js'), 'utf8')
+const realmStoreSrc10a = readFileSync(join(root, 'src/stores/modules/secretRealm.js'), 'utf8')
+const offlineStoreSrc10a = readFileSync(join(root, 'src/stores/modules/offline.js'), 'utf8')
+const offlineSimSrc10a = readFileSync(join(root, 'src/plugins/offlineSimulation.js'), 'utf8')
+check(
+  'M4-10A·接线：8 条通道落进 rollFloorLoot / sweepLoot / pickBuffOptions / runSegment，在线 + 离线扫荡 + 离线续跑三路同口径',
+  [
+    /bonus = EMPTY_REALM_BONUS/.test(realmPluginSrc10a),
+    /normalizeRealmBonusOf/.test(realmPluginSrc10a),
+    /rollFloorLoot\(floor, \{ kind, firstClear, difficulty, bonus: realmBonus \}, rng, tuning\)/.test(realmPluginSrc10a),
+    /pickBuffOptions\(floor, rng, realmBonus\.rogueQuality\)/.test(realmPluginSrc10a),
+    /secretRealmTraitBonus\(\) \{\s*return realmTraitBonusOf\(this\.gangTraitRawByChannel\)/.test(realmStoreSrc10a),
+    realmStoreSrc10a.includes(`bonus: this.secretRealmTraitBonus`),
+    /sweepLoot\(cap, Math\.random, TUNING, this\.secretRealm\.difficulty, this\.secretRealmTraitBonus\)/.test(realmStoreSrc10a),
+    /sweepLoot\(cap, Math\.random, SECRET_TUNING, difficulty, this\.secretRealmTraitBonus\)/.test(offlineStoreSrc10a),
+    offlineStoreSrc10a.includes(`bonus: this.secretRealmTraitBonus`),
+    /runSegment\(\{ run, partyBase, bossFirstClears, rng, tuning, consumables, healPillThresholdPct, bonus \}\)/.test(offlineSimSrc10a)
+  ],
+  [true, true, true, true, true, true, true, true, true, true]
 )
 
 // ================= 十一、静态扫描 =================

@@ -1212,11 +1212,83 @@ export const buffListOf = ids => (ids || []).map(buffInfoOf).filter(Boolean)
 
 const QUALITY_RANK = { common: 1, rare: 2, epic: 3 }
 
-const buffWeightsOf = floor => {
+/** 桂冈抢夺词条 → 秘境产出 / 肉鸽 B 级 8 通道（M4 第 10 批，R103） */
+export const REALM_BONUS_CHANNELS = Object.freeze({
+  spiritual: 'u_realm_spiritual',
+  plants: 'u_realm_plants',
+  refine: 'u_realm_refine',
+  fragment: 'u_realm_fragment',
+  chest: 'u_realm_chest',
+  firstClear: 'u_realm_first_clear',
+  sweep: 'u_realm_sweep',
+  rogueQuality: 'u_rogue_quality'
+})
+
+/** 从桂冈通道汇总表（`gangTraitRawByChannel`）取秘境 8 条加成；无词条 / 缺省全 0 */
+export const realmTraitBonusOf = (rawByChannel = {}) => {
+  const ch = rawByChannel || {}
+  const out = {}
+  for (const [key, id] of Object.entries(REALM_BONUS_CHANNELS)) {
+    out[key] = Math.max(Number(ch[id]?.value) || 0, 0)
+  }
+  return out
+}
+
+/** 词条新制 M4 第 10 批（2026-12-24，R103）：秘境产出 / 肉鸽 8 条桂冈通道的缺省值（全 0 = 旧行为逐位不变） */
+export const EMPTY_REALM_BONUS = Object.freeze({
+  spiritual: 0,
+  plants: 0,
+  refine: 0,
+  fragment: 0,
+  chest: 0,
+  firstClear: 0,
+  sweep: 0,
+  rogueQuality: 0
+})
+
+/** 归一化秘境词条加成：各通道夹进自身 cap（缺省 / 脏值 → 0，缺省对象全 0） */
+export const normalizeRealmBonusOf = (bonus = {}) => {
+  const b = bonus || {}
+  const pct = key => clamp(num(b[key]), 0, 1)
+  return {
+    spiritual: pct('spiritual'),
+    plants: pct('plants'),
+    refine: pct('refine'),
+    fragment: pct('fragment'),
+    chest: pct('chest'),
+    firstClear: pct('firstClear'),
+    sweep: pct('sweep'),
+    rogueQuality: clamp(num(b.rogueQuality), 0, 0.5)
+  }
+}
+
+/**
+ * 整数数量 ×(1 + bonus) 的无偏取整：整数部分照给、小数部分按 rng 掷一次补 1。
+ * `bonus <= 0` 或结果恰为整数时**不掷 rng** —— 无词条 / 缺省时随机序列与旧版逐位一致。
+ */
+export const scaleRealmCountOf = (count, bonus = 0, rng = Math.random) => {
+  const base = Math.max(Math.floor(num(count, 0)), 0)
+  const b = clamp(num(bonus), 0, 1)
+  if (b <= 0 || base <= 0) return base
+  const v = base * (1 + b)
+  const whole = Math.floor(v)
+  const frac = v - whole
+  return frac > 0 ? whole + (num(rng(), 0) < frac ? 1 : 0) : whole
+}
+
+export const buffWeightsOf = (floor, qualityBonus = 0) => {
   const f = Math.max(Math.floor(num(floor, 1)), 1)
-  if (f % 10 === 0) return { common: 0.5, rare: 0.3, epic: 0.2 }
-  if (f % 5 === 0) return { common: 0.5, rare: 0.35, epic: 0.15 }
-  return { common: 0.7, rare: 0.25, epic: 0.05 }
+  const base = f % 10 === 0
+    ? { common: 0.5, rare: 0.3, epic: 0.2 }
+    : f % 5 === 0
+      ? { common: 0.5, rare: 0.35, epic: 0.15 }
+      : { common: 0.7, rare: 0.25, epic: 0.05 }
+  const bonus = clamp(num(qualityBonus), 0, 0.5)
+  if (bonus <= 0) return base
+  // 肉鸽品质上移（u_rogue_quality）：稀有 / 史诗 ×(1 + bonus)，普通补足使总和恒 1
+  const rare = base.rare * (1 + bonus)
+  const epic = base.epic * (1 + bonus)
+  return { common: Math.max(1 - rare - epic, 0), rare, epic }
 }
 
 const rollQuality = (weights, rng) => {
@@ -1229,9 +1301,12 @@ const rollQuality = (weights, rng) => {
   return 'common'
 }
 
-/** 3 选 1。返回纯描述对象（不带 effect），方便存进存档 */
-export const pickBuffOptions = (floor, rng = Math.random) => {
-  const weights = buffWeightsOf(floor)
+/**
+ * 3 选 1。返回纯描述对象（不带 effect），方便存进存档。
+ * `qualityBonus`（词条 M4 第 10 批）：`u_rogue_quality` 肉鸽品质上移，缺省 0 = 旧权重。
+ */
+export const pickBuffOptions = (floor, rng = Math.random, qualityBonus = 0) => {
+  const weights = buffWeightsOf(floor, qualityBonus)
   const options = []
   let guard = 0
   while (options.length < 3 && guard < 30) {
@@ -1326,36 +1401,45 @@ export const mergeLoot = (target, add) => {
  */
 export const rollFloorLoot = (
   floor,
-  { kind = 'normal', firstClear = false, difficulty = 1 } = {},
+  { kind = 'normal', firstClear = false, difficulty = 1, bonus = EMPTY_REALM_BONUS } = {},
   rng = Math.random,
   tuning = TUNING
 ) => {
+  const b = normalizeRealmBonusOf(bonus)
   const f = Math.max(Math.floor(num(floor, 1)), 1)
   const mult = kind === 'bigBoss' ? 3 : kind === 'boss' ? 2 : 1
   const divisor = Math.max(num(tuning.rewards.spiritualDivisor, 9), 1)
   const loot = emptyLoot()
-  loot.spiritual = Math.round(
+  const baseSpiritual = Math.round(
     ((num(tuning.rewards.spiritualBase) + f * num(tuning.rewards.spiritualPerFloor)) * mult) /
       divisor
   )
+  // `u_realm_spiritual` 秘境灵石：只乘常规层产出，不碰首破那笔（首破归 `u_realm_first_clear`）
+  loot.spiritual = Math.round(baseSpiritual * (1 + b.spiritual))
   if (kind !== 'normal') {
-    loot.refinementStones += num(tuning.rewards.bossRefinement)
-    loot.chests += Math.max(num(tuning.chest.perBossFloor, 1), 0)
+    loot.refinementStones += scaleRealmCountOf(num(tuning.rewards.bossRefinement), b.refine, rng)
+    loot.chests += scaleRealmCountOf(Math.max(num(tuning.chest.perBossFloor, 1), 0), b.chest, rng)
     loot.chestTier = chestTierOfDifficulty(difficulty)
     // P44 #8：段内位次 1–4 / 5–8 / 9–10 → +0 / +1 / +2（换阶重置）
     loot.chestBonusPicks = chestBonusPicksOf(difficulty, tuning)
   }
   if (num(rng(), 1) < num(tuning.rewards.herbChance)) {
-    loot.plants += 1 + Math.floor(num(rng(), 0) * Math.max(num(tuning.rewards.herbMax, 1), 1))
+    const rolled = 1 + Math.floor(num(rng(), 0) * Math.max(num(tuning.rewards.herbMax, 1), 1))
+    loot.plants += scaleRealmCountOf(rolled, b.plants, rng)
   }
-  if (num(rng(), 1) < num(tuning.rewards.fragmentChance)) loot.craftFragments += 1
+  // `u_realm_fragment` 秘境残页：抬掉率（cap +100% → 翻倍，封顶 1）
+  const fragmentChance = clamp(num(tuning.rewards.fragmentChance, 0) * (1 + b.fragment), 0, 1)
+  if (num(rng(), 1) < fragmentChance) loot.craftFragments += 1
   if (firstClear) {
     // 首破灵石随难度与层数递增：难度 1 第 5 层 = 220、难度 5 第 50 层 = 2,000
     const clearDifficulty = Math.max(Math.floor(num(difficulty, 1)), 1)
     const floorSpan = Math.max(num(tuning.floorsPerDifficulty, 50), 1)
-    loot.spiritual += Math.round(num(tuning.rewards.firstClearSpiritual) * clearDifficulty * (1 + f / floorSpan))
-    loot.refinementStones += num(tuning.rewards.firstClearRefinement)
-    loot.plants += num(tuning.rewards.firstClearHerbs)
+    const clearSpiritual = Math.round(
+      num(tuning.rewards.firstClearSpiritual) * clearDifficulty * (1 + f / floorSpan)
+    )
+    loot.spiritual += Math.round(clearSpiritual * (1 + b.firstClear))
+    loot.refinementStones += scaleRealmCountOf(num(tuning.rewards.firstClearRefinement), b.firstClear, rng)
+    loot.plants += scaleRealmCountOf(num(tuning.rewards.firstClearHerbs), b.firstClear, rng)
     loot.firstClear = true
   }
   return loot
@@ -1364,15 +1448,32 @@ export const rollFloorLoot = (
 /**
  * 扫荡：1..cap 的基础掉落之和，**永远不含首破、不含 50 层首杀**。
  * 宝匣按每个 Boss 层 1 个结算。
+ *
+ * @param bonus 词条 M4 第 10 批：`u_realm_*` 常规产出逐层同口径，另 `sweep`（扫荡收益）
+ *              在合计后再乘一次（仅扫荡通道，与逐层通道独立叠加）；缺省全 0 = 旧行为。
  */
-export const sweepLoot = (cap, rng = Math.random, tuning = TUNING, difficulty = 1) => {
+export const sweepLoot = (
+  cap,
+  rng = Math.random,
+  tuning = TUNING,
+  difficulty = 1,
+  bonus = EMPTY_REALM_BONUS
+) => {
+  const b = normalizeRealmBonusOf(bonus)
   const limit = Math.max(Math.floor(num(cap, 0)), 0)
   const loot = emptyLoot()
   for (let floor = 1; floor <= limit; floor += 1) {
     mergeLoot(
       loot,
-      rollFloorLoot(floor, { kind: floorKind(floor), firstClear: false, difficulty }, rng, tuning)
+      rollFloorLoot(floor, { kind: floorKind(floor), firstClear: false, difficulty, bonus: b }, rng, tuning)
     )
+  }
+  if (b.sweep > 0) {
+    loot.spiritual = Math.round(loot.spiritual * (1 + b.sweep))
+    loot.refinementStones = scaleRealmCountOf(loot.refinementStones, b.sweep, rng)
+    loot.plants = scaleRealmCountOf(loot.plants, b.sweep, rng)
+    loot.craftFragments = scaleRealmCountOf(loot.craftFragments, b.sweep, rng)
+    loot.chests = scaleRealmCountOf(loot.chests, b.sweep, rng)
   }
   return loot
 }
@@ -1405,9 +1506,12 @@ export const runSegment = (
     tuning = TUNING,
     consumables = null,
     /** 词条新制 M4 第 2 批：回血丹触发线（缺省 = HEAL_PILL_TUNING.thresholdPct，见 `healPillThresholdOf`） */
-    healPillThresholdPct = HEAL_PILL_TUNING.thresholdPct
+    healPillThresholdPct = HEAL_PILL_TUNING.thresholdPct,
+    /** 词条新制 M4 第 10 批：秘境产出 / 肉鸽 8 条（`EMPTY_REALM_BONUS`，缺省全 0 = 旧行为） */
+    bonus = EMPTY_REALM_BONUS
   } = {}
 ) => {
+  const realmBonus = normalizeRealmBonusOf(bonus)
   let floor = Math.max(Math.floor(num(run?.floor, 1)), 1)
   let highest = Math.max(num(run?.highestFloorReached, floor - 1), floor - 1)
   const frames = []
@@ -1568,7 +1672,7 @@ export const runSegment = (
 
     const kind = floorKind(floor)
     const firstClear = kind !== 'normal' && !firstClears[String(floor)]
-    mergeLoot(loot, rollFloorLoot(floor, { kind, firstClear, difficulty }, rng, tuning))
+    mergeLoot(loot, rollFloorLoot(floor, { kind, firstClear, difficulty, bonus: realmBonus }, rng, tuning))
     if (firstClear) firstClears[String(floor)] = true
     highest = Math.max(highest, floor)
 
@@ -1629,7 +1733,7 @@ export const runSegment = (
           ...consumableState
         },
         frames,
-        pendingBuff: { options: pickBuffOptions(floor, rng) },
+        pendingBuff: { options: pickBuffOptions(floor, rng, realmBonus.rogueQuality) },
         loot,
         deaths,
         firstClears,
