@@ -134,6 +134,10 @@
                 >
                   清除筛选
                 </n-button>
+                <!-- 2026-12-24（玩家反馈第 3 条）：按类诊断 —— 库存 / 参考日供 / 当前缺口（纯展示） -->
+                <n-button size="small" secondary @click="showMaterialDiagnosis = true">
+                  按类诊断
+                </n-button>
               </div>
 
               <!-- 统计口径 = 全表（含灵草）；筛选结果单独一行，别让统计跟着筛选跳 -->
@@ -1072,6 +1076,73 @@
       </div>
     </n-space>
   </n-modal>
+  <!-- 材料按类诊断（2026-12-24 · 玩家反馈第 3 条）：库存 / 参考日供 / 当前缺口 · 纯展示，不登 R、不动数值 -->
+  <n-modal
+    v-model:show="showMaterialDiagnosis"
+    preset="card"
+    style="width: 780px; max-width: calc(100vw - 32px)"
+    title="材料按类诊断"
+  >
+    <n-space v-if="materialDiagnosis" vertical size="small">
+      <div class="diag-summary">
+        <span class="inv-sum-item">
+          库存合计 {{ fmtUnits(materialDiagnosis.summary.units) }} 件
+        </span>
+        <span class="inv-sum-item">
+          参考日供 {{ formatDailySupplyOf(materialDiagnosis.summary.dailySupply) }} 件/天
+        </span>
+        <span
+          class="inv-sum-item"
+          :class="{ 'is-warn': materialDiagnosis.summary.shortUnits > 0 }"
+        >
+          已学配方缺料 {{ materialDiagnosis.summary.shortTypes.length }} 类 ·
+          共缺 {{ fmtUnits(materialDiagnosis.summary.shortUnits) }} 件
+        </span>
+      </div>
+
+      <div class="mat-table-wrap">
+        <n-table :bordered="false" :single-line="false" size="small">
+          <thead>
+            <tr>
+              <th>类型</th>
+              <th>品类</th>
+              <th>库存（件）</th>
+              <th>日供（参考 · 件/天）</th>
+              <th>当前缺口（已学配方）</th>
+              <th>配方引用</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in materialDiagnosis.rows" :key="row.type">
+              <td>{{ row.type }}</td>
+              <td>{{ row.category }}</td>
+              <td>{{ fmtUnits(row.units) }}</td>
+              <td>{{ formatDailySupplyOf(row.dailySupply) }}</td>
+              <td :class="{ 'diag-short': row.short > 0 }">
+                <template v-if="row.short > 0">
+                  缺 {{ row.short }} 件 · {{ row.shortRecipes.length }} 条配方
+                </template>
+                <template v-else>—</template>
+              </td>
+              <td>{{ row.recipeCount ? `${row.recipeCount} 条` : '—' }}</td>
+            </tr>
+          </tbody>
+        </n-table>
+      </div>
+
+      <n-text depth="3" style="font-size: 12px; line-height: 1.7; display: block">
+        日供参考（期望值 · 不掷骰）：探索 {{ materialDiagnosis.assumptions.slotsPerDay }} 槽/天
+        （{{ materialDiagnosis.assumptions.locationName || '当前段默认图' }} ·
+        {{ materialDiagnosis.assumptions.level }} 级 · 战斗胜率
+        {{ Math.round(materialDiagnosis.assumptions.winChance * 100) }}%）+
+        探索掉的宝匣期望 + 药圃 Lv{{ materialDiagnosis.assumptions.gardenLevel }}
+        （{{ materialDiagnosis.assumptions.gardenUnitsPerDay }} 灵植/天）+
+        灵田佃农 {{ materialDiagnosis.assumptions.farmers }} 人；不含秘境（按 0 趟/天）。
+        缺口 = 已学且境界够的配方按当前排料口径缺的件数合计（与百艺页缺料提示同源）；
+        配方引用 = 全部配方里有几条吃这类料（灵木 0 条，只走药浴 / 兑换 / 卖）。
+      </n-text>
+    </n-space>
+  </n-modal>
 </template>
 
 <script setup>
@@ -1090,6 +1161,8 @@
   import { CONSUMABLE_CATEGORIES, unitsOf } from '../plugins/stacks'
   // 材料页统计的五系口径：直接用炼体药浴那套（回查底材 fateElement），不要另写一份
   import { elementOf } from '../plugins/bath'
+  // 材料按类诊断（2026-12-24 · 玩家反馈第 3 条）：库存 / 参考日供 / 当前缺口（纯展示，不登 R）
+  import { formatDailySupplyOf, materialDiagnosisOf } from '../plugins/materialDiagnosis'
   // ⚠ `reforgeEquipment` 暂不引入：P34 封存，洗练入口置灰（解封时连同根因一起修）
   import {
     enhanceEquipment,
@@ -1912,6 +1985,24 @@
     return { byElement, byTier, units, lockedGroups, lockedUnits, groups: materialRows.value.length }
   })
 
+  // ==================== 材料按类诊断（2026-12-24 · 玩家反馈第 3 条） ====================
+  // 库存 / 参考日供 / 当前缺口三列；纯展示、不登 R、不动数值（口径在 plugins/materialDiagnosis.js）。
+  // 弹窗打开才算 —— 日供模型要跑探索事件表 + 宝匣期望，不开弹窗不花这份算力。
+  const showMaterialDiagnosis = ref(false)
+  const materialDiagnosis = computed(() => {
+    if (!showMaterialDiagnosis.value) return null
+    const farmers =
+      Number(playerStore.familyWorkSummary?.jobs?.find(job => job.id === 'farmer')?.count) || 0
+    return materialDiagnosisOf({
+      items: playerStore.items || [],
+      knownRecipeIds: playerStore.arts?.knownRecipes || [],
+      realmTier: playerStore.realmTier || 'qi',
+      level: playerStore.level || 1,
+      gardenLevel: Number(playerStore.estate?.buildings?.herbGarden) || 0,
+      farmers
+    })
+  })
+
   /** 品种锁开关（B4b）：锁住 = 药浴不吃、一键回收不卖；与坊市回收页共用同一份 `lockedSpecies` */
   const toggleLock = material => {
     const nowLocked = playerStore.toggleSpeciesLock(material.baseId)
@@ -2349,6 +2440,20 @@
   }
 
   .inv-sum-item.is-warn {
+    color: var(--ui-cinnabar);
+  }
+
+  /* ---------- 材料按类诊断弹窗（2026-12-24） ---------- */
+  .diag-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 18px;
+    font-size: 13px;
+    color: var(--ui-ink);
+  }
+
+  .diag-short {
     color: var(--ui-cinnabar);
   }
 

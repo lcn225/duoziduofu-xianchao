@@ -35,6 +35,8 @@ const SCRIPTS = [
   'verify-population.mjs',
   // 2026-11-27：练气期月报（《模块解锁方针》§四 · 待办 #3）
   'verify-monthly.mjs',
+  // 2026-12-24：材料按类诊断（玩家反馈第 3 条 · 库存 / 参考日供 / 当前缺口 · 纯展示）
+  'verify-material-diagnosis.mjs',
   // 2026-11-26：verify-guard 拆槽（断言 / 文档门禁两个槽 + 成败判定）
   'verify-hooks.mjs'
 ]
