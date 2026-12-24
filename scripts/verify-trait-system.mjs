@@ -99,6 +99,24 @@ import { spiritPerSecondOf } from '../src/plugins/harmony.js'
 import { ARTS, TUNING as ARTS_TUNING } from '../src/plugins/arts.js'
 import { createDayState, stepDay } from '../src/plugins/dayLoop.js'
 import { advanceEstateDay, createEstateState, ESTATE_TUNING, storageCapOf } from '../src/plugins/estate.js'
+import {
+  EMPTY_EXPLORE_BONUS,
+  TUNING as EXP_TUNING,
+  advanceExploration,
+  battleWinChanceOf,
+  coreEventSlotsOf,
+  createExplorationSession,
+  eventIntervalSeconds,
+  resolveEventRewards,
+  rollExploreEvent
+} from '../src/plugins/exploration.js'
+import { eventWeightTable, locations } from '../src/plugins/locations.js'
+import {
+  addExpectedRewardsOfEvent,
+  planOfflineExplorationExpectation,
+  probabilitiesOfTable,
+  resolveCoreBigEvent
+} from '../src/plugins/explorationExpect.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let failures = 0
@@ -1446,6 +1464,234 @@ check(
     /sleepRestoreBonus: this\.gangTraitBonusOf\?\.\('u_sleep_restore'\)/.test(dayLoopStoreSrc5)
   ],
   [true, true, true, true, true, true, true, true, true]
+)
+
+// ================= 十f、M4 第 6 批：探索 B 8 条（2026-12-24，R98）=================
+const M4_B6_MAP = {
+  speed: 'u_explore_speed',
+  rare: 'u_explore_rare',
+  highTier: 'u_explore_high_tier',
+  win: 'u_explore_win',
+  reward: 'u_explore_reward',
+  fragment: 'u_explore_fragment',
+  art: 'u_explore_art',
+  chest: 'u_explore_chest'
+}
+const M4_B6_IDS = Object.values(M4_B6_MAP)
+check(
+  'M4-6·八通道元数据：全为 B 级 gang / softCap，speed 减向、其余加向，cap/m 与 Step4 定标一致',
+  [
+    M4_B6_IDS.every(id => {
+      const e = USEFUL_BY_ID[id]
+      return e && e.channel === id && e.target === 'gang' && e.cost === 'B' && e.softCap === true
+    }),
+    M4_B6_IDS.map(id => USEFUL_BY_ID[id].unit),
+    M4_B6_IDS.map(id => USEFUL_BY_ID[id].dir),
+    M4_B6_IDS.map(id => USEFUL_BY_ID[id].cap),
+    M4_B6_IDS.map(id => USEFUL_BY_ID[id].m),
+    Object.keys(EMPTY_EXPLORE_BONUS).every(k => EMPTY_EXPLORE_BONUS[k] === 0)
+  ],
+  [
+    true,
+    ['pct', 'pct', 'pp', 'pp', 'pct', 'pct', 'pct', 'pct'],
+    [-1, 1, 1, 1, 1, 1, 1, 1],
+    [0.3, 1, 0.1, 0.15, 1, 1, 1, 1],
+    [0.005, 0.02, 0.002, 0.003, 0.02, 0.02, 0.02, 0.02],
+    true
+  ]
+)
+const gangB6 = summarizeGangRobbedTraitsOf(
+  robRecs(M4_B6_IDS.map(id => [id, 20])),
+  { realmTier: 'qi' }
+).channels
+check(
+  'M4-6·桂冈侧软上限：20 条各自按 cap 收敛（speed 减向取负 −8.5%，余 33.0 / 3.3pp / 4.9pp / 33.0×4）',
+  M4_B6_IDS.map(id => p1(gangB6[id].value)),
+  [-8.5, 33.0, 3.3, 4.9, 33.0, 33.0, 33.0, 33.0]
+)
+check(
+  'M4-6·探索效率 speed：事件间隔 ×(1−save)，金丹大事件槽数 ×1/(1−save)，会话锚点同口径',
+  [
+    eventIntervalSeconds(EXP_TUNING, 'qi'),
+    eventIntervalSeconds(EXP_TUNING, 'qi', 0.2),
+    coreEventSlotsOf(EXP_TUNING),
+    coreEventSlotsOf(EXP_TUNING, 0.2),
+    createExplorationSession({ nowSeconds: 100, bonus: { speed: 0.2 } }).nextEventAt
+  ],
+  [7200, 5760, 84, 105, 5860]
+)
+const locB6 = locations.find(l=>l.id === 'changling_guanwai')
+const caveP0 = probabilitiesOfTable(eventWeightTable(locB6)).find(r=>r.event.name==='古修洞府').p
+const caveP1 = probabilitiesOfTable(eventWeightTable(locB6, 0.5)).find(r=>r.event.name==='古修洞府').p
+const sumP1 = probabilitiesOfTable(eventWeightTable(locB6, 0.5)).reduce((a,r)=>a+r.p, 0)
+check(
+  'M4-6·稀有事件 rare：固定权重 1% ×(1+0.5)=1.5%，奇遇大类总权重恒 5 ⇒ 总概率恒 1',
+  [r6(caveP0), r6(caveP1), r6(sumP1)],
+  [0.01, 0.015, 1]
+)
+check(
+  'M4-6·探索胜率 win：同境界 0.7 + 0.05pp→0.75，越阶仍 0，超界夹 1',
+  [
+    battleWinChanceOf(6, 6, EXP_TUNING),
+    battleWinChanceOf(6, 6, EXP_TUNING, 0.05),
+    battleWinChanceOf(2, 6, EXP_TUNING, 0.15),
+    battleWinChanceOf(10, 6, EXP_TUNING, 9)
+  ],
+  [0.7, 0.75, 0, 1]
+)
+const rng99 = () => 0.99
+const evStoneB6 = { reward: { stones: [100, 100] } }
+check(
+  'M4-6·通用产出 reward：灵石 100 → +50% 得 150（整数不掷 rng，缺省逐位不变）',
+  [
+    resolveEventRewards({ event: evStoneB6, location: locB6, rng: rng99 }).rewards[0].amount,
+    resolveEventRewards({ event: evStoneB6, location: locB6, rng: rng99, bonus: { reward: 0.5 } }).rewards[0].amount
+  ],
+  [100, 150]
+)
+const evAllB6 = {
+  reward: {
+    fragment: { chance: 0.2, amount: [1, 1] },
+    art: { chance: 0.2, kind: 'heart_fragment', amount: [1, 1] },
+    chest: true
+  }
+}
+const rng25 = () => 0.25
+const evFragB6 = { reward: { fragment: { chance: 0.2, amount: [1, 1] } } }
+const evArtB6 = {
+  reward: { art: { chance: 0.2, kind: 'heart_fragment', artId: 'beast_vessel_dual', amount: [1, 1] } }
+}
+const evChestB6 = { reward: { chest: true } }
+check(
+  'M4-6·残页/功法/宝匣专属通道：掉率 0.2→0.3（rng 0.25 翻中），宝匣 +50% 无偏多给 1 个',
+  [
+    resolveEventRewards({ event: evFragB6, location: locB6, rng: rng25 }).rewards.map(r=>r.type),
+    resolveEventRewards({ event: evFragB6, location: locB6, rng: rng25, bonus: { fragment: 0.5 } }).rewards.map(r=>r.type),
+    resolveEventRewards({ event: evArtB6, location: locB6, rng: rng25 }).rewards.map(r=>r.type),
+    resolveEventRewards({ event: evArtB6, location: locB6, rng: rng25, bonus: { art: 0.5 } }).rewards.map(r=>r.type),
+    resolveEventRewards({ event: evChestB6, location: locB6, rng: rng99 }).rewards.length,
+    resolveEventRewards({ event: evChestB6, location: locB6, rng: () => 0.1, bonus: { chest: 0.5 } }).rewards.length
+  ],
+  [[], ['craft_fragment'], ['craft_fragment'], ['qi_art_fragment'], 1, 2]
+)
+const locB6High0 = locations.find(l=>l.id === 'changling_xiangwai')
+const evTierB6 = { reward: { items: [{ category: '灵材', count: [1, 1], tierPolicy: 'mixed' }] } }
+const tierBaseB6 = resolveEventRewards({ event: evTierB6, location: locB6High0, rng: () => 0.05 }).rewards[0].tier
+const tierBonusB6 = resolveEventRewards({
+  event: evTierB6,
+  location: locB6High0,
+  rng: () => 0.05,
+  bonus: { highTier: 0.1 }
+}).rewards[0].tier
+check(
+  'M4-6·段内高阶 highTier：highTierChance 0 + 0.1pp，rng 0.05 由一阶翻到二阶',
+  [tierBaseB6, tierBonusB6],
+  [1, 2]
+)
+const accBaseB6 = new Map()
+const accBonusB6 = new Map()
+addExpectedRewardsOfEvent(accBaseB6, { event: evStoneB6, location: locB6 }, 1)
+addExpectedRewardsOfEvent(accBonusB6, { event: evStoneB6, location: locB6, bonus: { reward: 0.5 } }, 1)
+const accChestB6 = new Map()
+addExpectedRewardsOfEvent(accChestB6, { event: evAllB6, location: locB6, bonus: { chest: 0.5, fragment: 0.5 } }, 1)
+check(
+  'M4-6·离线期望同口径：灵石 ×1.5、宝匣 ×(1+0.5) 按 highTierChance 0.6/0.4 拆分、残页 0.2→0.3',
+  [
+    accBaseB6.get('stones').amount,
+    accBonusB6.get('stones').amount,
+    r6(accChestB6.get('chest|1').amount),
+    r6(accChestB6.get('chest|2').amount),
+    r6(accChestB6.get('fragment').amount)
+  ],
+  [100, 150, 0.6, 0.9, 0.3]
+)
+const coreBaseB6 = resolveCoreBigEvent({ location: locB6, playerLevel: 6 })
+const coreBonusB6 = resolveCoreBigEvent({
+  location: locB6,
+  playerLevel: 6,
+  rng: () => 0.99,
+  bonus: { speed: 0.2, win: 0.1, reward: 1 }
+})
+const offBaseB6 = planOfflineExplorationExpectation({
+  location: locB6,
+  playerLevel: 6,
+  fromSeconds: 0,
+  toSeconds: 86400,
+  rng: () => 0.99
+})
+const offBonusB6 = planOfflineExplorationExpectation({
+  location: locB6,
+  playerLevel: 6,
+  fromSeconds: 0,
+  toSeconds: 86400,
+  rng: () => 0.99,
+  bonus: { speed: 0.2, reward: 1 }
+})
+check(
+  'M4-6·金丹大事件 / 离线期望：speed 0.2 使槽数 84→105、日事件 12→15，且 reward 不破期望口径',
+  [
+    coreBaseB6.eventCount,
+    coreBonusB6.eventCount,
+    offBaseB6.events,
+    offBonusB6.events,
+    offBonusB6.events / offBaseB6.events
+  ],
+  [84, 105, 12, 15, 1.25]
+)
+const explorePluginSrc6 = readFileSync(join(root, 'src/plugins/exploration.js'), 'utf8')
+const exploreExpectSrc6 = readFileSync(join(root, 'src/plugins/explorationExpect.js'), 'utf8')
+const exploreStoreSrc6 = readFileSync(join(root, 'src/stores/modules/exploration.js'), 'utf8')
+const offlineStoreSrc6 = readFileSync(join(root, 'src/stores/modules/offline.js'), 'utf8')
+const locationsSrc6 = readFileSync(join(root, 'src/plugins/locations.js'), 'utf8')
+check(
+  'M4-6·接线：8 通道单表映射 / 在线·金丹·离线三路传 bonus / 稀有权重与概率归一化',
+  [
+    M4_B6_IDS.every(id => exploreStoreSrc6.includes(`'${id}'`)),
+    (exploreStoreSrc6.match(/bonus: this\.explorationTraitBonus/g) || []).length,
+    /Math\.abs\(Number\(ch\[id\]\?\.value\)/.test(exploreStoreSrc6),
+    /bonus: this\.explorationTraitBonus/.test(offlineStoreSrc6),
+    /export const EMPTY_EXPLORE_BONUS/.test(explorePluginSrc6),
+    /eventWeightTable\(location, rareBonus\)/.test(explorePluginSrc6),
+    /eventIntervalSeconds\(tuning, 'qi', bonus\?\.speed\)/.test(exploreExpectSrc6),
+    /coreEventSlotsOf\(tuning, bonus\?\.speed\)/.test(exploreExpectSrc6),
+    /export const eventWeightTable = \(location, rareBonus = 0\)/.test(locationsSrc6),
+    /if \(acc > 1\)/.test(exploreExpectSrc6)
+  ],
+  [true, 2, true, true, true, true, true, true, true, true]
+)
+const battleEventB6 = locB6.events.find(e=>e.category === 'battle' && !e.noBattle)
+const rollBaseB6 = rollExploreEvent({
+  location: locB6,
+  eventId: battleEventB6.id,
+  playerLevel: 6,
+  rng: () => 0.8
+})
+const rollWinB6 = rollExploreEvent({
+  location: locB6,
+  eventId: battleEventB6.id,
+  playerLevel: 6,
+  rng: () => 0.8,
+  bonus: { win: 0.15 }
+})
+const advBaseB6 = advanceExploration(
+  createExplorationSession({ nowSeconds: 0, locationId: locB6.id }),
+  12000,
+  { location: locB6, playerLevel: 6, rng: () => 0.5 }
+)
+const advBonusB6 = advanceExploration(
+  createExplorationSession({ nowSeconds: 0, locationId: locB6.id, bonus: { speed: 0.2 } }),
+  12000,
+  { location: locB6, playerLevel: 6, rng: () => 0.5, bonus: { speed: 0.2 } }
+)
+check(
+  'M4-6·在线 rollExploreEvent / advanceExploration：win 0.15 翻败为胜，speed 0.2 使 12000 秒内 1→2 次结算',
+  [
+    rollBaseB6.kind,
+    rollWinB6.kind,
+    advBaseB6.resolutions.length,
+    advBonusB6.resolutions.length
+  ],
+  ['defeat', 'battle', 1, 2]
 )
 
 // ================= 十一、静态扫描 =================

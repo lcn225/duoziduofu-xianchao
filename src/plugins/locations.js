@@ -2843,13 +2843,15 @@ export const CHILD_CATEGORY_ORDER = Object.freeze([
  *
  * 规则（《探索系统》§4.2 注）：
  *   · 非奇遇大类：大类权重 / 该图该大类事件数；
- *   · 奇遇大类：有 `fixedWeightPct` 的事件（古修洞府 = 1）固定，
+ *   · 奇遇大类：有 `fixedWeightPct` 的事件（古修洞府 = 1、残碑 = 4）固定，
  *     其余奇遇均分 `5 - 1`；没有古修洞府的地图，5 在全部奇遇间均分；
  *   · 空包的 25 / 10 子权重与「大类内均分」冲突，按后者执行。
+ *   · `rareBonus`（词条 v2 M4 第 6 批，桂冈 `u_explore_rare`）：只放大上述
+ *     `fixedWeightPct` 稀有事件的权重，其余奇遇在剩余额度内均分；缺省 0 逐位不变。
  *
  * @returns {{ event: object, weightPct: number }[]}
  */
-const buildWeightTable = (location, weights, order) => {
+const buildWeightTable = (location, weights, order, rareBonus = 0) => {
   const events = location?.events || []
   const groups = new Map()
   for (const event of events) {
@@ -2864,11 +2866,12 @@ const buildWeightTable = (location, weights, order) => {
     const total = weights[category]
 
     if (category === 'adventure') {
+      const rareScale = 1 + Math.min(Math.max(Number(rareBonus) || 0, 0), 1)
       const fixed = group.filter(event => Number(event.fixedWeightPct) > 0)
       const rest = group.filter(event => !(Number(event.fixedWeightPct) > 0))
-      const fixedSum = fixed.reduce((sum, event) => sum + Number(event.fixedWeightPct), 0)
+      const fixedSum = fixed.reduce((sum, event) => sum + Number(event.fixedWeightPct) * rareScale, 0)
       for (const event of fixed) {
-        table.push({ event, weightPct: Number(event.fixedWeightPct) })
+        table.push({ event, weightPct: Number(event.fixedWeightPct) * rareScale })
       }
       const restTotal = Math.max(total - fixedSum, 0)
       if (rest.length && restTotal > 0) {
@@ -2884,8 +2887,8 @@ const buildWeightTable = (location, weights, order) => {
   return table
 }
 
-export const eventWeightTable = location =>
-  buildWeightTable(location, CATEGORY_WEIGHTS, CATEGORY_ORDER)
+export const eventWeightTable = (location, rareBonus = 0) =>
+  buildWeightTable(location, CATEGORY_WEIGHTS, CATEGORY_ORDER, rareBonus)
 
 /** 子嗣历练专用：五类简化池（无奇遇/叙事，也不产宝匣） */
 export const childEventWeightTable = location =>

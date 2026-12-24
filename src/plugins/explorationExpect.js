@@ -83,12 +83,17 @@ export const probabilitiesOfTable = (table = []) => {
     acc += p
   }
   const last = rows[rows.length - 1]
-  if (last) last.p += Math.max(1 - acc, 0)
+  if (acc > 1) {
+    // 稀有事件加成会把权重总和抬过 100：按总和归一化，与在线 `pickEventFromTable` 同口径
+    for (const row of rows) row.p /= acc
+  } else if (last) {
+    last.p += Math.max(1 - acc, 0)
+  }
   return rows.filter(row => row.p > 0)
 }
 
-export const eventProbabilitiesOf = location =>
-  probabilitiesOfTable(eventWeightTable(location) || [])
+export const eventProbabilitiesOf = (location, rareBonus = 0) =>
+  probabilitiesOfTable(eventWeightTable(location, rareBonus) || [])
 
 const isBattleEvent = event => event?.category === 'battle' && !event?.noBattle
 
@@ -117,13 +122,19 @@ const addBucket = (acc, key, amount, payload) => {
  */
 export const addExpectedRewardsOfEvent = (
   acc,
-  { event, location, playerLevel = 1, knownQiArts = [], tuning = EXPLORATION_TUNING } = {},
+  { event, location, playerLevel = 1, knownQiArts = [], tuning = EXPLORATION_TUNING, bonus = {} } = {},
   factor = 0
 ) => {
   const target = effectiveEventOf(event)
   if (!target || !(factor > 0)) return
   const spec = target.reward || {}
-  const highTierChance = num(location?.highTierChance, tuning.defaultHighTierChance)
+  const b = bonus || {}
+  const highTierChance = clamp(
+    num(location?.highTierChance, tuning.defaultHighTierChance) + num(b.highTier),
+    0,
+    1
+  )
+  const rewardFactor = factor * (1 + clamp(num(b.reward), 0, 1))
   // #4 批次 2：事件级偏置优先，与在线 `resolveEventRewards` 同口径
   const elementBias = target.elementBias || event?.elementBias || location?.elementBias || null
   const lootUnrestricted = target.category === 'battle' || target.category === 'pickup'
@@ -131,7 +142,7 @@ export const addExpectedRewardsOfEvent = (
 
   // 1. 灵石
   const stones = expectedIntRangeOf(spec.stones)
-  if (stones > 0) addBucket(acc, 'stones', factor * stones, { type: 'spiritual_stone' })
+  if (stones > 0) addBucket(acc, 'stones', rewardFactor * stones, { type: 'spiritual_stone' })
 
   // 2. 物品：概率 × 件数 × 阶分布 × 底材分布 × 成色分布
   for (const itemSpec of spec.items || []) {
@@ -168,7 +179,7 @@ export const addExpectedRewardsOfEvent = (
         for (const quality of qualityRows) {
           const pQ = fixedQuality ? 1 : num(DEFAULT_QUALITY_WEIGHTS[quality], 0)
           if (!(pQ > 0)) continue
-          addBucket(acc, `item|${base.id}|${quality}`, factor * pDrop * eCount * row.p * baseP * pQ, {
+          addBucket(acc, `item|${base.id}|${quality}`, rewardFactor * pDrop * eCount * row.p * baseP * pQ, {
             type: 'item',
             baseId: base.id,
             name: base.name,
@@ -182,29 +193,30 @@ export const addExpectedRewardsOfEvent = (
     }
   }
 
-  // 3. 百艺残页
+  // 3. 百艺残页（`u_explore_fragment` 抬掉率，`u_explore_reward` 抬数量）
   if (spec.fragment) {
-    const pDrop = clamp(num(spec.fragment.chance, 1), 0, 1)
+    const pDrop = clamp(num(spec.fragment.chance, 1) * (1 + clamp(num(b.fragment), 0, 1)), 0, 1)
     const eAmount = expectedIntRangeOf(spec.fragment.amount || [1, 1])
     if (pDrop > 0 && eAmount > 0) {
-      addBucket(acc, 'fragment', factor * pDrop * eAmount, { type: 'craft_fragment' })
+      addBucket(acc, 'fragment', rewardFactor * pDrop * eAmount, { type: 'craft_fragment' })
     }
   }
 
   // 4. 功法：池内每本均分；池空（该段已全学）→ 每次转 2 张百艺残页（与在线同口径）
   //    `spec.art.artId` = 指定书名（残碑）：必掉该本，`amount` = 每次几张。
   if (spec.art) {
-    const pDrop = clamp(num(spec.art.chance, 1), 0, 1)
+    const pDrop = clamp(num(spec.art.chance, 1) * (1 + clamp(num(b.art), 0, 1)), 0, 1)
     const kind = spec.art.kind || ART_DROP_KIND.heartFragment
     const copies = Math.max(Math.round(num(spec.art.amount, 1)), 1)
     const fixedId = spec.art.artId ? String(spec.art.artId) : ''
     const eDrops = factor * pDrop
+    const rewardScale = 1 + clamp(num(b.reward), 0, 1)
     if (!(eDrops > 0)) return
     if (fixedId) {
       const art = QI_ART_MAP[fixedId]
       const learned = new Set((knownQiArts || []).map(String)).has(fixedId)
       if (art && !learned) {
-        addBucket(acc, `qi_art_fragment|${fixedId}`, eDrops * copies, {
+        addBucket(acc, `qi_art_fragment|${fixedId}`, eDrops * copies * rewardScale, {
           type: 'qi_art_fragment',
           artId: fixedId,
           name: art.name
@@ -221,7 +233,8 @@ export const addExpectedRewardsOfEvent = (
           const art = QI_ART_MAP[artId]
           if (!art) continue
           const type = kind === ART_DROP_KIND.otherArt ? 'qi_art' : 'qi_art_fragment'
-          addBucket(acc, `${type}|${artId}`, each, { type, artId, name: art.name })
+          const scale = type === 'qi_art_fragment' ? rewardScale : 1
+          addBucket(acc, `${type}|${artId}`, each * scale, { type, artId, name: art.name })
         }
       } else {
         addBucket(acc, 'fragment', eDrops * 2, { type: 'craft_fragment' })
@@ -229,11 +242,12 @@ export const addExpectedRewardsOfEvent = (
     }
   }
 
-  // 5. 宝匣：按 highTierChance 拆到段内低阶 / 高阶
+  // 5. 宝匣：按 highTierChance 拆到段内低阶 / 高阶，数量乘 (1 + u_explore_chest)
   if (spec.chest) {
     const h = clamp(highTierChance, 0, 1)
-    if (h < 1) addBucket(acc, `chest|${band.low}`, factor * (1 - h), { type: 'chest', tier: band.low })
-    if (h > 0) addBucket(acc, `chest|${band.high}`, factor * h, { type: 'chest', tier: band.high })
+    const chestFactor = factor * (1 + clamp(num(b.chest), 0, 1))
+    if (h < 1) addBucket(acc, `chest|${band.low}`, chestFactor * (1 - h), { type: 'chest', tier: band.low })
+    if (h > 0) addBucket(acc, `chest|${band.high}`, chestFactor * h, { type: 'chest', tier: band.high })
   }
 }
 
@@ -310,11 +324,12 @@ export const resolveCoreBigEvent = ({
   playerLevel = 1,
   knownQiArts = [],
   tuning = EXPLORATION_TUNING,
-  rng = Math.random
+  rng = Math.random,
+  bonus = {}
 } = {}) => {
-  const slots = Math.max(Math.round(coreEventSlotsOf(tuning)), 1)
-  const probs = eventProbabilitiesOf(location)
-  const winChance = battleWinChanceOf(playerLevel, location?.minLevel, tuning)
+  const slots = Math.max(Math.round(coreEventSlotsOf(tuning, bonus?.speed)), 1)
+  const probs = eventProbabilitiesOf(location, bonus?.rare)
+  const winChance = battleWinChanceOf(playerLevel, location?.minLevel, tuning, bonus?.win)
   const acc = new Map()
   let battleP = 0
   let narrativeP = 0
@@ -323,7 +338,7 @@ export const resolveCoreBigEvent = ({
     const battle = isBattleEvent(row.event)
     addExpectedRewardsOfEvent(
       acc,
-      { event: row.event, location, playerLevel, knownQiArts, tuning },
+      { event: row.event, location, playerLevel, knownQiArts, tuning, bonus },
       slots * row.p * (battle ? winChance : 1)
     )
     if (battle) battleP += row.p
@@ -447,7 +462,8 @@ export const planOfflineExplorationExpectation = ({
    * 否则离线报告会比在线实际掉率高估。不传 = 旧行为（不做这个检查）。
    */
   knownRecipes = null,
-  unlockedArts = null
+  unlockedArts = null,
+  bonus = {}
 } = {}) => {
   const empty = { events: 0, wins: 0, losses: 0, narratives: 0, helpChoices: 0, rewards: [], activeSeconds: 0 }
   if (!location) return empty
@@ -465,10 +481,10 @@ export const planOfflineExplorationExpectation = ({
    *   金丹在线一次大事件 = 84 槽 = 7 天 × 12 槽/天，与这里 12 槽/天 逐日用旧间隔铺开
    *   逐位等价；若按 1 周/槽 再乘 84，反而会把 `plan.events`（成就口径）压成 1/84。
    */
-  const interval = eventIntervalSeconds(tuning)
+  const interval = eventIntervalSeconds(tuning, 'qi', bonus?.speed)
   const slotsPerDay = DAY / interval
-  const probs = eventProbabilitiesOf(location)
-  const winChance = battleWinChanceOf(playerLevel, location.minLevel, tuning)
+  const probs = eventProbabilitiesOf(location, bonus?.rare)
+  const winChance = battleWinChanceOf(playerLevel, location.minLevel, tuning, bonus?.win)
 
   let battleP = 0
   let narrativeP = 0
@@ -490,7 +506,7 @@ export const planOfflineExplorationExpectation = ({
     const winFactor = isBattleEvent(row.event) ? winChance : 1
     addExpectedRewardsOfEvent(
       acc,
-      { event: row.event, location, playerLevel, knownQiArts, tuning },
+      { event: row.event, location, playerLevel, knownQiArts, tuning, bonus },
       rawEvents * row.p * winFactor
     )
   }

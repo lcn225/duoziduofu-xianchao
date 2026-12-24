@@ -91,6 +91,41 @@ const CHEST_TIER_NAMES = ['一', '二', '三', '四', '五', '六', '七']
 const num = (v, fallback = 0) => (Number.isFinite(Number(v)) ? Number(v) : fallback)
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi)
 
+/**
+ * 桂冈抢夺词条对探索的 8 条 B 级通道（词条 v2 M4 第 6 批，2026-12-24，R98）。
+ * 统一走 `bonus` 参数对象，缺省全 0 ⇒ 老行为逐位不变。
+ * `speed` 是减向（事件间隔 ×(1 − speed)），其余为加向；全部已在 `gangTraitBonusOf`
+ * 按桂冈大境界套过软上限，这里再钳一次防脏值。
+ */
+export const EMPTY_EXPLORE_BONUS = Object.freeze({
+  speed: 0,
+  rare: 0,
+  highTier: 0,
+  win: 0,
+  reward: 0,
+  fragment: 0,
+  art: 0,
+  chest: 0
+})
+const exploreBonusOf = (bonus = {}) => ({
+  speed: clamp(num(bonus?.speed), 0, 0.5),
+  rare: clamp(num(bonus?.rare), 0, 1),
+  highTier: clamp(num(bonus?.highTier), 0, 0.2),
+  win: clamp(num(bonus?.win), 0, 0.25),
+  reward: clamp(num(bonus?.reward), 0, 1),
+  fragment: clamp(num(bonus?.fragment), 0, 1),
+  art: clamp(num(bonus?.art), 0, 1),
+  chest: clamp(num(bonus?.chest), 0, 1)
+})
+/** 整数数量的无偏放大：整数部分照拿，小数余量按 rng 概率 +1（与离线期望严格同口径） */
+const scaleCountWithRng = (count, factor, rng) => {
+  const v = Math.max(num(count), 0) * Math.max(num(factor, 1), 1)
+  const base = Math.floor(v)
+  const frac = v - base
+  // 整数（含缺省 factor = 1）不掷 rng ⇒ 老行为逐位不变
+  return frac > 0 ? base + (num(rng(), 0) < frac ? 1 : 0) : base
+}
+
 export const locationById = id => locations.find(l => l.id === id) || null
 
 /** 可进入的地点（境界够、且数据存在） */
@@ -105,18 +140,22 @@ export const availableLocations = level =>
  * 金丹大事件 = 多少个旧事件槽（`K = 7 ÷ 1/12 = 84`）。
  * 真源 《探索系统》§9.3 · 真值表 §6.3c —— 改这两个 TUNING 值时断言会跟着算。
  */
-export const coreEventSlotsOf = (tuning = TUNING) =>
-  (Math.max(num(tuning.coreEventEveryGameDays, 7), 0.01) * 24) /
-  Math.max(num(tuning.eventEveryGameHours, 2), 0.01)
+export const coreEventSlotsOf = (tuning = TUNING, speedSave = 0) =>
+  (Math.max(num(tuning.coreEventEveryGameDays, 7), 0.01) * DAY_SECONDS) /
+  eventIntervalSeconds(tuning, 'qi', speedSave)
 
 /**
  * 事件间隔（游戏秒）。
  * @param tier 境界段（`realm.realmTierOf`）：**只有 `core` 走大事件间隔**，其余按 2 游戏小时
+ * @param speedSave 桂冈 `u_explore_speed`（探索效率，间隔 ×(1 − save)，缺省 0）
  */
-export const eventIntervalSeconds = (tuning = TUNING, tier = 'qi') =>
-  tier === 'core' && tuning.coreBigEvent !== false
-    ? Math.max(num(tuning.coreEventEveryGameDays, 7), 0.01) * DAY_SECONDS
-    : Math.max(num(tuning.eventEveryGameHours, 2), 0.01) * HOUR_SECONDS
+export const eventIntervalSeconds = (tuning = TUNING, tier = 'qi', speedSave = 0) => {
+  const base =
+    tier === 'core' && tuning.coreBigEvent !== false
+      ? Math.max(num(tuning.coreEventEveryGameDays, 7), 0.01) * DAY_SECONDS
+      : Math.max(num(tuning.eventEveryGameHours, 2), 0.01) * HOUR_SECONDS
+  return base * (1 - clamp(num(speedSave), 0, 0.5))
+}
 
 /** 闭区间整数 roll；[0,0] 直接返回 0（不消耗 rng） */
 export const rollIntRange = (range, rng = Math.random) => {
@@ -142,21 +181,26 @@ export const pickEventFromTable = (table = [], roll01 = 0) => {
   return rows[rows.length - 1].event
 }
 
-export const pickEventAt = (location, roll01) =>
-  pickEventFromTable(eventWeightTable(location), roll01)
+export const pickEventAt = (location, roll01, rareBonus = 0) =>
+  pickEventFromTable(eventWeightTable(location, rareBonus), roll01)
 
-export const pickExploreEvent = (location, rng = Math.random) => pickEventAt(location, rng())
+export const pickExploreEvent = (location, rng = Math.random, rareBonus = 0) =>
+  pickEventAt(location, rng(), rareBonus)
 
 /**
- * 战斗胜率：只按境界差。
+ * 战斗胜率：只按境界差 + 桂冈 `u_explore_win` 的 pp 加成（M4 第 6 批）。
  * 低于地图推荐境界 → 0（正常流程由 `canEnterLocation` 拦住）。
  */
-export const battleWinChanceOf = (playerLevel, mapLevel, tuning = TUNING) => {
+export const battleWinChanceOf = (playerLevel, mapLevel, tuning = TUNING, winBonus = 0) => {
   const diff = Math.floor(num(playerLevel, 1)) - Math.floor(num(mapLevel, 1))
   if (diff < 0) return 0
-  if (diff === 0) return num(tuning.winChanceSame, 0.7)
-  if (diff === 1) return num(tuning.winChancePlus1, 0.9)
-  return num(tuning.winChancePlus2, 1)
+  const base =
+    diff === 0
+      ? num(tuning.winChanceSame, 0.7)
+      : diff === 1
+        ? num(tuning.winChancePlus1, 0.9)
+        : num(tuning.winChancePlus2, 1)
+  return clamp(base + num(winBonus), 0, 1)
 }
 
 /**
@@ -241,12 +285,18 @@ export const resolveEventRewards = ({
   playerLevel = 1,
   knownQiArts = [],
   rng = Math.random,
-  tuning = TUNING
+  tuning = TUNING,
+  bonus = {}
 } = {}) => {
   const rewards = []
   const spec = event?.reward || {}
   let missedPromise = false
-  const highTierChance = num(location?.highTierChance, tuning.defaultHighTierChance)
+  const b = exploreBonusOf(bonus)
+  const highTierChance = clamp(
+    num(location?.highTierChance, tuning.defaultHighTierChance) + b.highTier,
+    0,
+    1
+  )
   // 2026-11-01（药浴五系配平）：地图元素倾向 + 战斗/拾遗不再限定骨材/金属。
   // 原因：战斗 15% + 拾遗 10% 只掉骨材/金属，金系因此吃掉 ~40% 的掉落，
   // 药浴「五系同时 ≥ floor」被金系之外的最短板系卡死（详见日报 2026-11-01 §十三）。
@@ -255,8 +305,8 @@ export const resolveEventRewards = ({
   const elementBias = event?.elementBias || location?.elementBias || null
   const lootUnrestricted = event?.category === 'battle' || event?.category === 'pickup'
 
-  // 1. 灵石
-  const stones = rollIntRange(spec.stones, rng)
+  // 1. 灵石（通用产出 `u_explore_reward` 无偏放大）
+  const stones = scaleCountWithRng(rollIntRange(spec.stones, rng), 1 + b.reward, rng)
   if (stones > 0) rewards.push({ type: 'spiritual_stone', amount: stones })
 
   // 2. 物品（同 base + 同成色合并成一条，避免日志刷屏）
@@ -266,7 +316,7 @@ export const resolveEventRewards = ({
       missedPromise = true
       continue
     }
-    const count = rollIntRange(itemSpec.count || [1, 1], rng)
+    const count = scaleCountWithRng(rollIntRange(itemSpec.count || [1, 1], rng), 1 + b.reward, rng)
     if (count <= 0) {
       missedPromise = true
       continue
@@ -308,12 +358,12 @@ export const resolveEventRewards = ({
   }
   for (const reward of merged.values()) rewards.push(reward)
 
-  // 3. 百艺残页（旧「丹方残页」，B11-a2 改口径）
+  // 3. 百艺残页（旧「丹方残页」，B11-a2 改口径；`u_explore_fragment` 抬掉率、`u_explore_reward` 抬数量）
   if (spec.fragment) {
-    const chance = num(spec.fragment.chance, 1)
+    const chance = clamp(num(spec.fragment.chance, 1) * (1 + b.fragment), 0, 1)
     const dropped = chance >= 1 || num(rng(), 1) < chance
     if (dropped) {
-      const amount = rollIntRange(spec.fragment.amount || [1, 1], rng)
+      const amount = scaleCountWithRng(rollIntRange(spec.fragment.amount || [1, 1], rng), 1 + b.reward, rng)
       if (amount > 0) rewards.push({ type: 'craft_fragment', amount })
     } else {
       missedPromise = true
@@ -324,10 +374,13 @@ export const resolveEventRewards = ({
   //    `spec.art.artId` = **指定书名**（残碑，2026-11-22 S1）：不走随机池，必掉该本残页；
   //    `spec.art.amount` = 一次给几张（残碑 ×2，缺省 1）。
   if (spec.art) {
-    const chance = num(spec.art.chance, 1)
+    const chance = clamp(num(spec.art.chance, 1) * (1 + b.art), 0, 1)
     const dropped = chance >= 1 || num(rng(), 1) < chance
     const kind = spec.art.kind || ART_DROP_KIND.heartFragment
-    const copies = Math.max(Math.round(num(spec.art.amount, 1)), 1)
+    const copies = Math.max(
+      Math.round(scaleCountWithRng(Math.max(Math.round(num(spec.art.amount, 1)), 1), 1 + b.reward, rng)),
+      1
+    )
     const fixedId = spec.art.artId ? String(spec.art.artId) : ''
     const known = new Set((knownQiArts || []).map(String))
     let artId = null
@@ -352,9 +405,11 @@ export const resolveEventRewards = ({
     }
   }
 
-  // 5. 宝匣（古修洞府事件命中即给，不再掷概率）
+  // 5. 宝匣（古修洞府事件命中即给；`u_explore_chest` 无偏增加额外宝匣数，至少 1 个）
   if (spec.chest) {
-    rewards.push({ type: 'chest', tier: chestTierForLevel(playerLevel, rng, highTierChance) })
+    const chestCount = Math.max(1, scaleCountWithRng(1, 1 + b.chest, rng))
+    const tier = chestTierForLevel(playerLevel, rng, highTierChance)
+    for (let i = 0; i < chestCount; i += 1) rewards.push({ type: 'chest', tier })
   }
 
   return { rewards: rewards.filter(r => !isEmptyReward(r)), missedPromise }
@@ -473,8 +528,10 @@ export const rollExploreEvent = ({
   playerLevel = 1,
   knownQiArts = [],
   rng = Math.random,
-  tuning = TUNING
+  tuning = TUNING,
+  bonus = {}
 } = {}) => {
+  const b = exploreBonusOf(bonus)
   if (!location) {
     return {
       kind: 'nothing',
@@ -491,7 +548,7 @@ export const rollExploreEvent = ({
   if (eventId) {
     event = (location.events || []).find(e => e.id === eventId) || null
   } else {
-    event = pickExploreEvent(location, rng)
+    event = pickExploreEvent(location, rng, b.rare)
   }
   if (!event) {
     return {
@@ -509,7 +566,7 @@ export const rollExploreEvent = ({
 
   // 战斗：只有 battle 大类且没标 noBattle 才掷胜率
   if (event.category === 'battle' && !event.noBattle) {
-    const winChance = battleWinChanceOf(playerLevel, location.minLevel, tuning)
+    const winChance = battleWinChanceOf(playerLevel, location.minLevel, tuning, b.win)
     if (num(rng(), 0) >= winChance) {
       return {
         ...base,
@@ -520,7 +577,7 @@ export const rollExploreEvent = ({
         narrative: null
       }
     }
-    const { rewards } = resolveEventRewards({ event, location, playerLevel, knownQiArts, rng, tuning })
+    const { rewards } = resolveEventRewards({ event, location, playerLevel, knownQiArts, rng, tuning, bonus: b })
     return { ...base, kind: 'battle', text: fillEventText(event.text, rewards), rewards, narrative: null }
   }
 
@@ -528,7 +585,7 @@ export const rollExploreEvent = ({
   // 奖励一起交出去，由 store 排队弹窗；玩家选完（或 20 秒超时自动善意）才入账。
   // ⚠ 结算与选择解耦：时钟照走，这里不等待、不暂停。
   if (event.category === 'narrative') {
-    const options = buildNarrativeOptions(event, { location, playerLevel, knownQiArts, rng, tuning })
+    const options = buildNarrativeOptions(event, { location, playerLevel, knownQiArts, rng, tuning, bonus: b })
     const helpRewards = options.find(option => option.id === 'help')?.rewards || []
     const prompt = fillEventText(event.text, helpRewards)
     return {
@@ -550,7 +607,8 @@ export const rollExploreEvent = ({
     playerLevel,
     knownQiArts,
     rng,
-    tuning
+    tuning,
+    bonus: b
   })
   const rawText = missedPromise && event.textMiss ? event.textMiss : event.text
   const text = fillEventText(rawText, rewards)
@@ -572,7 +630,8 @@ export const createExplorationSession = ({
   nowSeconds = 0,
   locationId = '',
   tier = 'qi',
-  tuning = TUNING
+  tuning = TUNING,
+  bonus = {}
 } = {}) => {
   const now = Math.max(num(nowSeconds), 0)
   return {
@@ -581,7 +640,7 @@ export const createExplorationSession = ({
     /** 会话按哪一段的间隔走（换段时 `advanceExploration` 会重锚，见那里） */
     tier,
     startedAt: now,
-    nextEventAt: now + eventIntervalSeconds(tuning, tier),
+    nextEventAt: now + eventIntervalSeconds(tuning, tier, bonus?.speed),
     log: [],
     stats: {
       events: 0,
@@ -663,7 +722,8 @@ export const advanceExploration = (state, toSeconds, ctx = {}, rng = Math.random
   const tuning = ctx.tuning || TUNING
   const location = ctx.location || locationById(state.locationId)
   const tier = ctx.tier || state.tier || 'qi'
-  const interval = eventIntervalSeconds(tuning, tier)
+  const b = exploreBonusOf(ctx.bonus)
+  const interval = eventIntervalSeconds(tuning, tier, b.speed)
   /**
    * 会话换了境界段（qi → foundation → core）⇒ 旧锚点是按旧间隔定的，**作废重锚**：
    * 否则金丹第一个大事件会拿「2 游戏小时」的等待换 84 槽收益。
@@ -695,7 +755,8 @@ export const advanceExploration = (state, toSeconds, ctx = {}, rng = Math.random
       playerLevel: ctx.playerLevel,
       knownQiArts: ctx.knownQiArts,
       rng,
-      tuning
+      tuning,
+      bonus: b
     })
     // 流水账必须带**结算结果**，不能只写「发现一处矿脉」——
     // 玩家得看见这次到底拿到了什么。金丹大事件条目多，只列前 8 项 + 总数。

@@ -37,6 +37,18 @@ import {
 const gameSecondsPerRealSecondOf = tier => secondsPerGameHourOf(tier) * 3600
 const num = (v, fallback = 0) => (Number.isFinite(Number(v)) ? Number(v) : fallback)
 
+/** 桂冈抢夺词条 → 探索 B 级 8 通道（M4 第 6 批，R98） */
+const EXPLORE_BONUS_CHANNELS = Object.freeze({
+  speed: 'u_explore_speed',
+  rare: 'u_explore_rare',
+  highTier: 'u_explore_high_tier',
+  win: 'u_explore_win',
+  reward: 'u_explore_reward',
+  fragment: 'u_explore_fragment',
+  art: 'u_explore_art',
+  chest: 'u_explore_chest'
+})
+
 export const state = () => ({
   exploration: {
     active: false,
@@ -74,6 +86,16 @@ export const getters = {
   /** 当前要弹的叙事（队首）；没有就是 null */
   explorationNarrative() {
     return (this.exploration.narrativeQueue || [])[0] || null
+  },
+  /** 桂冈抢夺词条对探索 8 条通道的加成（一次取表、已套软上限；无词条时全 0） */
+  explorationTraitBonus() {
+    const ch = this.gangTraitRawByChannel || {}
+    const out = {}
+    for (const [key, id] of Object.entries(EXPLORE_BONUS_CHANNELS)) {
+      // `u_explore_speed` 是减向通道（dir = −1，汇总 value 为负），这里取正的「节省比例」
+      out[key] = Math.abs(Number(ch[id]?.value) || 0)
+    }
+    return out
   },
   /** 弹窗还剩几秒（现实秒，1x 速度下就是真实的秒数） */
   explorationNarrativeSecondsLeft() {
@@ -130,7 +152,8 @@ export const actions = {
         nowSeconds: this.clockGameTime,
         locationId,
         tier: this.realmTier || 'qi',
-        tuning: TUNING
+        tuning: TUNING,
+        bonus: this.explorationTraitBonus
       }),
       // ⚠ 上一轮的叙事弹窗可能还没选（回镇守 → 再出发），别换会话时把它丢掉：
       //   丢了等于吞掉那次事件的奖励，而且玩家会觉得弹窗自己消失了。
@@ -181,6 +204,7 @@ export const actions = {
         knownQiArts: Object.keys(this.practice?.qiArts?.known || {}),
         tuning: TUNING,
         tier,
+        bonus: this.explorationTraitBonus,
         ...(coreBigEvent ? { resolveEvent: resolveCoreBigEvent } : {})
       },
       Math.random
@@ -475,7 +499,8 @@ export const actions = {
     exp.stats = normalizeExplorationStats(exp.stats)
     // 境界段跟着走：金丹下重新锚成「1 游戏周」，练气 / 筑基仍 2 游戏小时
     exp.tier = this.realmTier || 'qi'
-    exp.nextEventAt = Number(nowSeconds) + eventIntervalSeconds(TUNING, exp.tier)
+    exp.nextEventAt =
+      Number(nowSeconds) + eventIntervalSeconds(TUNING, exp.tier, this.explorationTraitBonus.speed)
     this.idleMode = MODES.EXPLORATION
     return true
   }

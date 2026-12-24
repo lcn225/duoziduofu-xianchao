@@ -356,7 +356,8 @@ export const actions = {
       tuning: EXP_TUNING,
       // #4 批次 2：残页池为空时同步剔除期望（否则离线报告高估）
       knownRecipes: this.arts?.knownRecipes || [],
-      unlockedArts: this.arts?.unlockedArts || STARTER_ARTS
+      unlockedArts: this.arts?.unlockedArts || STARTER_ARTS,
+      bonus: this.explorationTraitBonus
     })
     // P62 阶段 H：先合并再落账（统计 / 报告仍读原始 `plan.rewards`，口径不变）
     for (const reward of mergeRewardsOf(plan.rewards)) this.applyExplorationReward(reward)
