@@ -541,3 +541,25 @@ export const ART_FEEDBACK_CHANNEL_MAP = {
   array: 'u_art_feedback_array',
   forge: 'u_art_feedback_forge'
 }
+
+/**
+ * 词条 v2 · M4 第 7 批：四艺 B 级两组通道（熟练经验 / 成色上移），各 4 条；
+ * 均为 B 级 pct 软上限（经验 cap +100% / m +2%，成色 cap +30% / m +0.5%），
+ * 按桂冈大境界取 cap；心得残页 `u_art_fragment` 为公共 B 级（cap +100% / m +2%）。
+ * 键 = `plugins/arts.js` 的 `ARTS`。
+ */
+export const ART_EXPERIENCE_CHANNEL_MAP = {
+  alchemy: 'u_art_experience_alchemy',
+  talisman: 'u_art_experience_talisman',
+  array: 'u_art_experience_array',
+  forge: 'u_art_experience_forge'
+}
+
+export const ART_QUALITY_CHANNEL_MAP = {
+  alchemy: 'u_art_quality_alchemy',
+  talisman: 'u_art_quality_talisman',
+  array: 'u_art_quality_array',
+  forge: 'u_art_quality_forge'
+}
+
+export const ART_FRAGMENT_CHANNEL = 'u_art_fragment'

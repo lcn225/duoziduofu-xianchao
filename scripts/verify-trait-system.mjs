@@ -18,7 +18,10 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   ART_CATEGORY_CHANNEL_MAP,
+  ART_EXPERIENCE_CHANNEL_MAP,
   ART_FEEDBACK_CHANNEL_MAP,
+  ART_FRAGMENT_CHANNEL,
+  ART_QUALITY_CHANNEL_MAP,
   COMBAT_RATE_CHANNEL_MAP,
   FILLER_BY_ID,
   PRIMARY_BY_ID,
@@ -96,7 +99,14 @@ import {
 } from '../src/plugins/offspringAchievements.js'
 import { formatFallText } from '../src/plugins/notice.js'
 import { spiritPerSecondOf } from '../src/plugins/harmony.js'
-import { ARTS, TUNING as ARTS_TUNING } from '../src/plugins/arts.js'
+import {
+  ARTS,
+  TUNING as ARTS_TUNING,
+  recipeById,
+  rollQualityOf,
+  settleArtWeek
+} from '../src/plugins/arts.js'
+import { state as artsState, getters as artsGetters, actions as artsActions } from '../src/stores/modules/arts.js'
 import { createDayState, stepDay } from '../src/plugins/dayLoop.js'
 import { advanceEstateDay, createEstateState, ESTATE_TUNING, storageCapOf } from '../src/plugins/estate.js'
 import {
@@ -1692,6 +1702,144 @@ check(
     advBonusB6.resolutions.length
   ],
   ['defeat', 'battle', 1, 2]
+)
+
+// ================= 十i、M4 第 7 批：百艺 B 9 条（2026-12-24，R99）=================
+const M4_B7_IDS = [
+  ...Object.values(ART_EXPERIENCE_CHANNEL_MAP),
+  ...Object.values(ART_QUALITY_CHANNEL_MAP),
+  ART_FRAGMENT_CHANNEL
+]
+check(
+  'M4-7·百艺 B 9 条元数据：四艺经验 / 成色映射 = ARTS，全为 B 级 pct / gang / softCap',
+  [
+    M4_B7_IDS.length,
+    Object.keys(ART_EXPERIENCE_CHANNEL_MAP).sort(),
+    Object.keys(ART_QUALITY_CHANNEL_MAP).sort(),
+    M4_B7_IDS.every(id => {
+      const e = USEFUL_BY_ID[id]
+      return e && e.channel === id && e.target === 'gang' && e.cost === 'B' &&
+        e.unit === 'pct' && e.softCap === true
+    }),
+    [...Object.values(ART_EXPERIENCE_CHANNEL_MAP), ART_FRAGMENT_CHANNEL].every(id => USEFUL_BY_ID[id].cap === 1 && USEFUL_BY_ID[id].m === 0.02),
+    Object.values(ART_QUALITY_CHANNEL_MAP).every(id => USEFUL_BY_ID[id].cap === 0.3 && USEFUL_BY_ID[id].m === 0.005)
+  ],
+  [9, [...ARTS].sort(), [...ARTS].sort(), true, true, true]
+)
+check(
+  'M4-7·桂冈侧软上限：20 条经验 33.0% / 成色 8.5% / 残页 33.0%',
+  [
+    p1(effectiveTraitBonusOf({ id: 'u_art_experience_alchemy', count: 20 })),
+    p1(effectiveTraitBonusOf({ id: 'u_art_quality_alchemy', count: 20 })),
+    p1(effectiveTraitBonusOf({ id: ART_FRAGMENT_CHANNEL, count: 20 }))
+  ],
+  [33.0, 8.5, 33.0]
+)
+let qualityRngCalls7 = 0
+const qualityRng7 = () => { qualityRngCalls7 += 1; return 0.88 }
+check(
+  'M4-7·成色上移：非「中」权重 ×(1+bonus)、「中」补足使和恒 1，不额外消费 rng',
+  [
+    rollQualityOf(2, () => 0.88),
+    rollQualityOf(2, () => 0.88, 0.3),
+    rollQualityOf(4, () => 0.5),
+    rollQualityOf(4, () => 0.5, 0.3),
+    rollQualityOf(4, qualityRng7, 0.3),
+    qualityRngCalls7
+  ],
+  ['中', '上', '中', '上', '上', 1]
+)
+const b7Materials = [
+  { id: 'm0', baseId: 'jin_1', name: 'jin_1', category: '灵材', type: '金属', tier: 1, count: 40 },
+  { id: 'm1', baseId: 'jing_1', name: 'jing_1', category: '灵材', type: '宝晶', tier: 1, count: 20 }
+]
+const weekBaseB7 = settleArtWeek(recipeById('forge_huiguang'), b7Materials, { rounds: 2, exp: 0, rng: () => 0.88 })
+const weekExpB7 = settleArtWeek(recipeById('forge_huiguang'), b7Materials, { rounds: 2, exp: 0, expBonus: 0.33, rng: () => 0.88 })
+const weekQualB7 = settleArtWeek(recipeById('forge_huiguang'), b7Materials, { rounds: 2, exp: 5000, qualityBonus: 0.3, rng: () => 0.5 })
+check(
+  'M4-7·金丹周批结：expBonus 0.33 使 2 批经验 2→2.66，qualityBonus 0.3 使宗师档 rng 0.5 中→上',
+  [
+    weekBaseB7.completions,
+    r6(weekBaseB7.exp),
+    r6(weekExpB7.exp),
+    weekQualB7.qualities
+  ],
+  [2, 2, 2.66, ['上', '上']]
+)
+const mkArtStoreB7 = (bonusMap = {}) => {
+  const s = artsState()
+  return Object.assign(s, {
+    items: [],
+    ...artsGetters,
+    ...artsActions,
+    gangTraitBonusOf: ch => bonusMap[ch] || 0,
+    saveData() {},
+    gainItem(item) { this.items.push({ ...item, count: item.count || 1 }) }
+  })
+}
+const seedArtStoreB7 = (bonusMap = {}) => {
+  const s = mkArtStoreB7(bonusMap)
+  s.arts.selected = ['forge']
+  s.arts.activeRecipe = { forge: 'forge_huiguang' }
+  s.arts.knownRecipes = ['forge_huiguang']
+  s.items = b7Materials.map(m => ({ ...m }))
+  return s
+}
+const roundBaseB7 = seedArtStoreB7()
+const roundExpB7 = seedArtStoreB7({ u_art_experience_forge: 0.33 })
+roundBaseB7.advanceArtRound('forge')
+roundExpB7.advanceArtRound('forge')
+const daysBaseB7 = seedArtStoreB7()
+const daysExpB7 = seedArtStoreB7({ u_art_experience_forge: 0.33 })
+daysBaseB7.advanceArtDays('forge', { hoursPerDay: 0.75, days: 6 })
+daysExpB7.advanceArtDays('forge', { hoursPerDay: 0.75, days: 6 })
+check(
+  'M4-7·在线逐轮 / 离线批量经验同口径：expBonus 0.33 使 1 轮 1→1.33、6 天 6→7.98',
+  [
+    r6(roundBaseB7.arts.skill.forge),
+    r6(roundExpB7.arts.skill.forge),
+    r6(daysBaseB7.arts.skill.forge),
+    r6(daysExpB7.arts.skill.forge)
+  ],
+  [1, 1.33, 6, 7.98]
+)
+const fragBaseB7 = mkArtStoreB7()
+const fragBonusB7 = mkArtStoreB7({ [ART_FRAGMENT_CHANNEL]: 0.5 })
+fragBaseB7.arts.unlockedArts = ['alchemy']
+fragBonusB7.arts.unlockedArts = ['alchemy']
+for (let i = 0; i < 14; i += 1) {
+  fragBaseB7.noteCraftCompletion('alchemy')
+  fragBonusB7.noteCraftCompletion('alchemy')
+}
+const fragBase14B7 = [
+  Object.keys(fragBaseB7.arts.recipeFragments).length,
+  r6(fragBaseB7.arts.craftInsight.alchemy)
+]
+const fragBonus14B7 = [
+  Object.keys(fragBonusB7.arts.recipeFragments).length,
+  r6(fragBonusB7.arts.craftInsight.alchemy)
+]
+const fragBaseAfter6B7 = [0, 1, 2, 3, 4, 5].map(() => fragBaseB7.noteCraftCompletion('alchemy')).filter(Boolean).length
+check(
+  'M4-7·心得残页：每批贡献 (1 + bonus)，0.5 时 14 批即出 1 张（余 1），0 时 20 批才出 1 张',
+  [...fragBase14B7, ...fragBonus14B7, fragBaseAfter6B7, r6(fragBaseB7.arts.craftInsight.alchemy)],
+  [0, 14, 1, 1, 1, 0]
+)
+const artsPluginSrc7 = readFileSync(join(root, 'src/plugins/arts.js'), 'utf8')
+const artsStoreSrc7 = readFileSync(join(root, 'src/stores/modules/arts.js'), 'utf8')
+const traitDataSrc7 = readFileSync(join(root, 'src/plugins/traitSystemData.js'), 'utf8')
+check(
+  'M4-7·接线：9 通道映射 / 三处 rollQualityOf 传 bonus / 周批结传双 bonus / 心得用 (1 + fragmentBonus)',
+  [
+    M4_B7_IDS.every(id => traitDataSrc7.includes(`'${id}'`)),
+    (artsStoreSrc7.match(/rollQualityOf\(expIndex, Math\.random, this\.artQualityBonusOf\(art\)/g) || []).length,
+    /rollQualityOf\(qualityRankOfBatch\[i\], rng, qualityBonus\)/.test(artsPluginSrc7),
+    /expBonus: this\.artExpBonusOf\(art\)/.test(artsStoreSrc7),
+    /qualityBonus: this\.artQualityBonusOf\(art\)/.test(artsStoreSrc7),
+    /n \* \(1 \+ fragmentBonus\)/.test(artsStoreSrc7),
+    /const coef = proficiencyCoefOf\(recipe\.tier\) \* \(1 \+/.test(artsPluginSrc7)
+  ],
+  [true, 2, true, true, true, true, true]
 )
 
 // ================= 十一、静态扫描 =================

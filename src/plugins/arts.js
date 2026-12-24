@@ -378,20 +378,37 @@ export const proficiencyViewOf = (exp, tier = 1) => {
 /**
  * 桂冈亲手产出的成色 roll（《模块七》§四表；乡间自动恒「中」，**不要**调这里）。
  * 权重顺序固定（中 → 上 → 极），同一 rng 序列可复现。
+ *
+ * `qualityBonus`（词条 v2 · M4 第 7 批 `u_art_quality_<art>`）：把「上 / 极」权重
+ * 乘 `(1 + bonus)`，「中」补足差额使总和恒 1（若非「中」已超过 1 则等比压回）；
+ * 不额外消费 rng、不产生「下品」，缺省 0 时逐位保持旧行为。
  */
-export const rollQualityOf = (rankIndex, rng = Math.random) => {
+export const rollQualityOf = (rankIndex, rng = Math.random, qualityBonus = 0) => {
   const index = Math.min(
     Math.max(Math.floor(Number(rankIndex) || 0), 0),
     TUNING.proficiency.length - 1
   )
   const table = TUNING.proficiency[index]?.quality || { 中: 1 }
   const entries = Object.entries(table)
+  const bonus = Math.max(Number(qualityBonus) || 0, 0)
+  let weights = entries
+  if (bonus > 0) {
+    const lifted = entries.map(([quality, weight]) =>
+      quality === '中' ? [quality, Number(weight)] : [quality, Number(weight) * (1 + bonus)]
+    )
+    const nonMid = lifted.reduce((sum, [quality, w]) => sum + (quality === '中' ? 0 : w), 0)
+    const scale = nonMid > 1 ? 1 / nonMid : 1
+    const mid = Math.max(0, 1 - nonMid)
+    weights = lifted.map(([quality, w]) =>
+      quality === '中' ? [quality, mid] : [quality, w * scale]
+    )
+  }
   let r = Math.max(0, Math.min(0.999999, Number(rng()) || 0))
-  for (const [quality, weight] of entries) {
+  for (const [quality, weight] of weights) {
     if (r < weight) return quality
     r -= weight
   }
-  return entries[entries.length - 1][0]
+  return weights[weights.length - 1][0]
 }
 
 /** 消耗品成色系数（中 = 1，上 = 1.15，极 = 1.3；未知成色按中） */
@@ -1568,9 +1585,11 @@ export const craftableCountOf = (recipe, items = []) => {
  *
  * @param {object} recipe RECIPES 里的一条
  * @param {Array} items 背包（离线账本激活时 `planMaterialsOf` / `craftableCountOf` 自动改读账本）
- * @param {{rounds?:number, exp?:number, progress?:number, seq?:number, rng?:Function, roundSeconds?:number}} opts
+ * @param {{rounds?:number, exp?:number, progress?:number, seq?:number, rng?:Function, roundSeconds?:number,
+ *          expBonus?:number, qualityBonus?:number}} opts
  *   `rounds` = 本站分给该艺的轮数；`exp` = 当前熟练度经验；`progress` = 上周结转到该配方的进度
- *   （秒）；`seq` = 已累积成品序号（灵器实例号起点，缺省 0）；`rng` 供断言注入。
+ *   （秒）；`seq` = 已累积成品序号（灵器实例号起点，缺省 0）；`rng` 供断言注入；
+ *   `expBonus` / `qualityBonus` = 词条 v2 的 `u_art_experience_<art>` / `u_art_quality_<art>`（缺省 0）。
  * @returns {{recipe:object|null, completions:number, roundCount:number, roundsUsed:number,
  *            roundsToCultivation:number, truncatedByMaterials:boolean, progress:number,
  *            exp:number, craftInsightGain:number, plan:Array, planOk:boolean,
@@ -1586,7 +1605,9 @@ export const settleArtWeek = (
     progress = 0,
     seq = 0,
     rng = Math.random,
-    roundSeconds = TUNING.durationSeconds
+    roundSeconds = TUNING.durationSeconds,
+    expBonus = 0,
+    qualityBonus = 0
   } = {}
 ) => {
   const totalRounds = Math.max(Math.floor(Number(rounds) || 0), 0)
@@ -1628,7 +1649,7 @@ export const settleArtWeek = (
   }
 
   // ③ 逐轮推进（与 advanceArtRound 逐位同口径）：每轮 +45 分钟；完成清零 + 经验 + 系数
-  const coef = proficiencyCoefOf(recipe.tier)
+  const coef = proficiencyCoefOf(recipe.tier) * (1 + Math.max(Number(expBonus) || 0, 0))
   const qualityRankOfBatch = []
   let curProgress = out.progress
   let curExp = out.exp
@@ -1669,7 +1690,7 @@ export const settleArtWeek = (
   const groups = new Map()
   const seqBase = Math.max(Math.floor(Number(seq) || 0), 0)
   for (let i = 0; i < batches; i += 1) {
-    const quality = rollQualityOf(qualityRankOfBatch[i], rng)
+    const quality = rollQualityOf(qualityRankOfBatch[i], rng, qualityBonus)
     out.qualities.push(quality)
     const product = buildRecipeOutput(recipe, { seq: seqBase + i + 1, quality, rng })
     if (!product) continue

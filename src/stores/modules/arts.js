@@ -51,8 +51,13 @@ import { takeUnits } from '../../plugins/stacks.js'
 import { TUNING as DAY_TUNING } from '../../plugins/dayLoop.js'
 // B17-b W2b：周批结反哺的周封顶（21h）与周键 —— 与周引擎同一把尺子，不另写数字
 import { FEEDBACK_WEEKLY_CAP_HOURS, weekIndexOf } from '../../plugins/weekLoop.js'
-// 词条 v2 · M4 第 4 批：四艺反哺通道（桂冈抢夺侧）
-import { ART_FEEDBACK_CHANNEL_MAP } from '../../plugins/traitSystemData.js'
+// 词条 v2 · M4 第 4/7 批：四艺反哺 / 熟练经验 / 成色上移 / 心得残页通道（桂冈抢夺侧）
+import {
+  ART_FEEDBACK_CHANNEL_MAP,
+  ART_EXPERIENCE_CHANNEL_MAP,
+  ART_QUALITY_CHANNEL_MAP,
+  ART_FRAGMENT_CHANNEL
+} from '../../plugins/traitSystemData.js'
 
 export const state = () => ({
   arts: {
@@ -334,7 +339,9 @@ export const actions = {
     if (!this.arts.craftInsight || typeof this.arts.craftInsight !== 'object') {
       this.arts.craftInsight = {}
     }
-    const total = (Number(this.arts.craftInsight[art]) || 0) + n
+    // 词条 v2 `u_art_fragment`：每完成批的贡献由 1 提为 (1 + bonus)，无偏累加、不掷 rng
+    const fragmentBonus = Math.max(Number(this.artFragmentBonus()) || 0, 0)
+    const total = (Number(this.arts.craftInsight[art]) || 0) + n * (1 + fragmentBonus)
     const hits = Math.floor(total / every)
     this.arts.craftInsight[art] = total % every
     if (!hits) return []
@@ -689,9 +696,10 @@ export const actions = {
       this.items = takeUnits(this.items || [], plan.plan)
     }
     // 成色：按**出货这一刻**的档位 roll（宗师的 60/32/8 只对有落点的产物有意义）
+    // 词条 v2 `u_art_quality_<art>` 上移非「中」权重，缺省 0 逐位不变
     const product = buildRecipeOutput(recipe, {
       seq: (this.arts.crafted?.[art] || 0) + 1,
-      quality: rollQualityOf(expIndex)
+      quality: rollQualityOf(expIndex, Math.random, this.artQualityBonusOf(art) || 0)
     })
     if (product) this.gainItem(product, { save: false })
 
@@ -703,8 +711,10 @@ export const actions = {
     const outTier = Number(product?.tier) || Math.max(1, Number(recipe.tier) || 1) + 1
     this.arts.craftedByTier[art][outTier] = (Number(this.arts.craftedByTier[art][outTier]) || 0) + 1
     if (!this.arts.skill) this.arts.skill = {}
-    // 经验按配方阶加权（1 / 3 / 9），门槛同系数 ⇒ 每阶内都是 5,000 轮
-    this.arts.skill[art] = exp + proficiencyCoefOf(recipe.tier)
+    // 经验按配方阶加权（1 / 3 / 9），门槛同系数 ⇒ 每阶内都是 5,000 轮；
+    // 词条 v2 `u_art_experience_<art>` 再乘 (1 + bonus)，缺省 0 逐位不变
+    this.arts.skill[art] =
+      exp + proficiencyCoefOf(recipe.tier) * (1 + Math.max(this.artExpBonusOf(art) || 0, 0))
     if (!Array.isArray(this.arts.craftedRecipes)) this.arts.craftedRecipes = []
     if (!this.arts.craftedRecipes.includes(recipe.id)) this.arts.craftedRecipes.push(recipe.id)
     // 制作心得（#4 批次 2）：20 个完成批 = 1 张该艺残页
@@ -750,7 +760,14 @@ export const actions = {
     const exp = Number(this.arts?.skill?.[art]) || 0
     const progress = Number(this.arts?.progress?.[recipe.id]) || 0
     const seq = Number(this.arts?.crafted?.[art]) || 0
-    const res = settleArtWeekPure(recipe, this.items || [], { rounds, exp, progress, seq })
+    const res = settleArtWeekPure(recipe, this.items || [], {
+      rounds,
+      exp,
+      progress,
+      seq,
+      expBonus: this.artExpBonusOf(art) || 0,
+      qualityBonus: this.artQualityBonusOf(art) || 0
+    })
     out.blocked = res.blocked
     out.roundsToCultivation = res.roundsToCultivation
     out.progressCarry = res.progress
@@ -865,13 +882,13 @@ export const actions = {
       // 成色按出货这一刻的档位 roll（只对灵器面板 / 消耗品效果有落点）
       const product = buildRecipeOutput(recipe, {
         seq: (this.arts.crafted?.[art] || 0) + 1,
-        quality: rollQualityOf(expIndex)
+        quality: rollQualityOf(expIndex, Math.random, this.artQualityBonusOf(art) || 0)
       })
       if (product) this.gainItem(product, { save: false })
 
       progress = 0
       progressDirty = true
-      exp += proficiencyCoefOf(recipe.tier)
+      exp += proficiencyCoefOf(recipe.tier) * (1 + Math.max(this.artExpBonusOf(art) || 0, 0))
       if (!this.arts.crafted) this.arts.crafted = {}
       this.arts.crafted[art] = (this.arts.crafted[art] || 0) + 1
       if (!this.arts.craftedByTier) this.arts.craftedByTier = {}
@@ -922,6 +939,26 @@ export const actions = {
     const channel = ART_FEEDBACK_CHANNEL_MAP[art]
     const bonus = channel ? Number(this.gangTraitBonusOf?.(channel)) || 0 : 0
     return base + bonus
+  },
+
+  /**
+   * 词条 v2 · M4 第 7 批：某艺的熟练经验加成（桂冈 `u_art_experience_<art>`，
+   * 单条 +2%、cap +100%），乘在每完成批的经验 `proficiencyCoefOf(recipe.tier)` 上。
+   */
+  artExpBonusOf(art) {
+    const channel = ART_EXPERIENCE_CHANNEL_MAP[art]
+    return channel ? Math.max(Number(this.gangTraitBonusOf?.(channel)) || 0, 0) : 0
+  },
+
+  /** 同上：某艺的成色上移加成（`u_art_quality_<art>`，单条 +0.5%、cap +30%） */
+  artQualityBonusOf(art) {
+    const channel = ART_QUALITY_CHANNEL_MAP[art]
+    return channel ? Math.max(Number(this.gangTraitBonusOf?.(channel)) || 0, 0) : 0
+  },
+
+  /** 同上：制作心得残页加成（`u_art_fragment`，单条 +2%、cap +100%，四艺公共） */
+  artFragmentBonus() {
+    return Math.max(Number(this.gangTraitBonusOf?.(ART_FRAGMENT_CHANNEL)) || 0, 0)
   },
 
   /**
