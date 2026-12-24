@@ -20,9 +20,10 @@ import {
   simulateBattle
 } from '../src/plugins/secretRealm.js'
 import { bodyBonusOf, innateAttributesOf, playerPanel } from '../src/plugins/stats.js'
-import { powerLevelOf } from '../src/plugins/realm.js'
+import { getRealmName, powerLevelOf } from '../src/plugins/realm.js'
 import { nonArtEffectsOf, vesselArtBonusForTypeOf, vesselArtBonusMapOf } from '../src/plugins/artEffects.js'
 import { specialtyCoefForType } from '../src/plugins/innerCourt.js'
+import { mergeGangCombatRatesOf, robbedSpecialtiesOf, summarizeGangRobbedTraitsOf } from '../src/plugins/traitRoll.js'
 import { EQUIP_SLOT_KEYS } from '../src/plugins/equipment.js'
 
 const args = process.argv.slice(2)
@@ -49,9 +50,13 @@ if (!s) {
 }
 
 // ---------- 桂冈：与 attributes.js 的 combatPanel 同一条路 ----------
-const specialties = (s.practice?.legacyTraits || [])
-  .filter(t => t?.type === 'specialty' && t.specialty)
-  .map(t => ({ kind: t.specialty.kind, key: t.specialty.key, coef: t.specialty.coef }))
+// 词条 v2（2026-12-24 M5 对齐）：专精 = 老档传承 ∪ 桂冈抢来的 u_spec_*（与 attributes.js 的 artifactPanel 同源）
+const specialties = [
+  ...(s.practice?.legacyTraits || [])
+    .filter(t => t?.type === 'specialty' && t.specialty)
+    .map(t => ({ kind: t.specialty.kind, key: t.specialty.key, coef: t.specialty.coef })),
+  ...robbedSpecialtiesOf(s.practice?.robbedTraits)
+]
 const vesselMap = vesselArtBonusMapOf(s.practice || {})
 const artifactFlat = s.artifactBonuses || {}
 let artifact = artifactFlat
@@ -87,6 +92,10 @@ const legacyCombat = (s.practice?.legacyTraits || []).reduce(
 const art = nonArtEffectsOf(s.practice || {})
 const combatMult = 1 + legacyCombat
 for (const key of Object.keys(panel)) panel[key] *= combatMult * (1 + (Number(art[key]) || 0))
+// 词条 v2：桂冈抢夺词条 19 条战斗百分比通道（与 attributes.js 的 combatRateStats 同源；按桂冈自己境界取 cap）
+const traitChannels = summarizeGangRobbedTraitsOf(s.practice?.robbedTraits, {
+  realmTier: getRealmName(s.level).tier
+}).channels
 
 const playerUnit = cloneUnit(
   buildPlayerUnit({
@@ -99,9 +108,10 @@ const playerUnit = cloneUnit(
       damage: panel.attack,
       defense: panel.defense,
       speed: panel.speed,
-      ...(s.combatAttributes || {}),
-      ...(s.combatResistance || {}),
-      ...(s.specialAttributes || {})
+      ...mergeGangCombatRatesOf(
+        { ...(s.combatAttributes || {}), ...(s.combatResistance || {}), ...(s.specialAttributes || {}) },
+        traitChannels
+      )
     }
   })
 )

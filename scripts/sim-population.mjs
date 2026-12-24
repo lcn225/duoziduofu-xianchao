@@ -50,7 +50,6 @@ import {
   rollOffspring,
   rollOffspringGender,
   rollPregnancyDays,
-  rollTraitList,
   recoveryDaysOf,
   spouseChanceOf,
   fertilityCoefOf,
@@ -59,6 +58,7 @@ import {
   rankLifespanOf,
   offspringDeathSecondsOf
 } from '../src/plugins/innerCourt.js'
+import { rollTraitPackageV2 } from '../src/plugins/traitRoll.js'
 import {
   advancePopulationLayer,
   assignPopulationJobsOf,
@@ -282,7 +282,12 @@ const referenceJobOutputOf = (persons, nowSeconds) => {
   return out
 }
 
-/** 聚合引擎岗位产出（瞬时日产出，人数 × 基础产出 × 期望词条加成） */
+/**
+ * 聚合引擎岗位产出（瞬时日产出，人数 × 基础产出 × 期望词条加成）。
+ * 词条 v2（2026-12-24 M5 对齐）：岗位期望走 `familyJobExpectedBonusOf`（岗位数 × 每岗
+ * `expectedJobSecondaryCountOf` × 10%，已含 1/10 过门与同岗 3 条封顶），不再逐人抽词条。
+ * 拍板（2026-12-24）：期望从旧制约 2.857%/人 降到 0.013%~0.036%/人，接受下降、不补。
+ */
 const engineJobOutputOf = layer => {
   const out = emptyJobOutput()
   const counts = assignPopulationJobsOf(populationWorkableCountOf(layer), { rotation: 0 })
@@ -314,7 +319,10 @@ const financeOf = offspringCount => ({
  */
 function simulateReferencePopulation({ couples, seed, years, cap }) {
   const rng = rngOf(seed)
-  // 词条单独一路 rng：不扰动主序列（出生 / 性别 / 寿元），只给岗位期望加成做逐人抽样
+  // 词条单独一路 rng：不扰动主序列（出生 / 性别 / 寿元）。
+  // 词条 v2（2026-12-24 M5）：逐人参考按新制 `rollTraitPackageV2` 抽词条（与生产 `rollOffspring` 同口径），
+  // 岗位加成经 `familyJobBonusOf` 读 `traitSet` —— 旧版这里抽的是旧制 `rollTraitList`（每人约 +2.9%），
+  // 与聚合引擎的新制期望（每人 0.013%~0.036%）口径不一致，会把岗位产出对比带偏约 2.8%。
   const traitRng = rngOf((seed ^ 0x5bd1e995) >>> 0)
   const gacha = { totalDraws: 1, pityNoRoot: 0 }
   const DAY = GAME_SECONDS_PER_DAY
@@ -354,7 +362,7 @@ function simulateReferencePopulation({ couples, seed, years, cap }) {
       status: null,
       statusEndAt: 0,
       marryAt: birthAt + 14 * Y,
-      traits: rollTraitList({ hasRoot: false, rng: traitRng })
+      traitSet: rollTraitPackageV2(traitRng)
     }
     if (countBirth) births += 1
     alive += 1

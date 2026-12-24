@@ -195,7 +195,7 @@ import {
 } from '../src/stores/modules/faction.js'
 import { actions as salaryActions } from '../src/stores/modules/salary.js'
 import { actions as dayLoopActions } from '../src/stores/modules/dayLoop.js'
-import { getters as innerCourtGetters } from '../src/stores/modules/innerCourt.js'
+import { getters as innerCourtGetters, actions as innerCourtActions } from '../src/stores/modules/innerCourt.js'
 import {
   absorbBonusOf,
   emptyMedicine,
@@ -3068,6 +3068,85 @@ check(
     /gangTraitBonusOf\?\.\('u_meditate'\)/.test(dayLoopStoreSrc10d)
   ],
   [true, true, true, true]
+)
+
+// ================= 十·M5 老档兼容回归（2026-12-24） =================
+// 走真实 store action / getter（绑在极简 this 上），喂一份「词条 v2 之前」的老档形状：
+// practice.legacyTraits 已有历史返还、在世子嗣只有旧 traits（t_*）、
+// 没有 practice.robbedTraits / traitSet / traitsRobbed。
+const legacyTraitRecM5 = { id: 't_sage', name: '聪慧', effect: { cultivation: 0.01 } }
+// 老档子嗣：JSON 克隆后删掉新字段，贴近「v2 之前落盘」的真实形状
+const oldChildM5 = JSON.parse(JSON.stringify(newOffspring({ id: 'c-old-m5', name: '老档子嗣' })))
+oldChildM5.traits = [TRAIT_CATALOG.t_spirit_awake]
+oldChildM5.hasRoot = true
+oldChildM5.rootCount = 1
+delete oldChildM5.traitSet
+delete oldChildM5.traitsRobbed
+// 期望值独立手算：单灵根系数 3 × (1 + Σ effect.cultivation)，旧口径是**线性加算、不套软上限**
+const oldBonusExpectM5 = r6(3 * (1 + 0.01))
+const oldBonusBeforeM5 = offspringBonusOf({ child: oldChildM5 })
+const mkOldSaveCtxM5 = () => ({
+  practice: { legacyTraits: [legacyTraitRecM5] },
+  offspring: { list: [oldChildM5] },
+  realmTier: 'qi',
+  clockGameTime: 0,
+  fateSupplyIds: [],
+  libraryLevel: 0
+})
+const ctxM5 = mkOldSaveCtxM5()
+const migratedOnceM5 = innerCourtActions.normalizeRobbedTraitsOnLoad.call(ctxM5)
+const migratedTwiceM5 = innerCourtActions.normalizeRobbedTraitsOnLoad.call(ctxM5)
+check(
+  'M5·老档读档：缺 robbedTraits → 首次归一化 true 并补 []，再读 false（幂等）',
+  [migratedOnceM5, migratedTwiceM5, Array.isArray(ctxM5.practice.robbedTraits), ctxM5.practice.robbedTraits.length],
+  [true, false, true, 0]
+)
+check(
+  'M5·老档读档：practice.legacyTraits 原引用保留（历史返还不追溯删）',
+  [ctxM5.practice.legacyTraits === undefined, ctxM5.practice.legacyTraits[0] === legacyTraitRecM5, ctxM5.practice.legacyTraits.length],
+  [false, true, 1]
+)
+const gangRawM5 = innerCourtGetters.gangTraitRawByChannel.call(ctxM5)
+check(
+  'M5·老档读档：桂冈新通道全 0、面板视图为空（新制加成只来自夺取）',
+  [
+    Object.keys(gangRawM5).length,
+    innerCourtGetters.gangTraitBonusOf.call(ctxM5)('u_cultivation'),
+    innerCourtGetters.robbedTraitsView.call(ctxM5)
+  ],
+  [0, 0, { active: [], displayOnly: [] }]
+)
+check(
+  'M5·老档读档：在世子嗣的旧 traits 不被改写（无 traitSet / 未标 traitsRobbed）',
+  [oldChildM5.traits.length, oldChildM5.traits[0]?.id, oldChildM5.traitSet, oldChildM5.traitsRobbed],
+  [1, 't_spirit_awake', undefined, undefined]
+)
+const oldRowM5 = innerCourtGetters.offspringRows.call(ctxM5).find(r => r.id === 'c-old-m5')
+check(
+  'M5·老档名册：旧制子嗣「可夺词条」= false',
+  [!!oldRowM5, oldRowM5?.robbable, Number.isFinite(oldRowM5?.bonus)],
+  [true, false, true]
+)
+const robOldM5 = innerCourtActions.robTraitOf.call(ctxM5, 'c-old-m5', 'u_cultivation')
+check(
+  'M5·老档夺取：对旧制子嗣夺取被拒（旧词条不可抢），robbedTraits 仍为空',
+  [robOldM5.ok, /旧制词条不可夺取/.test(robOldM5.message || ''), ctxM5.practice.robbedTraits.length, oldChildM5.traitsRobbed],
+  [false, true, 0, undefined]
+)
+check(
+  'M5·老档加成：旧 traits 口径（线性加算、不套软上限）读档后照旧生效（3 × 1.01）且前后逐位一致',
+  [oldBonusBeforeM5, oldBonusExpectM5, offspringBonusOf({ child: oldChildM5 }), offspringBonusOf({ child: oldChildM5 }) === oldBonusBeforeM5],
+  [oldBonusExpectM5, oldBonusExpectM5, oldBonusExpectM5, true]
+)
+const persistenceSrcM5 = readFileSync(join(root, 'src/stores/modules/persistence.js'), 'utf8')
+check(
+  'M5·静态：读档入口调用 normalizeRobbedTraitsOnLoad 且其返回值参与「是否落盘」判定；新档显式初始化 robbedTraits',
+  [
+    /const robbedTraitsMigrated = this\.normalizeRobbedTraitsOnLoad\(\)/.test(persistenceSrcM5),
+    /weekLoopMigrated \|\|\s*robbedTraitsMigrated\s*\)/.test(persistenceSrcM5),
+    /freshStart && this\.practice\) this\.practice\.robbedTraits = \[\]/.test(persistenceSrcM5)
+  ],
+  [true, true, true]
 )
 
 // ================= 十一、静态扫描 =================

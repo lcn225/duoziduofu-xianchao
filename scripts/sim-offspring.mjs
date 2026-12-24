@@ -4,7 +4,7 @@
 //   node scripts/sim-offspring.mjs                 # 全表（同参 0 / 0.3 / 0.6 三档）
 //   node scripts/sim-offspring.mjs --fit=0.6       # 只算某一档同参
 //   node scripts/sim-offspring.mjs --eff=1         # 纯打坐；0.9 半打坐；0.8 仅历练
-//   node scripts/sim-offspring.mjs --trait=0.1     # 子嗣自身词条加成（`Σ effect.cultivation` **套软上限后**）
+//   node scripts/sim-offspring.mjs --trait=0.01    # 子嗣自身词条加成（手填、已套软上限后的比例；见下）
 //   node scripts/sim-offspring.mjs --solve         # 按《时间刻度修订方案》§4.4.2 反推灵根系数
 //   node scripts/sim-offspring.mjs --slots=80 --pop=626  # 修炼位占比（B14-c #6）
 //   node scripts/sim-offspring.mjs --art=0.05      # 传功阁功法加成 `b − 1`（B14-c #7，默认 0）
@@ -20,7 +20,9 @@
 // 寿元门槛 = `lifecycle.offspringLifespan`（凡人 80 / 练气 120 / 筑基 200 / 金丹 500），
 // **B1 已于 2026-10-30 落地**，超线即「死也到不了」。
 //
-// ⚠ 校准表默认 `--trait=0`（无词条基线）；带词条会更快，用 --trait 看那档。
+// ⚠ 校准表默认 `--trait=0`（无词条基线）；`--trait` 是**手填参数**（软上限之后的比例），
+// 脚本不按词条池推算它。词条 v2（2026-12-23）参考量级：修行加速 u_cultivation 每条 +2%，
+// 1/10 过门；带 1 条 = 2 ×(1−e^(−0.01)) ≈ 1.26%（练气 cap 2），满 2 条 ≈ 1.73%。
 
 import { TUNING, offspringLevelCostOf, cultivationSlotsOf } from '../src/plugins/innerCourt.js'
 import { baseExpOf, getRealmName } from '../src/plugins/realm.js'
