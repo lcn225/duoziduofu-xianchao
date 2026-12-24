@@ -56,13 +56,21 @@
         <!-- 探索中：场景 + 状态 + 流水账 -->
         <template v-else>
           <!-- 2026-12-25 补动画：探索场景接入（P28.2 横版卷轴）。
-               纯表现层，不读不写结算：长岭乡远景 / 近景滚动 + 练气走路（walk-alpha.webm）；
-               参数全部沿用 #/animtest 调好的默认值（场景高 260 / 人物高 110 / 脚底离地 13% /
-               远景 18 px/s / 近景 60 px/s），**不再按屏宽改场景高**——只缩场景不缩人物会让
-               人物占比变大、地面滚动相对变快（2026-12-25 修复）。
+               纯表现层，不读不写结算：长岭乡远景 / 近景滚动 + 练气走路（walk-alpha.webm）。
+               ⚠ 整幅画面按卡片宽度等比缩放（基准 = #/animtest 用户调好时的 1028px 舞台：场景高 360 /
+               人物 138 / 脚底离地 8% / 远景 18 / 近景 44 px/s / 近景放大 2.2）——只改高度不改人物和速度
+               会让人物占比变大、地面滚动相对变快（2026-12-25 两次修正）。
                切页随组件销毁停，后台由 ExploreScene 自己暂停（不补播）；叙事弹窗弹出时停背景。 -->
           <n-card :bordered="false" class="scene-card">
-            <ExploreScene :paused="!!narrative" />
+            <div ref="sceneBox" class="scene-box">
+              <ExploreScene
+                :scene-height="scene.sceneHeight"
+                :hero-height="scene.heroHeight"
+                :far-speed="scene.farSpeed"
+                :near-speed="scene.nearSpeed"
+                :paused="!!narrative"
+              />
+            </div>
           </n-card>
 
           <n-card title="正在探索" :bordered="false">
@@ -215,8 +223,43 @@
     gridCols.value = w < 720 ? 1 : 2
   }
   syncColumns()
+
+  /**
+   * 探索场景等比缩放（2026-12-25）：基准是 #/animtest 用户重新调好的舞台（1280 视口下 1028px 宽，
+   * 场景高 360 / 人物 138 / 远景 18 / 近景 44；其余参数走 ExploreScene 默认：脚底离地 8% / 横向 46% /
+   * 远景放大 1 / 近景放大 2.2）。按卡片实际宽度算同一个系数 k，四项同乘——
+   * 这样任何容器宽度下人物占画面比、画面长宽比、地面滚动观感都和调参页一致。
+   * 只缩场景不缩人物 → 人物显得巨大、滚动相对变快（12-25 踩过）。
+   */
+  const TUNED_STAGE_WIDTH = 1028
+  const SCENE_BASE = { height: 360, hero: 138, far: 18, near: 44 }
+  const sceneBox = ref(null)
+  const sceneWidth = ref(TUNED_STAGE_WIDTH)
+  const scene = computed(() => {
+    const k = Math.min(Math.max(sceneWidth.value / TUNED_STAGE_WIDTH, 0.35), 1.35)
+    return {
+      sceneHeight: +(SCENE_BASE.height * k).toFixed(1),
+      heroHeight: +(SCENE_BASE.hero * k).toFixed(1),
+      farSpeed: +(SCENE_BASE.far * k).toFixed(2),
+      nearSpeed: +(SCENE_BASE.near * k).toFixed(2)
+    }
+  })
+  let sceneRo = null
+  watch(sceneBox, el => {
+    sceneRo?.disconnect()
+    sceneRo = null
+    if (!el || typeof ResizeObserver === 'undefined') return
+    sceneRo = new ResizeObserver(entries => {
+      const w = entries[0]?.contentRect?.width
+      if (w > 0) sceneWidth.value = w
+    })
+    sceneRo.observe(el)
+  })
   onMounted(() => window.addEventListener('resize', syncColumns))
-  onBeforeUnmount(() => window.removeEventListener('resize', syncColumns))
+  onBeforeUnmount(() => {
+    window.removeEventListener('resize', syncColumns)
+    sceneRo?.disconnect()
+  })
 
   const isExploring = computed(() => playerStore.isExploring)
   // 存储仍按时间正序追加；**渲染时倒过来，最新的在最上面**（P15.2）

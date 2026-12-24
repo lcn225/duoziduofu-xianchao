@@ -54,22 +54,22 @@
    * - 切页随组件销毁自然停；后台 visibilitychange 暂停、回来重置，**不补播**。
    */
   const props = defineProps({
-    /** 场景高度 px */
-    sceneHeight: { type: Number, default: 260 },
+    /** 场景高度 px（2026-12-25 用户重新调好：360） */
+    sceneHeight: { type: Number, default: 360 },
     /** 远景速度 px/s（慢） */
     farSpeed: { type: Number, default: 18 },
     /** 近景速度 px/s（快） */
-    nearSpeed: { type: Number, default: 60 },
+    nearSpeed: { type: Number, default: 44 },
     /** 远景在场景高度上的放大倍数 */
     farScale: { type: Number, default: 1 },
-    /** 近景在场景高度上的放大倍数（>1 让树更近、重复感更弱） */
-    nearScale: { type: Number, default: 1.3 },
-    /** 人物显示高度 px（视频按 16:9 自适应宽） */
-    heroHeight: { type: Number, default: 110 },
+    /** 近景在场景高度上的放大倍数（>1 让树更近、重复感更弱；2026-12-25 调定为 2.2） */
+    nearScale: { type: Number, default: 2.2 },
+    /** 人物显示高度 px（2026-12-25 用户重新调好：138） */
+    heroHeight: { type: Number, default: 138 },
     /** 人物横向位置（相对场景宽度的百分比） */
     heroX: { type: Number, default: 46 },
-    /** 脚底离场景底边的高度（占场景高度百分比） */
-    heroGround: { type: Number, default: 13 },
+    /** 脚底离场景底边的高度（占场景高度百分比；2026-12-25 调定为 8） */
+    heroGround: { type: Number, default: 8 },
     /** 人物是否水平翻转（素材默认朝右，朝右才对） */
     heroFlip: { type: Boolean, default: false },
     /** 远景是否镜像拼接（far.png 已裁掉左边缘白边，默认直接拼即可） */
