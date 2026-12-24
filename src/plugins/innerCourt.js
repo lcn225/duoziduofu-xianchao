@@ -36,7 +36,7 @@ import {
   newWife
 } from './innerCourtData.js'
 // 玩家本命与灵气集合的真源在 harmony.js（它已 import cultivationData.js）
-import { playerFates, playerElements, artCoverage } from './harmony.js'
+import { artCoverage } from './harmony.js'
 // B14-c #7 传功阁：子嗣学功法要按 id 取功法整本（tier / quality / elements）
 import { QI_ART_MAP } from './cultivationData.js'
 // 气运轮盘（2026-11-24）：离线索引要维护「出生成就」计数器（块内 O(1) 判定）
@@ -45,6 +45,7 @@ import { buildBirthCountersOf, absorbBirthCountersOf } from './offspringAchievem
 import {
   rollTraitPackageV2,
   effectiveTraitBonusOf,
+  summarizeChildTraitSetOf,
   usefulEntryOf,
   usefulJobEntryOf,
   expectedJobSecondaryCountOf
@@ -379,15 +380,17 @@ export const TUNING = {
    */
   bonus: {
     /**
-     * 灵根数量系数（2026-10-19 配平）。
+     * 灵根数量系数（2026-12-24 按原作口径重算，R89 / #36）。
      *
-     * ⚠ 灵根数 = 本命 `fateElement` **去重后的集合大小**，不是本命数量。
-     *   允许灵气重复后，灵根分布从旧表的 3/12/10/15/60 变成约
-     *   5.0 / 18.0 / 32.7 / 35.2 / 9.0（1~5 灵根）。为保持总期望不变，
-     *   本表整体乘 0.6：旧 0.02/0.05/0.10/0.20/0.40 → 新值。
+     * 原作四档为公比 3 的等比数列（1/9 → 1/3 → 1 → 3，每少一根 ×3），
+     * 按「每名在世有灵根子嗣各贡献一次」进入 `(1 + Child)`。
+     * 原作未提五灵根 ⇒ 忽略不计（系数 0）。
+     *
+     * 旧配平系数 0.012/0.03/0.06/0.12/0.24 作废；「本命契合」fateFitCoef
+     * 是未知原作加成方式时的临时产物，同步删除。
+     * 软上限仍保留（用户拍板：先保留，等元婴开放后再讨论放开的可能性）。
      */
-    rootCountCoef: { 5: 0.012, 4: 0.03, 3: 0.06, 2: 0.12, 1: 0.24 },
-    fateFitCoef: { exact: 1.5, sameKind: 1.2, none: 0.5 },
+    rootCountCoef: { 5: 0, 4: 0.111, 3: 0.333, 2: 1, 1: 3 },
     /**
      * ~~词条系数 `{ normal: 0.05, rare: 0.1, legend: 0.2 }`~~
      *
@@ -1776,39 +1779,6 @@ export const legacyFatesOf = child => {
 
 // ---------- 子嗣修炼加成 ----------
 
-/**
- * 从 practice 对象取出「玩家本命画像」，供加成判定与 verify 复用。
- * 玩家本命与灵气集合的真源在 harmony.js，这里只是整理成好传的形状。
- */
-export const playerFateProfile = practice => {
-  const fates = playerFates(practice)
-  return {
-    playerFateIds: fates.map(f => f.id),
-    playerKinds: [...new Set(fates.map(f => f.kind))],
-    playerElements: playerElements(practice)
-  }
-}
-
-/**
- * 本命契合系数（设计 §6.3 / §9.1 的关系表）。
- * ⚠ 只有三档：「同五行」已按用户决策删除。判定顺序不可换 ——
- *   完全相同要先于同类型，否则同名本命会掉到 1.2。
- */
-export const fateFitOf = ({ child, playerFateIds = [], playerKinds = [] } = {}) => {
-  const B = TUNING.bonus.fateFitCoef
-  // P17：多本命 —— 任意一件撞上父亲的本命/类型就取对应档；旧档只有单件 fate
-  const fates =
-    Array.isArray(child?.fates) && child.fates.length
-      ? child.fates
-      : child?.fate
-        ? [child.fate]
-        : []
-  if (!fates.length) return B.none
-  if (fates.some(fate => fate?.id && playerFateIds.includes(fate.id))) return B.exact
-  if (fates.some(fate => fate?.kind && playerKinds.includes(fate.kind))) return B.sameKind
-  return B.none
-}
-
 /** 子嗣的本命列表（新档读 fates，老档回落到单件 fate） */
 export const childFatesOf = child => {
   if (Array.isArray(child?.fates) && child.fates.length) return child.fates
@@ -1900,6 +1870,26 @@ export const specialtyCoefOf = (traits, itemType) => {
 }
 
 /**
+ * 子嗣专精系数（M4 第 0 组，2026-12-24）：老档 `traits` + 新制 `traitSet` 二级取最高。
+ * 被夺走的二级不计；判定规则与 `specialtyCoefOf` 完全一致（细类 ×1.2 / 大类 ×1.1，取最高不叠乘）。
+ */
+export const offspringSpecialtyCoefOf = (child, itemType) => {
+  if (!itemType) return 1
+  let best = specialtyCoefOf(child?.traits, itemType)
+  const type = SPECIALTY_TYPE_ALIAS[itemType] || itemType
+  const group = SPECIALTY_GROUP_OF_TYPE[type]
+  for (const s of child?.traitSet?.secondaries || []) {
+    if (!s || s.robbed) continue
+    const sp = usefulEntryOf(s)?.specialty
+    if (!sp) continue
+    const coef = Number(sp.coef) || 1
+    if (sp.kind === 'type' && sp.key === type) best = Math.max(best, coef)
+    else if (sp.kind === 'group' && group && sp.key === group) best = Math.max(best, coef)
+  }
+  return best
+}
+
+/**
  * 桂冈传承专精（返回的是 `{kind,key,coef}` 记录，不是词条对象）。
  * 与 `specialtyCoefOf` 同一套取最高规则 —— 两边别各写一套判定。
  */
@@ -1940,12 +1930,31 @@ export const traitEffectLabelOf = trait => {
   return '无效果'
 }
 
-/** 单个子嗣的加成。无灵根 → 0（词条与本命都不作数） */
-export const offspringBonusOf = ({ child, playerFateIds = [], playerKinds = [] } = {}) => {
+/** 子嗣自身大境界的 token cap 档位（`qi` / `foundation` / `core` / `nascent`） */
+export const offspringTraitRealmTierOf = child =>
+  realmTierOf(Math.max(Math.floor(Number(child?.realmLevel) || 1), 1))
+
+/**
+ * 子嗣新制词条（`traitSet`）的通道生效值表（M4 第 0 组，2026-12-24）。
+ *   · 被夺走的二级不计（桂冈抢走后子嗣侧当场失效）
+ *   · cap 按**子嗣自己**大境界取；与桂冈侧（`gangTraitBonusOf`）各自独立、互不挤占
+ */
+export const offspringTraitChannelsOf = child =>
+  summarizeChildTraitSetOf(child, { realmTier: offspringTraitRealmTierOf(child) }).channels
+
+/** 子嗣新制词条在某通道上的生效值（无 / 被夺 → 0） */
+export const offspringTraitChannelValueOf = (child, channel) =>
+  Number(offspringTraitChannelsOf(child)[channel]?.value) || 0
+
+/** 单个子嗣的加成。无灵根 → 0（词条与本命都不作数）；原作口径只吃灵根系数 × 词条修行系数 */
+export const offspringBonusOf = ({ child } = {}) => {
   if (!child?.hasRoot) return 0
   const rootCoef = TUNING.bonus.rootCountCoef[child.rootCount] ?? 0
-  const traitCoef = 1 + traitEffectSumOf(child.traits, 'cultivation')
-  return rootCoef * fateFitOf({ child, playerFateIds, playerKinds }) * traitCoef
+  const traitCoef =
+    1 +
+    traitEffectSumOf(child.traits, 'cultivation') +
+    offspringTraitChannelValueOf(child, 'u_cultivation')
+  return rootCoef * traitCoef
 }
 
 /** 宿主大境界 → 软上限 cap（未知境界按练气 2.0 兜底） */
@@ -1969,17 +1978,17 @@ export const applyBonusSoftCap = (raw, cap = TUNING.bonus.softCap.qi) => {
  * UI 用它展示「原始 +X% → 实际 +Y%」，让玩家看得见软上限在起作用。
  * 陨落的子嗣不再提供加成（防御性过滤：调用方通常已传 livingOffspring）。
  */
-export const rawChildrenBonus = (children, profile = {}) =>
+export const rawChildrenBonus = children =>
   (children || [])
     .filter(c => c.status !== 'fallen' && c.status !== 'passed_away')
-    .reduce((s, c) => s + offspringBonusOf({ child: c, ...profile }), 0)
+    .reduce((s, c) => s + offspringBonusOf({ child: c }), 0)
 
 /**
  * 全部子嗣的加成之和，**末尾套软上限**（设计 §9.1）。
  * @param cap 宿主当前大境界的 cap；不传则按练气 2.0（纯函数层不知道宿主境界）
  */
-export const sumChildrenBonus = (children, profile = {}, cap = TUNING.bonus.softCap.qi) =>
-  applyBonusSoftCap(rawChildrenBonus(children, profile), cap)
+export const sumChildrenBonus = (children, cap = TUNING.bonus.softCap.qi) =>
+  applyBonusSoftCap(rawChildrenBonus(children), cap)
 
 // ---------- 抽奖凡女 ----------
 
@@ -2781,10 +2790,13 @@ export const offspringCultivationGainOf = (
  *   老档词条只有 `{id,name,grade}` 同理 → 0。不用 `--trait=` 之外的方式"估算"它。
  */
 export const offspringTraitBonusOf = (child, tuning = TUNING) => {
-  const sum = traitEffectSumOf(child?.traits, 'cultivation')
-  if (!(sum > 0)) return 0
   const level = Math.max(Math.floor(Number(child?.realmLevel) || 1), 1)
-  return applyBonusSoftCap(sum, bonusCapOf(realmTierOf(level)))
+  const legacy = applyBonusSoftCap(
+    traitEffectSumOf(child?.traits, 'cultivation'),
+    bonusCapOf(realmTierOf(level))
+  )
+  const v2 = offspringTraitChannelValueOf(child, 'u_cultivation')
+  return legacy + v2
 }
 
 /**

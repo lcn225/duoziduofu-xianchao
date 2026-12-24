@@ -125,7 +125,6 @@
   import { usePlayerStore } from '../stores/player'
   import {
     offspringBonusOf,
-    playerFateProfile,
     randomOffspringName,
     rootCountName,
     fateLabelOf
@@ -147,8 +146,7 @@
   const familyTotalBonus = computed(() => playerStore.offspringCultivationBonus)
   const genderOf = c => OFFSPRING_GENDER_META[c.gender] || OFFSPRING_GENDER_META.male
 
-  const profile = computed(() => playerFateProfile(playerStore.practice))
-  const bonusOf = c => offspringBonusOf({ child: c, ...profile.value })
+  const bonusOf = c => offspringBonusOf({ child: c })
   /** 本批新增 = 本批子嗣的**原始**加成之和（P12.7；不套软上限，与顶部总加成区分） */
   const batchBonus = computed(() => births.value.reduce((sum, c) => sum + bonusOf(c), 0))
   const elementNames = roots => (roots || []).map(e => ELEMENTS[e] || e).join('/')

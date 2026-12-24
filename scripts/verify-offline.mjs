@@ -51,7 +51,6 @@ import { actions as innerCourtActions, getters as innerCourtGetters } from '../s
 import {
   buildOffspringIndexOf,
   offspringDeathSecondsOf,
-  playerFateProfile,
   randomOffspringName,
   rawChildrenBonus
 } from '../src/plugins/innerCourt.js'
@@ -1713,7 +1712,7 @@ check('阶段 C：封地块拿到活跃索引的人口（42）', landingCalls.es
     offspring: { list: kidsOf() },
     practice: { qiArts: { known: {} }, fateItems: { known: {} } }
   })
-  const directOf = st => rawChildrenBonus(st.offspring.list, playerFateProfile(st.practice))
+  const directOf = st => rawChildrenBonus(st.offspring.list)
   const getters = {
     offspringRawBonus: innerCourtGetters.offspringRawBonus,
     livingOffspring: innerCourtGetters.livingOffspring
@@ -1737,7 +1736,7 @@ check('阶段 C：封地块拿到活跃索引的人口（42）', landingCalls.es
 
   // 新生有灵根子嗣：条数 +1 ⇒ 键变了
   const afterDeath = plain.offspringRawBonus
-  plain.offspring.list.push({ id: 'q4', hasRoot: true, rootCount: 5, status: 'alive', traits: [] })
+  plain.offspring.list.push({ id: 'q4', hasRoot: true, rootCount: 1, status: 'alive', traits: [] })
   index.aliveCount += 1
   check('阶段 L：新生后加成变高（memo 失效）', plain.offspringRawBonus > afterDeath, true)
   check('阶段 L：新生后仍与直算一致', plain.offspringRawBonus === directOf(plain), true)

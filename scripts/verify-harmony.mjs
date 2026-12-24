@@ -177,7 +177,6 @@ import {
   sumChildrenBonus,
   rawChildrenBonus,
   applyBonusSoftCap,
-  playerFateProfile,
   cnNumeral,
   gameDayOf,
   hourOfDay,
@@ -1288,15 +1287,12 @@ check('rollPregnancy: 0.5 不命中（严格小于）', rollPregnancy({ chance: 
 // ---------- 7. 模块二：子嗣修炼加成（《模块二》§9.1）----------
 
 const BONUS = COURT.bonus
-check('灵根系数 五灵根 = 0.012', BONUS.rootCountCoef[5], 0.012)
-check('灵根系数 四灵根 = 0.03', BONUS.rootCountCoef[4], 0.03)
-check('灵根系数 三灵根 = 0.06', BONUS.rootCountCoef[3], 0.06)
-check('灵根系数 双灵根 = 0.12', BONUS.rootCountCoef[2], 0.12)
-check('灵根系数 单灵根 = 0.24', BONUS.rootCountCoef[1], 0.24)
-check('本命契合 完全相同 = 1.5', BONUS.fateFitCoef.exact, 1.5)
-check('本命契合 同类型 = 1.2', BONUS.fateFitCoef.sameKind, 1.2)
-check('本命契合 无关 = 0.5', BONUS.fateFitCoef.none, 0.5)
-check('★「同五行」档已删除', 'sameElements' in BONUS.fateFitCoef, false)
+check('灵根系数 五灵根 = 0（原作未提，忽略不计）', BONUS.rootCountCoef[5], 0)
+check('灵根系数 四灵根 = 0.111', BONUS.rootCountCoef[4], 0.111)
+check('灵根系数 三灵根 = 0.333', BONUS.rootCountCoef[3], 0.333)
+check('灵根系数 双灵根 = 1', BONUS.rootCountCoef[2], 1)
+check('灵根系数 单灵根 = 3', BONUS.rootCountCoef[1], 3)
+check('★本命契合 fateFitCoef 已删除（原作口径重算）', 'fateFitCoef' in BONUS, false)
 // 2026-10-30 公式先行：词条数值 = 每条自己的 `effect`，稀有度不换算
 check('★旧口径 bonus.traitCoef 已删除', 'traitCoef' in BONUS, false)
 // P14：硬上限 +200% 已改为按大境界解锁的软上限（设计 §9.1）
@@ -1313,10 +1309,6 @@ check('软上限 原始 = 0 → 0', applyBonusSoftCap(0, 2.0), 0)
 check('★软上限渐近但不突破 cap', applyBonusSoftCap(100, 7.0) < 7.0, true)
 check('★软上限随境界放大：同一原始值结丹 > 练气', applyBonusSoftCap(4, 7) > applyBonusSoftCap(4, 2), true)
 check('★软上限单调：原始加成越大，结果越大', applyBonusSoftCap(3, 2) > applyBonusSoftCap(2, 2), true)
-
-const PROFILE = playerFateProfile(base)
-check('玩家本命画像·ids', JSON.stringify(PROFILE.playerFateIds), JSON.stringify(['dao_back_boar', 'taotie_jade']))
-check('玩家本命画像·kinds', JSON.stringify(PROFILE.playerKinds), JSON.stringify(['灵兽', '器物']))
 
 const mkFate = (id, kind) => ({ id, name: id, element: 'beast', kind })
 const mkChild = over => ({
@@ -1341,25 +1333,25 @@ const mkTraits = (...grades) =>
     effect: { cultivation: TRAIT_FIXTURE[grade] }
   }))
 const mkBareTraits = (...grades) => grades.map((grade, i) => ({ id: `b${i}`, name: `旧词条${i}`, grade }))
-const bonusOf = child => offspringBonusOf({ child, ...PROFILE })
+const bonusOf = child => offspringBonusOf({ child })
 
-// 设计 §9.2 的示例逐行。⚠ 桂二那行原本吃的是「同五行 1.0」，该档已删，
-// 改判「同类型 1.2」后由 0.220 变为 0.264 —— 这是口径变更的必然结果。
-check('§9.2 单火+同类型+1稀有 = 0.3168', bonusOf(mkChild({ rootCount: 1, fate: mkFate('spirit_fox', '灵兽'), traits: mkTraits('rare') })), 0.3168)
-check('§9.2 双灵根+同类型+1稀有 = 0.1584（原表 0.220 用的是已删的「同五行」）', bonusOf(mkChild({ rootCount: 2, fate: mkFate('black_water_turtle', '灵兽'), traits: mkTraits('rare') })), 0.1584)
-check('§9.2 三灵根+同类型+1稀有 = 0.0792', bonusOf(mkChild({ rootCount: 3, fate: mkFate('red_flame_marten', '灵兽'), traits: mkTraits('rare') })), 0.0792)
-check('§9.2 四灵根+无关+无词条 = 0.015', bonusOf(mkChild({ rootCount: 4, traits: [] })), 0.015)
+// 2026-12-24 原作口径：灵根系数 × (1 + 词条修行 effect)，本命契合层已删除
+check('原作 单灵根+1稀有 = 3 × 1.1 = 3.3', bonusOf(mkChild({ rootCount: 1, traits: mkTraits('rare') })), 3.3)
+check('原作 双灵根+1稀有 = 1 × 1.1 = 1.1', bonusOf(mkChild({ rootCount: 2, traits: mkTraits('rare') })), 1.1)
+check('原作 三灵根+1稀有 = 0.333 × 1.1 = 0.3663', bonusOf(mkChild({ rootCount: 3, traits: mkTraits('rare') })), 0.3663)
+check('原作 四灵根+无词条 = 0.111', bonusOf(mkChild({ rootCount: 4, traits: [] })), 0.111)
+check('原作 五灵根+无词条 = 0（未提，忽略不计）', bonusOf(mkChild({ rootCount: 5, traits: [] })), 0)
 check(
-  '满配 单灵根+完全相同+3稀有1传说 = 0.54',
-  bonusOf(mkChild({ rootCount: 1, fate: mkFate('dao_back_boar', '灵兽'), traits: mkTraits('rare', 'rare', 'rare', 'legend') })),
-  0.54
+  '满配 单灵根+3稀有1传说 = 3 × 1.5 = 4.5',
+  bonusOf(mkChild({ rootCount: 1, traits: mkTraits('rare', 'rare', 'rare', 'legend') })),
+  4.5
 )
 
 // 反向断言
 check('★无灵根子嗣加成为 0（词条与本命都不作数）', bonusOf(mkChild({ hasRoot: false, traits: mkTraits('legend') })), 0)
 
 // ---------- 2026-10-30 公式先行：effect 才是数值真源 ----------
-check('★老档词条（只有 grade，没有 effect）不给加成', bonusOf(mkChild({ rootCount: 1, fate: mkFate('spirit_fox', '灵兽'), traits: mkBareTraits('rare', 'legend') })), 0.288)
+check('★老档词条（只有 grade，没有 effect）不给加成', bonusOf(mkChild({ rootCount: 1, traits: mkBareTraits('rare', 'legend') })), 3)
 check('★effect 缺省 = 0，不按档位估算', traitEffectSumOf(mkBareTraits('legend', 'legend'), 'cultivation'), 0)
 check('★通道隔离：combat 的值不算进 cultivation', traitEffectSumOf([{ effect: { combat: 0.5 } }], 'cultivation'), 0)
 check('effect 按条累加 0.03 + 0.04 = 0.07', traitEffectSumOf([{ effect: { cultivation: 0.03 } }, { effect: { cultivation: 0.04 } }], 'cultivation'), 0.07)
@@ -1425,28 +1417,27 @@ check(
 
 const maxChild = mkChild({
   rootCount: 1,
-  fate: mkFate('dao_back_boar', '灵兽'),
   traits: mkTraits('rare', 'rare', 'rare', 'legend')
 })
-check('★20 个满配子嗣：原始 +1080%（0.54 × 20）', rawChildrenBonus(Array(20).fill(maxChild), PROFILE), 10.8)
+check('★20 个满配子嗣：原始 +4500%（4.5 × 20）', rawChildrenBonus(Array(20).fill(maxChild)), 90)
 check(
-  '★20 个满配子嗣：练气软上限后 ≈ +199.10%',
-  sumChildrenBonus(Array(20).fill(maxChild), PROFILE, 2.0),
-  2.0 * (1 - Math.exp(-10.8 / 2))
+  '★20 个满配子嗣：练气软上限后 ≈ +200%',
+  sumChildrenBonus(Array(20).fill(maxChild), 2.0),
+  2.0 * (1 - Math.exp(-90 / 2))
 )
 check(
-  '★同一批子嗣到了结丹：软上限放大到 ≈ +550%',
-  sumChildrenBonus(Array(20).fill(maxChild), PROFILE, 7.0),
-  7.0 * (1 - Math.exp(-10.8 / 7))
+  '★同一批子嗣到了结丹：软上限放大到 ≈ +700%',
+  sumChildrenBonus(Array(20).fill(maxChild), 7.0),
+  7.0 * (1 - Math.exp(-90 / 7))
 )
-check('★低品质子嗣不是白送：10 个「五灵根+无关+无词条」原始 +6%', rawChildrenBonus(Array(10).fill(mkChild({ rootCount: 5, traits: [] })), PROFILE), 0.06)
+check('★原作未提五灵根：10 个「五灵根+无词条」原始 = 0', rawChildrenBonus(Array(10).fill(mkChild({ rootCount: 5, traits: [] }))), 0)
 check(
-  '  套软上限后 10 个五灵根 ≈ +5.91%（小加成几乎不衰减）',
-  sumChildrenBonus(Array(10).fill(mkChild({ rootCount: 5, traits: [] })), PROFILE, 2.0),
-  2.0 * (1 - Math.exp(-0.06 / 2))
+  '  套软上限后 10 个五灵根仍为 0',
+  sumChildrenBonus(Array(10).fill(mkChild({ rootCount: 5, traits: [] })), 2.0),
+  0
 )
-check('一个子嗣都没有 → 加成为 0', sumChildrenBonus([], PROFILE), 0)
-check('★陨落子嗣不计入原始加成', rawChildrenBonus([{ ...maxChild, status: 'fallen' }], PROFILE), 0)
+check('一个子嗣都没有 → 加成为 0', sumChildrenBonus([]), 0)
+check('★陨落子嗣不计入原始加成', rawChildrenBonus([{ ...maxChild, status: 'fallen' }]), 0)
 
 // 加成接进速度公式：+150% 就是 ×2.5（回归 spiritPerSecondOf 的 (1 + childrenBonus) 因子）
 const spsNoChild = spiritPerSecondOf({ landOutput: 1.5, fitFactor: 1.0, spiritRate: 1, fateCoef: 1, bandwidth: 1 })
@@ -1887,13 +1878,7 @@ const ALL_FATES = Object.values(FATE_POOL).flat()
 check('★本命池元素全在 ELEMENTS 里', ALL_FATES.every(f => f.element in ELEMENTS), true)
 const KIND_WHITELIST = ['灵兽', '器物', '草木', '杂物']
 check('★本命池 kind 词汇统一', ALL_FATES.every(f => KIND_WHITELIST.includes(f.kind)), true)
-check('★本命池里存在「灵兽」档（否则同类型是死代码）', ALL_FATES.some(f => f.kind === '灵兽'), true)
-check('★本命池里存在「器物」档（否则同类型是死代码）', ALL_FATES.some(f => f.kind === '器物'), true)
-check(
-  '★玩家两个本命 id 都在池子里（否则「完全相同 1.5」是死代码）',
-  PROFILE.playerFateIds.every(id => ALL_FATES.some(f => f.id === id)),
-  true
-)
+check('本命池里存在「灵兽」与「器物」档', ALL_FATES.some(f => f.kind === '灵兽') && ALL_FATES.some(f => f.kind === '器物'), true)
 check('词条池 三档都非空', ['normal', 'rare', 'legend'].every(g => TRAIT_POOL[g]?.length > 0), true)
 check('抽奖位阶权重合计 = 1', Object.values(COURT.gacha.rankWeights).reduce((a, b) => a + b, 0), 1)
 check('抽奖位阶只出 P1-P3（本批可达段）', Object.keys(COURT.gacha.rankWeights).every(k => Number(k) <= COURT.rankReachableMax), true)
@@ -2980,14 +2965,16 @@ check('  段内修为上限单调递增（外功）', outerRealms.every((r, i) =
 
 // ---- 2026-11-07 仙龄锚重标：`maxCultivation` = 有效上限，`baseExp` = 裸值 ----
 // 真源 `npm run sim:pace`；这里只钉住几个关键点，防止有人手滑改表。
-// 口径：筑基/金丹段按宪法 §2.1「游戏内累计」重标（2026-11-07）；
-//       练气段 2026-11-20 也按宪法第二章重标（127→10，合计 3,102）。
+// 口径：筑基/练气 2026-11-07 / 11-20 按宪法第二章重标；2026-12-24 再按
+//       《各阶段标准子嗣数量表》补标准子嗣加速（练气 L8~L10、筑基 L11~L20 全段 ×5.000）；
+//       金丹段 2026-12-24 按标准玩家全部加速反推静态门槛（R89，原作四档灵根系数、×35.6238，见真值表 §2.4c）。
 check('★有效上限全表单调（内功 30 级）', innerRealms.every((r, i) => i === 0 || r.maxCultivation > innerRealms[i - 1].maxCultivation), true)
 check('  有效上限关键点 L1/L11/L20/L21/L30',
-  [1, 11, 20, 21, 30].map(l => getRealmName(l).maxCultivation).join(','), '10,82123,137759,226728,498167')
-// 练气段总量：按宪法锚点（1/4/38/283 分、7.7 时）反推，见 `npm run sim:pace` 的练气审计块
-check('★练气段有效上限总量 3,102（2026-11-20 宪法重标）',
-  sumRange(innerRealms.map(r => r.maxCultivation), 1, 10), 3102)
+  [1, 11, 20, 21, 30].map(l => getRealmName(l).maxCultivation).join(','), '10,410612,688795,8076912,17746599')
+// 练气段总量：2026-11-20 宪法重标为 3,102；2026-12-24 按《各阶段标准子嗣数量表》
+// 补 L8~L10 标准子嗣加速（逐日全内宅模型，×1.244/×1.244/×1.811）→ 4,399。
+check('★练气段有效上限总量 4,399（2026-12-24 标准子嗣表重标）',
+  sumRange(innerRealms.map(r => r.maxCultivation), 1, 10), 4399)
 check('★裸 Base_Exp 未被有效上限污染（L11/L20/L21）',
   [11, 20, 21].map(l => getRealmName(l).baseExp).join(','), '9100,21450,37230')
 check('  baseExpOf 与 innerRealms[].baseExp 一致', [1, 10, 15, 22, 30].every(l => baseExpOf(l) === getRealmName(l).baseExp), true)

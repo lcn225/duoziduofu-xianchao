@@ -23,7 +23,6 @@ import {
   legacyOffspringGender,
   generateMaiden,
   offspringBonusOf,
-  playerFateProfile,
   gameDayOf,
   hourOfDay,
   remainingDays,
@@ -705,10 +704,9 @@ export const getters = {
    *   陨落者的加成按 0 计（`sumChildrenBonus` 本来也会过滤，这里保持展示口径一致）。
    */
   offspringRows() {
-    const profile = playerFateProfile(this.practice)
     return (this.offspring?.list || []).map(c => ({
       ...c,
-      bonus: isAliveOffspringOf(c) ? offspringBonusOf({ child: c, ...profile }) : 0,
+      bonus: isAliveOffspringOf(c) ? offspringBonusOf({ child: c }) : 0,
       // 子嗣修炼 / 岗位的展示派生值（不落盘，随层数与时钟现算）
       realmName: offspringRealmNameOf(c.realmLevel),
       realmMaxed: (Number(c.realmLevel) || 0) >= TUNING.offspringCultivation.maxLevel,
@@ -1012,12 +1010,12 @@ export const getters = {
     if (offlineCourtIndex && isPlainStore(this)) {
       const key = `${list.length}:${offlineCourtIndex.aliveCount}`
       if (offspringRawBonusMemo.key === key) return offspringRawBonusMemo.value
-      const value = rawChildrenBonus(list, playerFateProfile(this.practice))
+      const value = rawChildrenBonus(list)
       offspringRawBonusMemo.key = key
       offspringRawBonusMemo.value = value
       return value
     }
-    return rawChildrenBonus(list, playerFateProfile(this.practice))
+    return rawChildrenBonus(list)
   },
 
   /**
