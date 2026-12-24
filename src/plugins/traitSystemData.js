@@ -529,3 +529,15 @@ export const ART_CATEGORY_CHANNEL_MAP = {
   器诀: 'u_art_vessel',
   炼体: 'u_art_body'
 }
+
+/**
+ * 四艺 → 「道法万物」反哺通道（M4 第 4 批，2026-12-24）。
+ * 键 = `plugins/arts.js` 的 `ARTS`；4 条均为 A 级 pp（单条 +1pp、cap +50pp，按桂冈大境界取 cap），
+ * 直接加在 `proficiencyOf().feedback` 档位上，逐轮 / 周批结 / 离线日模板三处同口径。
+ */
+export const ART_FEEDBACK_CHANNEL_MAP = {
+  alchemy: 'u_art_feedback_alchemy',
+  talisman: 'u_art_feedback_talisman',
+  array: 'u_art_feedback_array',
+  forge: 'u_art_feedback_forge'
+}

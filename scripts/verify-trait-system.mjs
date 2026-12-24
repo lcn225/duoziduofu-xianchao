@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   ART_CATEGORY_CHANNEL_MAP,
+  ART_FEEDBACK_CHANNEL_MAP,
   COMBAT_RATE_CHANNEL_MAP,
   FILLER_BY_ID,
   PRIMARY_BY_ID,
@@ -95,6 +96,8 @@ import {
 } from '../src/plugins/offspringAchievements.js'
 import { formatFallText } from '../src/plugins/notice.js'
 import { spiritPerSecondOf } from '../src/plugins/harmony.js'
+import { ARTS, TUNING as ARTS_TUNING } from '../src/plugins/arts.js'
+import { createDayState, stepDay } from '../src/plugins/dayLoop.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let failures = 0
@@ -1248,6 +1251,95 @@ check(
     /\.\.\.\(this\.gangSpecialties \|\| \[\]\)/.test(attributesSrc)
   ],
   [true, true, true, true, true, true]
+)
+
+// ================= 十d、M4 第 4 批：百艺 A 级 6 条（2026-12-24，R95）=================
+check(
+  'M4-4·四艺反哺映射 4 条：键集 = ARTS，全为 A 级 pp（cap 0.5 / m 0.01 / gang）',
+  [
+    Object.keys(ART_FEEDBACK_CHANNEL_MAP).sort(),
+    Object.values(ART_FEEDBACK_CHANNEL_MAP).every(ch => {
+      const e = USEFUL_BY_ID[ch]
+      return e && e.channel === ch && e.target === 'gang' && e.cost === 'A' &&
+        e.unit === 'pp' && e.cap === 0.5 && e.m === 0.01 && e.softCap === true
+    })
+  ],
+  [[...ARTS].sort(), true]
+)
+check(
+  'M4-4·百艺精力 / 体力 2 条：A 级 pct（cap 0.5 / m 0.01 / gang，20 条 16.5%）',
+  [
+    ['u_art_focus', 'u_art_stamina'].every(id => {
+      const e = USEFUL_BY_ID[id]
+      return e && e.channel === id && e.target === 'gang' && e.cost === 'A' &&
+        e.unit === 'pct' && e.cap === 0.5 && e.m === 0.01 && e.softCap === true
+    }),
+    p1(effectiveTraitBonusOf({ id: 'u_art_focus', count: 20 })),
+    p1(effectiveTraitBonusOf({ id: 'u_art_stamina', count: 20 }))
+  ],
+  [true, 16.5, 16.5]
+)
+const feedbackChannels4 = summarizeGangRobbedTraitsOf(
+  robRecs([['u_art_feedback_alchemy', 2], ['u_art_feedback_forge', 1]]),
+  { realmTier: 'qi' }
+).channels
+check(
+  'M4-4·四艺反哺按艺独立累加：炼丹 2 条与炼器 1 条互不串艺',
+  [
+    Object.keys(feedbackChannels4).sort(),
+    r6(feedbackChannels4.u_art_feedback_alchemy.value),
+    r6(feedbackChannels4.u_art_feedback_forge.value)
+  ],
+  [
+    ['u_art_feedback_alchemy', 'u_art_feedback_forge'],
+    r6(effectiveTraitBonusOf({ id: 'u_art_feedback_alchemy', count: 2, realmTier: 'qi' })),
+    r6(effectiveTraitBonusOf({ id: 'u_art_feedback_forge', count: 1, realmTier: 'qi' }))
+  ]
+)
+check(
+  'M4-4·反哺率叠加：档位 0.25 + 2 条炼丹反哺 = 0.25 + 软上限(2 条)',
+  r6(0.25 + feedbackChannels4.u_art_feedback_alchemy.value),
+  r6(0.25 + effectiveTraitBonusOf({ id: 'u_art_feedback_alchemy', count: 2, realmTier: 'qi' }))
+)
+const H4 = 3600
+const T04 = 3 * 24 * H4 + 6 * H4 // 第 3 个工作日的 06:00
+const dayCtx4 = { stamina: 145, staminaMax: 145, idleWifeCount: 0 }
+let s4 = createDayState({ nowSeconds: T04, patrolHours: 2, arts: ['forge'], focus: 100 })
+s4 = stepDay(s4, T04 + 2 * H4, dayCtx4).state // 巡视
+s4 = stepDay(s4, T04 + 3 * H4, dayCtx4).state // 练功 08:00–09:00
+const rb4 = stepDay(s4, T04 + 3 * H4 + 2700, dayCtx4)
+const rs4 = stepDay(s4, T04 + 3 * H4 + 2700, { ...dayCtx4, artFocusSave: 0.02, artStaminaSave: 0.02 })
+const forgeBase4 = rb4.slices.find(sl => sl.kind === 'forge')
+const forgeSave4 = rs4.slices.find(sl => sl.kind === 'forge')
+check(
+  'M4-4·stepDay 省精力 / 体力：forge 45 分，2% 节省 → 精力 −35×0.98 / 体力 −6×0.75×0.98',
+  [r6(forgeBase4.focusDelta), r6(forgeBase4.staminaDelta), r6(forgeSave4.focusDelta), r6(forgeSave4.staminaDelta)],
+  [-35, -4.5, r6(-ARTS_TUNING.focusPerDay.forge * 0.98), r6(-ARTS_TUNING.staminaPerHour.forge * 0.75 * 0.98)]
+)
+const rBad4 = stepDay(s4, T04 + 3 * H4 + 2700, { ...dayCtx4, artFocusSave: Number.NaN, artStaminaSave: -1 })
+const rCap4 = stepDay(s4, T04 + 3 * H4 + 2700, { ...dayCtx4, artFocusSave: 9, artStaminaSave: 9 })
+check(
+  'M4-4·stepDay 缺省 / 非法 / 超界 save：NaN 与负数回落 0，超界夹 0.9',
+  [
+    r6(rBad4.slices.find(sl => sl.kind === 'forge').focusDelta),
+    r6(rCap4.slices.find(sl => sl.kind === 'forge').focusDelta)
+  ],
+  [r6(forgeBase4.focusDelta), r6(-ARTS_TUNING.focusPerDay.forge * 0.1)]
+)
+const artsStoreSrc4 = readFileSync(join(root, 'src/stores/modules/arts.js'), 'utf8')
+const dayLoopPluginSrc4 = readFileSync(join(root, 'src/plugins/dayLoop.js'), 'utf8')
+const dayLoopStoreSrc4 = readFileSync(join(root, 'src/stores/modules/dayLoop.js'), 'utf8')
+check(
+  'M4-4·接线：反哺三处同口径读 artFeedbackRateOf / stepDay 传两处节省并乘 (1 − save)',
+  [
+    (artsStoreSrc4.match(/const rate = this\.artFeedbackRateOf\(art, rank\)/g) || []).length,
+    /ART_FEEDBACK_CHANNEL_MAP\[art\]/.test(artsStoreSrc4),
+    /artFocusSave: this\.gangTraitBonusOf\?\.\('u_art_focus'\)/.test(dayLoopStoreSrc4),
+    /artStaminaSave: this\.gangTraitBonusOf\?\.\('u_art_stamina'\)/.test(dayLoopStoreSrc4),
+    /\(1 - artFocusSave\)/.test(dayLoopPluginSrc4),
+    /\(1 - artStaminaSave\)/.test(dayLoopPluginSrc4)
+  ],
+  [3, true, true, true, true, true]
 )
 
 // ================= 十一、静态扫描 =================

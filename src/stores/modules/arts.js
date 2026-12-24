@@ -51,6 +51,8 @@ import { takeUnits } from '../../plugins/stacks.js'
 import { TUNING as DAY_TUNING } from '../../plugins/dayLoop.js'
 // B17-b W2b：周批结反哺的周封顶（21h）与周键 —— 与周引擎同一把尺子，不另写数字
 import { FEEDBACK_WEEKLY_CAP_HOURS, weekIndexOf } from '../../plugins/weekLoop.js'
+// 词条 v2 · M4 第 4 批：四艺反哺通道（桂冈抢夺侧）
+import { ART_FEEDBACK_CHANNEL_MAP } from '../../plugins/traitSystemData.js'
 
 export const state = () => ({
   arts: {
@@ -911,6 +913,18 @@ export const actions = {
   },
 
   /**
+   * 某艺「道法万物」反哺率（词条 v2 · M4 第 4 批）：
+   * 熟练度档位 `rank.feedback`（0 / 0.1 / 0.25 / 0.5）+ 桂冈抢来的 `u_art_feedback_<art>`
+   * （pp 通道，单条 +1pp、按桂冈大境界 cap 50pp）。无词条时等于旧值，日 / 周额度上限不变。
+   */
+  artFeedbackRateOf(art, rank) {
+    const base = Number(rank?.feedback) || 0
+    const channel = ART_FEEDBACK_CHANNEL_MAP[art]
+    const bonus = channel ? Number(this.gangTraitBonusOf?.(channel)) || 0 : 0
+    return base + bonus
+  },
+
+  /**
    * **道法万物**（反哺，2026-11-20 定稿）：本轮百艺时长按档位折算桂冈修为。
    *
    * · 只给桂冈内功修为（走 `cultivate`），不喂灵兽、不进子嗣、不涉乡间自动；
@@ -925,7 +939,7 @@ export const actions = {
     const recipe = this.activeRecipeOf(art)
     if (!recipe) return 0
     const rank = proficiencyOf(Number(this.arts?.skill?.[art]) || 0, recipe.tier)
-    const rate = Number(rank.feedback) || 0
+    const rate = this.artFeedbackRateOf(art, rank)
     if (rate <= 0) return 0
 
     const day = this.gameDay
@@ -958,7 +972,7 @@ export const actions = {
     const recipe = this.activeRecipeOf(art)
     if (!recipe) return 0
     const rank = proficiencyOf(Number(this.arts?.skill?.[art]) || 0, recipe.tier)
-    const rate = Number(rank.feedback) || 0
+    const rate = this.artFeedbackRateOf(art, rank)
     if (rate <= 0) return 0
     const weekKey = Number(week) || weekIndexOf(this.clockGameTime)
     const record =
@@ -992,7 +1006,7 @@ export const actions = {
       const recipe = this.activeRecipeOf(art)
       if (!recipe) continue
       const rank = proficiencyOf(Number(this.arts?.skill?.[art]) || 0, recipe.tier)
-      const rate = Number(rank.feedback) || 0
+      const rate = this.artFeedbackRateOf(art, rank)
       if (rate <= 0) continue
       const take = Math.min(h, Math.max(0, cap - used))
       used += take

@@ -467,7 +467,7 @@ const rollToNewDay = (s, t) => {
 
 // ---------- 切片 ----------
 
-const makeSlice = (s, from, to, staminaMax) => {
+const makeSlice = (s, from, to, staminaMax, artStaminaSave = 0) => {
   const gameSeconds = to - from
   const h = gameSeconds / HOUR
   const kind = s.taskKind
@@ -501,8 +501,9 @@ const makeSlice = (s, from, to, staminaMax) => {
       break
     default:
       // 百艺：体力按小时扣；精力**不在这里扣**（每个艺每天只扣一次，见 stepDay）
+      // 词条 v2 · M4 第 4 批：桂冈 `u_art_stamina` 按 (1 − save) 省体力，缺省 0 旧行为不变
       if (isArtKind(kind)) {
-        sl.staminaDelta = -(TUNING.arts.staminaPerHour[kind] || 0) * h
+        sl.staminaDelta = -(TUNING.arts.staminaPerHour[kind] || 0) * (1 - artStaminaSave) * h
         sl.focusOnceKey = kind
       }
       break // idle：什么都不耗
@@ -646,6 +647,9 @@ export const stepDay = (state, toSeconds, ctx = {}) => {
   if (to <= cursor) return { state: s, slices, pending, completions }
 
   const staminaMax = num(ctx.staminaMax)
+  // 词条 v2 · M4 第 4 批：桂冈抢来的百艺精力 / 体力节省（cap 50%，缺省 0 旧行为不变）
+  const artFocusSave = clamp(num(ctx.artFocusSave), 0, 0.9)
+  const artStaminaSave = clamp(num(ctx.artStaminaSave), 0, 0.9)
   // 本次 step 内的**模型**体力：起点来自 store 的真实值，随切片增减。
   // 每 tick 结束由 store 用真实值反写对齐（见 dayLoop store 的注释）。
   let stam = clamp(num(ctx.stamina), 0, staminaMax)
@@ -656,7 +660,7 @@ export const stepDay = (state, toSeconds, ctx = {}) => {
     const sliceTo = Math.min(to, taskEnd)
 
     if (sliceTo > cursor) {
-      const sl = makeSlice(s, cursor, sliceTo, staminaMax)
+      const sl = makeSlice(s, cursor, sliceTo, staminaMax, artStaminaSave)
       // 给 store 用：同 `taskStart` 的切片属于同一个任务；`taskDone` 表示这条把任务跑完了。
       // 流水账按**任务**记（一条带结算结果），不按切片记 —— 否则一个练功小时会被 tick
       // 切成 4 条「练功 0.25 小时」，一天刷 40 条。
@@ -681,7 +685,7 @@ export const stepDay = (state, toSeconds, ctx = {}) => {
       if (sl.focusOnceKey) {
         if (!s.artsFocusSpent) s.artsFocusSpent = {}
         if (!s.artsFocusSpent[sl.focusOnceKey]) {
-          sl.focusDelta = -(TUNING.arts.focusPerDay[sl.focusOnceKey] || 0)
+          sl.focusDelta = -(TUNING.arts.focusPerDay[sl.focusOnceKey] || 0) * (1 - artFocusSave)
           s.artsFocusSpent[sl.focusOnceKey] = true
         }
       }
