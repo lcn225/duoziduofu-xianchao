@@ -938,7 +938,8 @@ export const actions = {
     if (!this.vaultUnlocked) return { ok: false, message: '飞鹰阁尚未开放（练气四层）' }
     const entry = (this.faction.vault.arts || []).find(e => e.id === entryId && !e.sold)
     if (!entry) return { ok: false, message: '这本已经换走了' }
-    // 2026-12-06 上线锁定：旧货架上可能还留着被锁的功法，购买口也要拦一道
+    // 通用拦截：带 `vaultLocked` 的功法不可购（2026-12-06 用于《同源归一真经》；
+    // 2026-12-24 批次 24 第 4 步已解除锁定，当前无功法带此标记）
     if (QI_ART_MAP[entry.artId]?.vaultLocked) {
       return { ok: false, message: '这本暂时不在飞鹰阁出售' }
     }

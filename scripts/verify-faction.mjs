@@ -824,14 +824,18 @@ const knownPool = rollVaultArts({
 check('排除已学会的功法', knownPool.some(entry => entry.artId === 'beast_vessel_found'), false)
 check('练气段刷不到金丹功法', qiArtsPool.some(entry => entry.artId === 'beast_vessel_core'), false)
 
-// ---- 上线锁定（2026-12-06）：金丹 168× 性能实测不通过，《同源归一真经》暂不进池 ----
-check('《同源归一真经》带 vaultLocked 标记', QI_ART_MAP.beast_vessel_core?.vaultLocked, true)
+// ---- 上线锁定已解除（2026-12-24 批次 24 第 4 步）：《同源归一真经》回池、金丹重新可达 ----
+check('《同源归一真经》已解锁（无 vaultLocked 标记）', !!QI_ART_MAP.beast_vessel_core?.vaultLocked, false)
 for (const lv of [12, 20, 22]) {
   const pool = rollVaultArts({ arts: QI_ARTS, knownIds: [], innerLevel: lv, count: 999, rng: zero, startId: 1 })
-  check(`筑基/金丹段（${lv} 级）不刷《同源归一真经》`, pool.some(entry => entry.artId === 'beast_vessel_core'), false)
+  check(
+    `筑基/金丹段（${lv} 级）刷到《同源归一真经》`,
+    pool.filter(entry => entry.artId === 'beast_vessel_core').length,
+    1
+  )
 }
-const foundationVaultLocked = rollVaultArts({ arts: QI_ARTS, knownIds: [], innerLevel: 12, count: 999, rng: zero, startId: 1 })
-check('筑基段池 = 13 T2 + 8 T3 = 21（锁定 1 本）', foundationVaultLocked.length, 21)
+const foundationVaultRoll = rollVaultArts({ arts: QI_ARTS, knownIds: [], innerLevel: 12, count: 999, rng: zero, startId: 1 })
+check('筑基段池 = 13 T2 + 9 T3 = 22（已解锁）', foundationVaultRoll.length, 22)
 check(
   '功法价格落在 200~300',
   qiArtsPool.every(entry => entry.price >= 200 && entry.price <= 300),
