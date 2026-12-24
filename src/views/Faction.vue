@@ -37,6 +37,89 @@
           </div>
         </section>
 
+        <!-- 2026-12-24：老九订货进度前置到飞鹰门页顶 —— 三个二级页签都能看到，
+             不必滚到飞鹰阁底部；封地 / 内宅挂件的「去飞鹰阁收货」也直接落到这里。
+             到货款不进背包、不受月刷影响，先摆在「已到货」区等玩家收取。 -->
+        <section
+          v-if="unlocked && vaultUnlocked"
+          class="zone"
+          :class="{ 'broker-claimable': !!brokerDelivery }"
+        >
+          <div class="zone-head">
+            <span class="zone-title">老九带货 · 订货进度</span>
+            <n-tag v-if="brokerDelivery" size="small" type="warning" :bordered="false">
+              已到货待领取
+            </n-tag>
+            <n-tag v-else-if="broker" size="small" :bordered="false">在途</n-tag>
+          </div>
+          <div v-if="brokerDelivery" class="zone-body">
+            <div class="vault-head">已到货，等你收取</div>
+            <div class="task-row">
+              <div class="task-main">
+                <div class="task-title">
+                  <strong>{{ brokerDelivery.displayName }}</strong>
+                  <n-tag v-if="brokerDelivery.category" size="small" :bordered="false">
+                    {{ brokerDelivery.category }}
+                  </n-tag>
+                  <n-tag size="small" :bordered="false">{{ brokerDelivery.tier }} 阶</n-tag>
+                  <span class="reward">{{ brokerDelivery.price }} 贡献点</span>
+                </div>
+                <span class="hint">
+                  {{ brokerDelivery.gap > 0
+                    ? `到货已补 ${brokerDelivery.gap} 点`
+                    : brokerDelivery.gap < 0
+                      ? `到货已退 ${-brokerDelivery.gap} 点`
+                      : '按预扣结清' }}
+                  · 本区不受每月刷新影响
+                </span>
+              </div>
+              <div class="task-actions">
+                <n-button size="small" type="primary" @click="onClaimDelivery">收货</n-button>
+              </div>
+            </div>
+          </div>
+          <div class="zone-body broker-block">
+            <div class="vault-head">老九订货 · 预扣 500 贡献点 / 一单</div>
+            <template v-if="!broker">
+              <span class="hint">
+                下单后老九亮出几个标签，你选一个；一个「飞鹰门月」后必带回 1 件带该标签的货，
+                按货架价 ×2 多退少补。
+              </span>
+              <div class="task-actions">
+                <n-button size="small" :disabled="!!brokerDelivery" @click="onOrderBroker">
+                  向老九下单
+                </n-button>
+              </div>
+              <span v-if="brokerDelivery" class="hint">先把上面那件货收了，才能下新单。</span>
+            </template>
+            <template v-else-if="!broker.chosenTag">
+              <span class="hint">选一个标签锁定，老九必带回带该标签的 1 件货：</span>
+              <div class="task-actions">
+                <n-button
+                  v-for="tag in broker.tags"
+                  :key="tag"
+                  size="small"
+                  @click="onChooseTag(tag)"
+                >
+                  {{ tag }}
+                </n-button>
+              </div>
+            </template>
+            <template v-else>
+              <span class="hint">
+                已锁定「{{ broker.chosenTag }}」· 老九还在路上（{{ brokerCountdown }}）
+              </span>
+              <span v-if="broker.gap > 0" class="hint">
+                到货需补 {{ broker.gap }} 贡献点（当前持有
+                {{ (faction.contribution || 0).toLocaleString() }}）
+              </span>
+              <span v-else-if="broker.gap < 0" class="hint">
+                到货退还 {{ -broker.gap }} 贡献点
+              </span>
+            </template>
+          </div>
+        </section>
+
         <!-- 2026-12-05：飞鹰门拆三段二级页签（任务 / 飞鹰阁 / 内政）。
              页签已上移到导航第二行（MainNav），页内这条只负责切面板，nav 藏掉。
              未解锁时只显示上面的解锁清单（MainNav 第二行不渲染）。 -->
@@ -265,73 +348,6 @@
             </div>
             <div v-else class="zone-body">
               <span class="hint">突破练气四层后开放。每月 8 个库位全部重随。</span>
-            </div>
-            <!-- 老九带货 · 待领取（2026-11-10）：到货不进背包，先摆在这里；**本区不受月刷影响** -->
-            <div v-if="vaultUnlocked && brokerDelivery" class="zone-body broker-block">
-              <div class="vault-head">老九带货 · 已到货，等你收取</div>
-              <div class="task-row">
-                <div class="task-main">
-                  <div class="task-title">
-                    <strong>{{ brokerDelivery.displayName }}</strong>
-                    <n-tag v-if="brokerDelivery.category" size="small" :bordered="false">
-                      {{ brokerDelivery.category }}
-                    </n-tag>
-                    <n-tag size="small" :bordered="false">{{ brokerDelivery.tier }} 阶</n-tag>
-                    <span class="reward">{{ brokerDelivery.price }} 贡献点</span>
-                  </div>
-                  <span class="hint">
-                    {{ brokerDelivery.gap > 0
-                      ? `到货已补 ${brokerDelivery.gap} 点`
-                      : brokerDelivery.gap < 0
-                        ? `到货已退 ${-brokerDelivery.gap} 点`
-                        : '按预扣结清' }}
-                    · 本区不受每月刷新影响
-                  </span>
-                </div>
-                <div class="task-actions">
-                  <n-button size="small" type="primary" @click="onClaimDelivery">收货</n-button>
-                </div>
-              </div>
-            </div>
-            <div v-if="vaultUnlocked" class="zone-body broker-block">
-              <div class="vault-head">老九订货 · 预扣 500 贡献点 / 一单</div>
-              <template v-if="!broker">
-                <span class="hint">
-                  下单后老九亮出几个标签，你选一个；一个「飞鹰门月」后必带回 1 件带该标签的货，
-                  按货架价 ×2 多退少补。
-                </span>
-                <div class="task-actions">
-                  <n-button size="small" :disabled="!!brokerDelivery" @click="onOrderBroker">
-                    向老九下单
-                  </n-button>
-                </div>
-                <span v-if="brokerDelivery" class="hint">先把上面那件货收了，才能下新单。</span>
-              </template>
-              <template v-else-if="!broker.chosenTag">
-                <span class="hint">选一个标签锁定，老九必带回带该标签的 1 件货：</span>
-                <div class="task-actions">
-                  <n-button
-                    v-for="tag in broker.tags"
-                    :key="tag"
-                    size="small"
-                    @click="onChooseTag(tag)"
-                  >
-                    {{ tag }}
-                  </n-button>
-                </div>
-              </template>
-              <template v-else>
-                <span class="hint">
-                  已锁定「{{ broker.chosenTag }}」· 老九还在路上（{{ brokerCountdown }}）
-                </span>
-                <span v-if="broker.gap > 0" class="hint">
-                  到货需补 {{ broker.gap }} 贡献点（当前持有
-                  {{ (faction.contribution || 0).toLocaleString() }}）
-                </span>
-                <span v-else-if="broker.gap < 0" class="hint">
-                  到货退还 {{ -broker.gap }} 贡献点
-                </span>
-              </template>
             </div>
           </section>
           </n-tab-pane>
@@ -921,6 +937,9 @@
     margin-top: 16px;
     padding-top: 16px;
     border-top: 1px dashed var(--ui-line);
+  }
+  .zone.broker-claimable {
+    border-color: var(--ui-gold);
   }
   .vault-head {
     margin-top: 6px;

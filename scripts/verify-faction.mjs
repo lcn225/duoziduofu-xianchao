@@ -79,8 +79,11 @@ import { isTierAtLeast } from '../src/plugins/tiers.js'
 import {
   clearRavenLetterListeners,
   markRavenRead,
+  onRavenArchiveOpen,
   onRavenLetter,
+  onRavenReadChange,
   onVaultRestock,
+  openRavenArchiveModal,
   ravenArchive,
   ravenLetterOf,
   sendRavenLetter,
@@ -1363,11 +1366,25 @@ check(
 )
 clearRavenLetterListeners()
 check('鸦报：重置后归档为空', ravenArchive().length, 0)
+let archiveOpened = 0
+let readChanged = 0
+const offOpen = onRavenArchiveOpen(() => { archiveOpened += 1 })
+const offRead = onRavenReadChange(() => { readChanged += 1 })
 for (let i = 0; i < 35; i += 1) sendRavenLetter('restock')
-check('鸦报：归档上限 30 封', ravenArchive().length, 30)
-check('鸦报：未读累计 35 封', unreadRavenCount(), 35)
+check('鸦报：归档上限 10 封', ravenArchive().length, 10)
+check('鸦报：未读随归档上限封顶 10 封', unreadRavenCount(), 10)
+check('鸦报：新到在前且逐封带 id / read', ravenArchive()[0].id > ravenArchive()[9].id && ravenArchive().every(l => l.read === false), true)
+openRavenArchiveModal()
+check('鸦报：顶栏与蓝图共用打开事件', archiveOpened, 1)
+markRavenRead(ravenArchive()[0].id)
+check('鸦报：逐封标已读后未读 9 封', unreadRavenCount(), 9)
+check('鸦报：已读未读并存于清单', ravenArchive().some(l => l.read) && ravenArchive().some(l => !l.read), true)
+check('鸦报：已读变化广播一次', readChanged, 1)
 markRavenRead()
-check('鸦报：打开后未读清零', unreadRavenCount(), 0)
+check('鸦报：全部标已读后未读清零', unreadRavenCount(), 0)
+check('鸦报：已读变化广播两次', readChanged, 2)
+offOpen()
+offRead()
 
 // ================= 汇总 =================
 console.log('')

@@ -2,7 +2,7 @@
   <!--
     「迅风鸦 · 鸦报」—— 回看已送达的鸦书（第 3 档居中弹窗，不暂停时钟）。
     队列弹窗错过也没关系：飞鹰阁上新 / 老九到货 / 月度俸禄簿都留在这里可回看。
-    归档留在 ravenPost 模块闭包，最多 30 封，不进存档。
+    归档留在 ravenPost 模块闭包，最多 10 封（含已读未读），不进存档。
   -->
   <n-modal
     :show="show"
@@ -18,25 +18,37 @@
     <div v-if="!letters.length" class="ra-empty">
       尚无鸦书。建起迅风鸦巢舍后，飞鹰阁上新、老九到货与月俸簿都会由迅风鸦送来。
     </div>
-    <div v-else class="ra-list">
-      <div v-for="(letter, idx) in letters" :key="`${letter.at}-${letter.kind}-${idx}`" class="ra-item">
-        <div class="ra-head">
-          <span class="ra-title">{{ letter.title }}</span>
-          <span class="ra-time">{{ timeOf(letter.at) }}</span>
-        </div>
-        <p class="ra-text">{{ letter.message }}</p>
-        <div class="ra-foot">
-          <n-button text type="primary" size="small" @click="go(letter)">
-            {{ letter.buttonText || '查看' }} →
-          </n-button>
+    <template v-else>
+      <div class="ra-summary">
+        最近 {{ letters.length }} / 10 封 · 未读 {{ unreadCount }} 封 · 点信件可标为已读
+      </div>
+      <div class="ra-list">
+        <div
+          v-for="letter in letters"
+          :key="letter.id"
+          class="ra-item"
+          :class="{ 'is-unread': !letter.read }"
+          @click="markRead(letter)"
+        >
+          <div class="ra-head">
+            <span class="ra-title">{{ letter.title }}</span>
+            <span class="ra-state">{{ letter.read ? '已读' : '未读' }}</span>
+            <span class="ra-time">{{ timeOf(letter.at) }}</span>
+          </div>
+          <p class="ra-text">{{ letter.message }}</p>
+          <div class="ra-foot">
+            <n-button text type="primary" size="small" @click.stop="go(letter)">
+              {{ letter.buttonText || '查看' }} →
+            </n-button>
+          </div>
         </div>
       </div>
-    </div>
+    </template>
   </n-modal>
 </template>
 
 <script setup>
-  import { ref, watch } from 'vue'
+  import { computed, ref, watch } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
   import { useUiStore } from '../stores/ui'
   import { markRavenRead, ravenArchive } from '../plugins/ravenPost.js'
@@ -48,16 +60,22 @@
   const route = useRoute()
   const uiStore = useUiStore()
   const letters = ref([])
+  const unreadCount = computed(() => letters.value.filter(letter => !letter.read).length)
 
   watch(
     () => props.show,
     open => {
       if (!open) return
       letters.value = ravenArchive()
-      markRavenRead()
     },
     { immediate: true }
   )
+
+  const markRead = letter => {
+    if (!letter || letter.read) return
+    markRavenRead(letter.id)
+    letters.value = ravenArchive()
+  }
 
   const timeOf = at => {
     const d = new Date(Number(at) || Date.now())
@@ -65,6 +83,7 @@
   }
 
   const go = letter => {
+    markRead(letter)
     if (letter?.subTab) uiStore.setSubTab('faction', letter.subTab)
     emit('update:show', false)
     if (route.path !== '/faction') router.push('/faction')
@@ -90,11 +109,23 @@
     overflow-y: auto;
   }
 
+  .ra-summary {
+    margin-bottom: 8px;
+    font-size: 12px;
+    color: var(--ui-ink-sub);
+  }
+
   .ra-item {
     padding: 10px 12px;
     border: 1px solid var(--ui-line);
     border-radius: 6px;
     background: var(--ui-paper);
+    cursor: pointer;
+  }
+
+  .ra-item.is-unread {
+    border-color: var(--ui-gold);
+    background: var(--ui-surface);
   }
 
   .ra-head {
@@ -102,6 +133,17 @@
     align-items: baseline;
     justify-content: space-between;
     gap: 8px;
+  }
+
+  .ra-state {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--ui-ink-sub);
+  }
+
+  .ra-item.is-unread .ra-state {
+    color: var(--ui-cinnabar);
+    font-weight: 700;
   }
 
   .ra-title {

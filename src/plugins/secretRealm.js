@@ -440,6 +440,37 @@ export const buildOffspringUnit = (child, { nowSeconds = 0, tuning = TUNING } = 
   if (!canFight(child, nowSeconds)) return null
 
   const level = Math.max(Math.floor(num(child.realmLevel, 1)), 1)
+  const bare = offspringBareStatsOf(child, { tuning })
+  // 装备面板（P36 第 3 步）：**加算在最后**，不乘上面的任何系数。
+  // 《装备系统》§十一 —— 它存在的意义就是给低境界子嗣补短板。
+  const gear = offspringPanelOf(child)
+
+  return makeUnit({
+    uid: `off:${child.id}`,
+    source: 'offspring',
+    refId: child.id,
+    name: child.name,
+    level,
+    realm: getRealmName(level).name,
+    stats: {
+      health: bare.health + gear.health,
+      damage: bare.damage + gear.attack,
+      defense: bare.defense + gear.defense,
+      speed: bare.speed + gear.speed
+    }
+  })
+}
+
+/**
+ * 子嗣**本体**四属性（不含装备，2026-12-24 从 `buildOffspringUnit` 抽出）：
+ *   四属性 = 基础值 × 本体乘区（大境界基数 × 小境界乘数）× 灵根系数 × 本命系数 ×（1 + Σ词条）×（1 + 四维词条通道）
+ * **删除品质与仙龄** —— 旧口径（仙龄 × 品质）已作废，不要再加回来。
+ * 速度：`基础值 + 0.2 × 层数`，不吃大境界基数（与桂冈同一条口径，2026-11-16 拍板）。
+ * 只算公式、不做存活 / 可出战判定；`buildOffspringUnit` 与 `offspringBarePowerOf` 共用这一份。
+ */
+export const offspringBareStatsOf = (child, { tuning = TUNING } = {}) => {
+  if (!child) return null
+  const level = Math.max(Math.floor(num(child.realmLevel, 1)), 1)
   // 2026-11-16（P25）：旧 realmCoefOf（1→5 / 10 / 30）换成「大境界基数 × 小境界乘数」
   const realm = realmPanelMultiplierOf(level)
   const root = child.hasRoot
@@ -460,24 +491,12 @@ export const buildOffspringUnit = (child, { nowSeconds = 0, tuning = TUNING } = 
     channelValue('u_combat')
   const mult = realm * root * fate * (1 + trait)
   const base = tuning.offspring.base
-  // 装备面板（P36 第 3 步）：**加算在最后**，不乘上面的任何系数。
-  // 《装备系统》§十一 —— 它存在的意义就是给低境界子嗣补短板。
-  const gear = offspringPanelOf(child)
-
-  return makeUnit({
-    uid: `off:${child.id}`,
-    source: 'offspring',
-    refId: child.id,
-    name: child.name,
-    level,
-    realm: getRealmName(level).name,
-    stats: {
-      health: base.health * mult * (1 + channelValue('u_max_health')) + gear.health,
-      damage: base.damage * mult * (1 + channelValue('u_damage')) + gear.attack,
-      defense: base.defense * mult * (1 + channelValue('u_defense')) + gear.defense,
-      speed: (base.speed + level * 0.2) * (1 + channelValue('u_speed')) + gear.speed
-    }
-  })
+  return {
+    health: base.health * mult * (1 + channelValue('u_max_health')),
+    damage: base.damage * mult * (1 + channelValue('u_damage')),
+    defense: base.defense * mult * (1 + channelValue('u_defense')),
+    speed: (base.speed + level * 0.2) * (1 + channelValue('u_speed'))
+  }
 }
 
 /**
@@ -535,6 +554,17 @@ export const combatPowerOf = unitOrStats => {
   const defense = Math.max(num(stats.defense, 0), 0)
   const effectiveHealth = (health * (100 + defense)) / 100
   return Math.round((damage * effectiveHealth) / 100)
+}
+
+/**
+ * 子嗣**裸装战力**（不含身上装备）—— `offspringBareStatsOf` 走 `combatPowerOf` 同一套公式。
+ * 2026-12-24 拍板：一键装备的出战子嗣分配顺序改按裸装战力降序（谁本体强谁先挑）。
+ * 本体乘区已含境界 / 灵根 / 本命 / 词条，不是专门扶灵根；只看境界会让同大境界里的
+ * 五灵根子嗣先挑走好装备。不做存活判定，调用方自己筛完候选人。
+ */
+export const offspringBarePowerOf = (child, { tuning = TUNING } = {}) => {
+  const stats = offspringBareStatsOf(child, { tuning })
+  return stats ? combatPowerOf(stats) : 0
 }
 
 // ---------- 敌人 / 层名 / 难度名（2026-11-07 B16 #4） ----------

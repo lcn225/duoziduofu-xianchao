@@ -3,12 +3,17 @@
     <span class="broker-label">老九带货</span>
     <span class="broker-main">{{ mainText }}</span>
     <span v-if="detailText" class="broker-detail">{{ detailText }}</span>
+    <n-button v-if="delivery" size="small" type="primary" class="broker-go" @click="goFaction">
+      去飞鹰阁收货 →
+    </n-button>
   </div>
 </template>
 
 <script setup>
   import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+  import { useRoute, useRouter } from 'vue-router'
   import { usePlayerStore } from '../stores/player'
+  import { useUiStore } from '../stores/ui'
   import { formatRealCountdown } from '../plugins/dayDate'
   import { itemById } from '../plugins/items'
 
@@ -23,6 +28,15 @@
   //      一分钟才动一格，用于飞鹰门会看起来卡住，见 B15-c #4）；
   //   ④ `pending` = 已到点但贡献点不够补款（`settleBroker` 会挂起不吞货），单独标红提示。
   const playerStore = usePlayerStore()
+  const uiStore = useUiStore()
+  const router = useRouter()
+  const route = useRoute()
+
+  /** 2026-12-24：到货挂件的「去飞鹰阁收货」做成可点按钮，直接落到飞鹰阁页签 */
+  const goFaction = () => {
+    uiStore.setSubTab('faction', 'vault')
+    if (route.path !== '/faction') router.push('/faction')
+  }
 
   const nowTick = ref(Date.now())
   let ticker = null
@@ -75,9 +89,7 @@
   const detailText = computed(() => {
     if (delivery.value) {
       const d = delivery.value
-      return [d.price ? `${d.price.toLocaleString()} 点` : '', '去飞鹰阁「收货」']
-        .filter(Boolean)
-        .join(' · ')
+      return d.price ? `${d.price.toLocaleString()} 点` : ''
     }
     const b = broker.value
     if (!b || !b.chosenTag) return ''
@@ -120,6 +132,10 @@
 
   .broker-detail {
     color: var(--ui-ink-sub);
+  }
+
+  .broker-go {
+    margin-left: auto;
   }
 
   .broker-strip.urgent {

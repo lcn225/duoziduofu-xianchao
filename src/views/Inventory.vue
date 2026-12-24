@@ -11,7 +11,8 @@
                 <span class="inv-sum-key">已装备</span>
                 <span class="inv-sum-item">{{ equippedCount }} / {{ equipmentSlotCount }} 槽</span>
                 <span class="inv-sum-item is-dim">
-                  一键装备：桂冈 5 槽 + 出战子嗣的攻/防两槽一起穿，换下的回背包（不卖）
+                  一键装备：桂冈 5 槽 + 出战子嗣的攻/防两槽一起穿，换下的回背包（不卖）·
+                  点下方槽位卡片可查看该部位全部装备（高阶在前）
                 </span>
               </div>
               <div class="inv-sum-row">
@@ -31,13 +32,15 @@
                 <div class="inv-main">
                   <div class="inv-head">
                     <span class="inv-name">{{ name }}</span>
-                    <span v-if="!playerStore.equippedArtifacts[type]" class="inv-count">未装备</span>
+                    <span v-if="!playerStore.equippedArtifacts[type]" class="inv-count">
+                      未装备 · 背包 {{ equipmentCountOf(type) }} 件
+                    </span>
+                    <span v-else-if="equipmentCountOf(type) > 1" class="inv-count">
+                      另有 {{ equipmentCountOf(type) - 1 }} 件
+                    </span>
                   </div>
                   <template v-if="playerStore.equippedArtifacts[type]">
                     <div class="inv-meta">
-                      <n-tag size="small" type="info">
-                        {{ playerStore.equippedArtifacts[type].qualityInfo?.name || '—' }}
-                      </n-tag>
                       <n-tag
                         size="small"
                         type="warning"
@@ -47,6 +50,9 @@
                         )"
                       >
                         {{ playerStore.equippedArtifacts[type].tier ?? 1 }} 阶
+                      </n-tag>
+                      <n-tag size="small" type="info">
+                        {{ playerStore.equippedArtifacts[type].qualityInfo?.name || '—' }}
                       </n-tag>
                     </div>
                     <div class="inv-desc">{{ playerStore.equippedArtifacts[type].name }}</div>
@@ -815,12 +821,12 @@
               <span v-if="unitsOf(equipment) > 1" class="inv-count">×{{ unitsOf(equipment) }}</span>
             </div>
             <div class="inv-meta">
-              <n-tag size="small" :style="{ color: equipment.qualityInfo.color }">
-                {{ equipment.qualityInfo.name }}
-              </n-tag>
-              <!-- P53 #3：成色之外要能看到阶位（炼器产物以前连 tier 字段都没有） -->
+              <!-- 2026-12-24 通用口径：先阶再品；有战力换算时列表直接按阶 → 子嗣战力排 -->
               <n-tag size="small" type="warning" :class="itemColorClassOf(equipment.tier ?? 1, equipment.quality)">
                 {{ equipment.tier ?? 1 }} 阶
+              </n-tag>
+              <n-tag size="small" :style="{ color: equipment.qualityInfo.color }">
+                {{ equipment.qualityInfo.name }}
               </n-tag>
             </div>
             <div class="inv-desc">
@@ -1091,7 +1097,11 @@
     EQUIP_SLOT_NAME
   } from '../plugins/equipment'
   // P36 一键装备：结果弹窗按各自口径回显评分（子嗣与桂冈不是同一套）
-  import { offspringEquipScore, playerEquipScore } from '../plugins/autoEquip'
+  import {
+    compareEquipmentByTierPower,
+    offspringEquipScore,
+    playerEquipScore
+  } from '../plugins/autoEquip'
   import { OFFSPRING_EQUIP_SLOT_NAME } from '../plugins/offspringEquipment'
   // P43：灵兽同修（等级上限 / 本级经验 / 本命同源）；零散 #3 加吞噬
   import {
@@ -1511,6 +1521,13 @@
   const currentEquipmentPage = ref(1)
   const equipmentPageSize = ref(8)
 
+  /** 某部位在背包里的件数（用于槽位卡片上的「未装备 · 背包 N 件」入口提示） */
+  const equipmentCountOf = type =>
+    (playerStore.items || []).reduce(
+      (n, item) => n + ((item.equipSlot || item.type) === type ? unitsOf(item) : 0),
+      0
+    )
+
   // 装备品质选项
   // ⚠ 宝匣开出的灵器 quality 是中文（下/中/上/极），炼器产物是英文键；
   //   统一走 equipQualityKeyOf 再统计，否则「中品」筛选会漏掉宝匣装备。
@@ -1533,16 +1550,16 @@
     ]
   })
 
-  // 过滤后的装备列表
+  // 过滤后的装备列表（2026-12-24：高阶在前，同阶按子嗣战力降序）
   const filteredEquipmentList = computed(() => {
-    let list = playerStore.items.filter(item => {
+    const list = playerStore.items.filter(item => {
       if (!selectedEquipmentType.value) return false
       // 宝匣灵器的部位在 equipSlot，旧炼器装备的 type 本身就是部位
       if ((item.equipSlot || item.type) !== selectedEquipmentType.value) return false
       if (selectedQuality.value !== 'all' && equipQualityKeyOf(item.quality) !== selectedQuality.value) return false
       return true
     })
-    return list
+    return [...list].sort(compareEquipmentByTierPower)
   })
 
   // 当前页显示的装备

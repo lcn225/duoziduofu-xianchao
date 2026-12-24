@@ -5,8 +5,10 @@
 //   2. **出战子嗣 攻/防 两槽** —— 按子嗣**实际面板分**选最高分
 //      （子嗣战斗只看气血/战力，暴击闪避那类词条不进面板，所以只算 攻/防/生命/速 四条）
 //
-// 分配顺序：桂冈 → 出战子嗣（境界降序 → 出生时间升序 → id 升序），
-// 与 `pickExpeditionChildren` 同一套排序 —— **强的人先挑**，避免弱者抢走好东西。
+// 分配顺序：桂冈 → 出战子嗣（**裸装战力降序** → 境界降序 → 出生时间升序 → id 升序），
+// 2026-12-24 用户拍板：按子嗣本体（不含装备）的真实战力先挑，不再只看境界。
+// 裸装战力走 `secretRealm.offspringBarePowerOf`（与详情页同一战力公式去掉装备），
+// 本体乘区已含境界 / 灵根 / 本命 / 词条 —— 不是特意扶灵根，而是「谁强谁先挑」。
 // 换下来的旧件回池，后面的人还能接着挑；没人要的最后回背包。
 //
 // 三条硬口径（§12.1 选装规则）：
@@ -23,6 +25,7 @@ import {
   offspringEquipmentOf
 } from './offspringEquipment.js'
 import { canFightOf, offspringSpecialtyCoefOf } from './innerCourt.js'
+import { offspringBarePowerOf } from './secretRealm.js'
 import { unitsOf } from './stacks.js'
 
 const num = value => (Number.isFinite(Number(value)) ? Number(value) : 0)
@@ -97,6 +100,17 @@ export const offspringEquipScore = (stats = {}) => {
   )
 }
 
+/**
+ * 装备列表的通用展示排序（2026-12-24 用户定案：高阶在前；有战力换算时不必用到品）。
+ * 主序 = 阶位降序，次序 = 子嗣有效战力降序（子嗣侧只看攻/防/生命/速四条），
+ * 再同按 id 升序稳定；**不把品质当排序键**。
+ * 纯展示口径，不影响 `planAutoEquip` 的分配规则。
+ */
+export const compareEquipmentByTierPower = (a, b) =>
+  (Number(b?.tier) || 0) - (Number(a?.tier) || 0) ||
+  offspringEquipScore(b?.stats) - offspringEquipScore(a?.stats) ||
+  String(a?.id || '').localeCompare(String(b?.id || ''))
+
 /** 成色档位（§12.1 第 2 条的同分裁决）。装备侧两种写法都认：中文成色与老英文键 */
 const QUALITY_RANK = {
   下: 0,
@@ -142,11 +156,16 @@ export const isBetterPick = (candidate, current, scoreOf) => {
   return equipQualityRank(candidate.quality) > equipQualityRank(current.quality)
 }
 
-/** 出战子嗣的分配顺序：境界高的先挑（与 `pickExpeditionChildren` 同一套排序） */
-const compareChildren = (a, b) =>
-  (Number(b?.realmLevel) || 0) - (Number(a?.realmLevel) || 0) ||
-  (Number(a?.birthTime) || 0) - (Number(b?.birthTime) || 0) ||
-  String(a?.id || '').localeCompare(String(b?.id || ''))
+/**
+ * 出战子嗣的分配顺序（2026-12-24 拍板）：**裸装战力降序** → 境界降序 → 出生时间升序 → id 升序。
+ * 裸装战力 = `offspringBarePowerOf`（本体四属性，不含装备）；预计算一次再排，
+ * 排序比较器里不重复算。同战力才退回境界 / 出生时间 / id 的旧次序稳定兜底。
+ */
+const compareFighters = (a, b) =>
+  b.barePower - a.barePower ||
+  (Number(b.child?.realmLevel) || 0) - (Number(a.child?.realmLevel) || 0) ||
+  (Number(a.child?.birthTime) || 0) - (Number(b.child?.birthTime) || 0) ||
+  String(a.child?.id || '').localeCompare(String(b.child?.id || ''))
 
 /**
  * 一键装备的**分配计划**（纯函数，不改入参，不落盘）。
@@ -228,7 +247,9 @@ export const planAutoEquip = ({
   // ---------- 2. 出战子嗣 攻/防 两槽 ----------
   const fighters = (children || [])
     .filter(child => canFightOf(child, nowGameSeconds, tuning))
-    .sort(compareChildren)
+    .map(child => ({ child, barePower: offspringBarePowerOf(child, { tuning }) }))
+    .sort(compareFighters)
+    .map(entry => entry.child)
 
   const offspring = []
   const touched = new Set()

@@ -995,6 +995,7 @@
     offspringMaxTierOf,
     offspringEquippedCountOf
   } from '../plugins/offspringEquipment'
+  import { compareEquipmentByTierPower } from '../plugins/autoEquip'
 
   const playerStore = usePlayerStore()
   const message = useMessage()
@@ -1078,7 +1079,7 @@
       .filter(
         item => equipmentSlotOfItem(item) === equipSlot.value && canOffspringEquip(child, item).ok
       )
-      .sort((a, b) => (Number(b.tier) || 1) - (Number(a.tier) || 1))
+      .sort(compareEquipmentByTierPower)
   })
   const equipItemName = item => item?.displayName || item?.name || ''
   /** P59-2：子嗣装备槽也直接列词条名（数值点「详细」看） */
@@ -1469,6 +1470,8 @@
   const filterOptions = [
     { label: '全部', value: 'all' },
     { label: '有灵根', value: 'rooted' },
+    // 2026-12-24：单灵根修炼系数最高（1.0 vs 双 0.68 / 五 0.04），配装优先对象
+    { label: '单灵根', value: 'single_root' },
     { label: '无灵根', value: 'rootless' },
     // 词条 v2 · M3（2026-12-23）：在世 + 带新制词条包 + 未被夺过（每子嗣限 1 次）
     { label: '可夺词条', value: 'robbable' },
@@ -1494,6 +1497,7 @@
           ? rows
           : rows.filter(c => !isDeadChild(c))
     if (filter.value === 'rooted') out = out.filter(c => c.hasRoot)
+    else if (filter.value === 'single_root') out = out.filter(c => c.hasRoot && Number(c.rootCount) === 1)
     else if (filter.value === 'rootless') out = out.filter(c => !c.hasRoot)
     else if (filter.value === 'robbable') out = out.filter(c => c.robbable)
     // 默认按出生时间倒序（最新在上）；表格列的 sorter 会覆盖这个初始顺序

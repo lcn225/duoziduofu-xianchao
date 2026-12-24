@@ -25,6 +25,57 @@
             </n-tag>
           </div>
           <div class="zone-body">
+            <!-- #48 乡侯府中枢条（纯 UI）：全封地的等级源头，可升 / 升级中 / 满级一眼可见 -->
+            <div
+              class="manor-banner"
+              :class="{
+                'manor-building': !!manorBuilding?.job,
+                'manor-ready': !manorBuilding?.job && !!manorBuilding?.quote
+              }"
+            >
+              <div class="manor-banner-main">
+                <span class="manor-seal">中枢</span>
+                <span class="manor-level">
+                  乡侯府 Lv.{{ view.manorLevel }}
+                  <template v-if="manorBuilding?.job"> → Lv.{{ manorBuilding.job.targetLevel }}</template>
+                </span>
+                <span v-if="manorBuilding?.job" class="hint">
+                  升级中 · {{ Math.round(manorBuilding.job.progress) }}% · 工期 {{ manorBuilding.job.days }} 天
+                </span>
+                <span v-else-if="manorUpgradeSummary" class="hint">{{ manorUpgradeSummary }}</span>
+                <span v-else class="hint">已达最高级，附属建筑等级上限全部开放</span>
+              </div>
+              <div class="manor-banner-acts">
+                <template v-if="manorBuilding?.job">
+                  <n-progress
+                    type="line"
+                    :percentage="Math.round(manorBuilding.job.progress)"
+                    :height="6"
+                    :show-indicator="false"
+                    color="var(--ui-gold)"
+                    rail-color="var(--ui-track)"
+                  />
+                </template>
+                <template v-else-if="manorBuilding?.quote">
+                  <n-button
+                    size="small"
+                    type="primary"
+                    :disabled="!manorCanAfford"
+                    @click="doUpgrade(manorBuilding)"
+                  >
+                    升级乡侯府 → Lv.{{ manorNextLevel }}
+                  </n-button>
+                  <span class="hint">
+                    {{ formatStones(manorBuilding.quote.costStones) }} ·
+                    {{ manorBuilding.quote.days }} 天 · 徭役 {{ manorBuilding.quote.labor }}
+                  </span>
+                  <span v-if="!manorCanAfford" class="hint warn">
+                    灵石不足：开工后每天约需 {{ formatStones(manorUpgradePay) }} 一阶
+                  </span>
+                </template>
+                <n-tag v-else size="small" :bordered="false" type="warning">已满级</n-tag>
+              </div>
+            </div>
             <div class="stat-row">
               <div class="stat">
                 <span class="k">总人口</span>
@@ -328,7 +379,7 @@
             <span class="hint">
               已建 {{ builtCount }} / {{ plots.length }} 栋
               <template v-if="buildingCount"> · 在建 {{ buildingCount }}</template>
-              · 点地块跳到下方的建设明细
+              · 点地块跳到下方的建设明细（鸦巢舍建成后可点开鸦书）
             </span>
           </div>
           <div class="zone-body">
@@ -343,20 +394,24 @@
               >
                 <span class="plot-name">{{ plot.name }}</span>
                 <span v-if="plot.job" class="plot-state">
-                  建造中 → Lv.{{ plot.job.targetLevel }} · {{ Math.round(plot.job.progress) }}%
+                  {{ plot.id === 'manor' ? '升级中' : '建造中' }} → Lv.{{ plot.job.targetLevel }} ·
+                  {{ Math.round(plot.job.progress) }}%
                 </span>
                 <span v-else-if="plot.level" class="plot-state">
                   Lv.{{ plot.level }} / {{ plot.levelCap }}
                 </span>
                 <span v-else-if="plot.unlocked" class="plot-state">可建造</span>
                 <span v-else class="plot-state">{{ plot.unlockText }}</span>
+                <span v-if="plot.id === 'rookery' && plot.level" class="plot-raven">
+                  鸦书<span v-if="ravenUnread"> · {{ ravenUnread }} 未读</span>
+                </span>
                 <n-progress
                   v-if="plot.job"
                   type="line"
                   :percentage="Math.round(plot.job.progress)"
                   :height="4"
                   :show-indicator="false"
-                  color="var(--ui-jade)"
+                  :color="plot.id === 'manor' ? 'var(--ui-gold)' : 'var(--ui-jade)'"
                   rail-color="var(--ui-track)"
                 />
               </div>
@@ -366,6 +421,7 @@
               <span class="legend-item"><i class="sw sw-open" />已解锁未建造</span>
               <span class="legend-item"><i class="sw sw-built" />已建成</span>
               <span class="legend-item"><i class="sw sw-building" />建造中（带进度条）</span>
+              <span class="legend-item"><i class="sw sw-manor" />乡侯府中枢（升级带动全封地）</span>
             </div>
           </div>
         </section>
@@ -388,11 +444,12 @@
               :id="`build-row-${b.id}`"
               :key="b.id"
               class="build-row"
-              :class="{ 'build-focus': focusId === b.id }"
+              :class="{ 'build-focus': focusId === b.id, 'build-manor': b.id === 'manor' }"
             >
               <div class="build-main">
                 <div class="build-title">
                   <strong>{{ b.name }}</strong>
+                  <n-tag v-if="b.id === 'manor'" size="small" :bordered="false" type="warning">中枢</n-tag>
                   <n-tag v-if="b.level" size="small" :bordered="false">Lv.{{ b.level }} / {{ b.levelCap }}</n-tag>
                   <n-tag v-else size="small" :bordered="false" type="warning">未建造</n-tag>
                   <n-tag size="small" :bordered="false">{{ TIER_LABELS[b.tier] || '' }}</n-tag>
@@ -431,8 +488,9 @@
                     rail-color="var(--ui-track)"
                   />
                   <span class="hint">
-                    建设中 → Lv.{{ b.job.targetLevel }} · {{ Math.round(b.job.progress) }}% ·
-                    应付 {{ formatStones(b.job.costStones) }} · 工期 {{ b.job.days }} 天
+                    {{ b.id === 'manor' ? '升级中' : '建设中' }} → Lv.{{ b.job.targetLevel }} ·
+                    {{ Math.round(b.job.progress) }}% · 应付 {{ formatStones(b.job.costStones) }} ·
+                    工期 {{ b.job.days }} 天
                   </span>
                   <span v-if="b.laborShare" class="hint">
                     徭役 {{ Math.round(b.laborShare.assigned) }} / {{ b.laborShare.demand }}
@@ -463,7 +521,7 @@
 
               <div class="build-acts">
                 <template v-if="b.job">
-                  <span class="hint">施工中…</span>
+                  <span class="hint">{{ b.id === 'manor' ? '升级中…' : '施工中…' }}</span>
                 </template>
                 <template v-else-if="!b.level">
                   <n-button size="small" type="primary" @click="doBuild(b)">建造</n-button>
@@ -478,7 +536,12 @@
                 </template>
                 <template v-else-if="b.quote">
                   <!-- 开工不预付，但要付得起「首日工钱」，否则一开工就停工（看得懂比能点更重要） -->
-                  <n-button size="small" :disabled="!canAffordUpgrade(b)" @click="doUpgrade(b)">
+                  <n-button
+                    size="small"
+                    :type="b.id === 'manor' ? 'primary' : undefined"
+                    :disabled="!canAffordUpgrade(b)"
+                    @click="doUpgrade(b)"
+                  >
                     升级 Lv.{{ b.level + 1 }}
                   </n-button>
                   <span class="hint">
@@ -640,17 +703,29 @@
 </template>
 
 <script setup>
-  import { computed, ref, onBeforeUnmount, watch } from 'vue'
+  import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
   import { useMessage } from 'naive-ui'
   import { usePlayerStore } from '../stores/player'
   import { useUiStore } from '../stores/ui'
   import { formatSpiritual, formatAmount } from '../plugins/currency.js'
-  import { recommendedManorLevelOf, buildingById, productionBarOf, TUTORIAL_IDS } from '../plugins/estate.js'
+  import {
+    recommendedManorLevelOf,
+    buildingById,
+    productionBarOf,
+    villagerCapOf,
+    TUTORIAL_IDS
+  } from '../plugins/estate.js'
   import GuideHintModal from '../components/GuideHintModal.vue'
   import { HINT_ESTATE_BUILD } from '../plugins/uiHints.js'
   import { emitResourceShortage } from '../plugins/notice.js'
   import { ART_LABELS } from '../plugins/arts.js'
   import { BATH_ELEMENTS, BATH_ELEMENT_LABELS } from '../plugins/bath.js'
+  import {
+    onRavenLetter,
+    onRavenReadChange,
+    openRavenArchiveModal,
+    unreadRavenCount
+  } from '../plugins/ravenPost.js'
   import BrokerCountdown from '../components/BrokerCountdown.vue'
 
   const playerStore = usePlayerStore()
@@ -755,13 +830,31 @@
     'plot-open': b.unlocked && !b.level && !b.job,
     'plot-built': b.level > 0 && !b.job,
     'plot-building': !!b.job,
+    'plot-manor': b.id === 'manor',
     'plot-clickable': b.unlocked
+  })
+
+  /** 2026-12-24：鸦巢舍建成后点蓝图鸦巢 → 打开鸦书清单（与顶栏鸦书图标同一入口） */
+  const ravenUnread = ref(unreadRavenCount())
+  let offRaven = null
+  let offRavenRead = null
+  const syncRavenUnread = () => {
+    ravenUnread.value = unreadRavenCount()
+  }
+  onMounted(() => {
+    offRaven = onRavenLetter(syncRavenUnread)
+    offRavenRead = onRavenReadChange(syncRavenUnread)
+    syncRavenUnread()
   })
 
   /** 点地块 → 滚到下方「建筑与进度」对应行并高亮（徭役 / 生产链都在那层） */
   const focusId = ref('')
   let focusTimer = 0
   const focusBuilding = b => {
+    if (b.id === 'rookery' && b.level > 0) {
+      openRavenArchiveModal()
+      return
+    }
     if (!b.unlocked) return
     focusId.value = b.id
     const row = document.getElementById(`build-row-${b.id}`)
@@ -771,7 +864,11 @@
       focusId.value = ''
     }, 2400)
   }
-  onBeforeUnmount(() => window.clearTimeout(focusTimer))
+  onBeforeUnmount(() => {
+    window.clearTimeout(focusTimer)
+    if (offRaven) offRaven()
+    if (offRavenRead) offRavenRead()
+  })
   /** B14-c #7 传功阁汇总（已收录 / 已学弟子 / 平均加成） */
   const libraryView = computed(() => playerStore.libraryView)
   /** 英烈祠：牌位加成沿用家族树（R13），建筑卡只做展示、不另给加成 */
@@ -930,6 +1027,32 @@
   const canAffordUpgrade = b =>
     (Number(playerStore.currency?.spiritual) || 0) >= dailyPayOf(b?.quote)
 
+  /** #48 乡侯府中枢条（纯 UI）：下一级到底换来什么，直接摊开给玩家看 */
+  const manorNextLevel = computed(() => (manorBuilding.value?.level || 0) + 1)
+  const manorNextTownCap = computed(() => villagerCapOf(manorNextLevel.value))
+  const manorNextUnlocks = computed(() =>
+    view.value.buildings
+      .filter(b => b.unlock?.manorLevel === manorNextLevel.value)
+      .map(b => b.name)
+  )
+  const manorUpgradePay = computed(() => dailyPayOf(manorBuilding.value?.quote))
+  const manorCanAfford = computed(() => canAffordUpgrade(manorBuilding.value))
+  const manorUpgradeSummary = computed(() => {
+    if (!manorBuilding.value?.quote || manorBuilding.value?.job) return ''
+    const parts = [
+      `村民上限 ${view.value.townCap.toLocaleString()} → ${manorNextTownCap.value.toLocaleString()}`,
+      `附属建筑上限 Lv.${manorBuilding.value.level} → Lv.${manorNextLevel.value}`
+    ]
+    if (manorNextLevel.value === 2) parts.push('开启封地征收')
+    const names = manorNextUnlocks.value
+    if (names.length > 3) {
+      parts.push(`解锁 ${names.slice(0, 3).join(' / ')} 等 ${names.length} 栋建筑`)
+    } else if (names.length) {
+      parts.push(`解锁 ${names.join(' / ')}`)
+    }
+    return parts.join(' · ')
+  })
+
   /** 停工原因（只有真的会停时才提示，避免常态刷警告） */
   const stallHint = b => {
     if (b?.job && b?.laborShare?.waiting) {
@@ -1039,6 +1162,57 @@
     gap: 14px;
   }
 
+  /* #48 乡侯府中枢条（V1.2 暗金锚点，不靠色块与强闪烁） */
+  .manor-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px 20px;
+    padding: 14px 18px;
+    border: 1px solid color-mix(in srgb, var(--ui-gold) 55%, transparent);
+    border-left: 3px solid var(--ui-gold);
+    border-radius: var(--ui-radius);
+    background: color-mix(in srgb, var(--ui-gold) 8%, var(--ui-surface));
+  }
+  .manor-banner.manor-building {
+    background: color-mix(in srgb, var(--ui-gold) 13%, var(--ui-surface));
+  }
+  .manor-banner-main {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    min-width: 0;
+  }
+  .manor-seal {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border: 1px solid var(--ui-gold);
+    border-radius: 3px;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: var(--ui-gold);
+    background: var(--ui-surface);
+  }
+  .manor-level {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--ui-ink);
+    font-variant-numeric: tabular-nums;
+  }
+  .manor-banner-acts {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+  .manor-banner-acts :deep(.n-progress) {
+    width: 180px;
+  }
+
   /* 正文里的小字：辅助字号 ≥13px（规范 §六 验收线，原来一律 12px） */
   .hint {
     font-size: 13px;
@@ -1091,6 +1265,11 @@
     gap: 16px;
     padding-bottom: 14px;
     border-bottom: 1px dashed var(--ui-line);
+  }
+  /* #48 乡侯府行：暗金细线，不占布局、不影响 focus 高亮 */
+  .build-manor {
+    box-shadow: inset 3px 0 0 var(--ui-gold);
+    padding-left: 12px;
   }
   .build-row:last-of-type {
     border-bottom: none;
@@ -1284,6 +1463,16 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* 鸦巢舍：蓝图上直接提示可点开鸦书；有未读用朱砂色 */
+  .plot-raven {
+    font-size: 13px;
+    color: var(--ui-jade);
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .plot-raven:not(:only-child) {
+    margin-top: 2px;
+  }
   /* 灰：未解锁 —— 只有轮廓，文字最淡 */
   .plot-locked {
     background: transparent;
@@ -1308,6 +1497,14 @@
   .plot-building {
     background: color-mix(in srgb, var(--ui-jade) 10%, var(--ui-surface));
     border-color: color-mix(in srgb, var(--ui-jade) 45%, transparent);
+  }
+  /* #48 乡侯府地块：暗金锚点，全景图里一眼认出中枢 */
+  .plot-manor {
+    background: color-mix(in srgb, var(--ui-gold) 14%, var(--ui-surface));
+    border-color: color-mix(in srgb, var(--ui-gold) 60%, transparent);
+  }
+  .plot-manor .plot-name {
+    font-size: 15px;
   }
   /* 图例 */
   .plot-legend {
@@ -1346,6 +1543,10 @@
       var(--ui-surface) 55%
     );
     border: 1px solid color-mix(in srgb, var(--ui-jade) 55%, transparent);
+  }
+  .sw-manor {
+    background: color-mix(in srgb, var(--ui-gold) 25%, var(--ui-surface));
+    border: 1px solid color-mix(in srgb, var(--ui-gold) 60%, transparent);
   }
   /* 从全景图跳过来的那一行：短暂金框，2.4 秒后自己消失 */
   .build-focus {

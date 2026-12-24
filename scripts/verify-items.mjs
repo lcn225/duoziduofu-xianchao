@@ -84,12 +84,14 @@ import {
 import { TRAIT_ENTRIES, TRAIT_WORD_COUNT } from '../src/plugins/equipmentTraits.js'
 import { statNameMapping } from '../src/plugins/stats.js'
 import {
+  compareEquipmentByTierPower,
   isBetterPick,
   offspringEquipScore,
   planAutoEquip,
   playerEquipScore,
   playerEquipSlotOfItem
 } from '../src/plugins/autoEquip.js'
+import { offspringBarePowerOf } from '../src/plugins/secretRealm.js'
 import {
   addHerbs,
   addUnits,
@@ -639,6 +641,51 @@ check(
     children: [mkChild('c_weak', 2), mkChild('c_strong', 5)]
   }).offspring[0]?.childId,
   'c_strong'
+)
+// 2026-12-25 拍板：分配顺序改按裸装战力降序（不含装备），替代纯境界降序。
+check(
+  '★子嗣：裸装战力优先 —— 同境界单灵根压过五灵根',
+  planAutoEquip({
+    items: [mkEquip('w1', { attack: 40 })],
+    level: 1,
+    equippedArtifacts: GANG_FULL,
+    children: [
+      mkChild('c_five', 5, { rootCount: 5, birthTime: 1 }),
+      mkChild('c_single', 5, { rootCount: 1, birthTime: 2 })
+    ]
+  }).offspring[0]?.childId,
+  'c_single'
+)
+check(
+  '★子嗣：裸装战力优先 —— 练气 8 层单灵根压过练气 10 层五灵根',
+  planAutoEquip({
+    items: [mkEquip('w1', { attack: 40 })],
+    level: 1,
+    equippedArtifacts: GANG_FULL,
+    children: [
+      mkChild('c_lv10_five', 10, { rootCount: 5 }),
+      mkChild('c_lv8_single', 8, { rootCount: 1 })
+    ]
+  }).offspring[0]?.childId,
+  'c_lv8_single'
+)
+checkTrue(
+  '子嗣：裸装战力单灵根 > 五灵根（同境界同本命）',
+  offspringBarePowerOf(mkChild('a', 5, { rootCount: 1 })) >
+    offspringBarePowerOf(mkChild('b', 5, { rootCount: 5 }))
+)
+check(
+  '子嗣：裸装战力同分退回出生时间（早者先挑）',
+  planAutoEquip({
+    items: [mkEquip('w1', { attack: 40 })],
+    level: 1,
+    equippedArtifacts: GANG_FULL,
+    children: [
+      mkChild('c_late', 5, { rootCount: 1, birthTime: 100 }),
+      mkChild('c_early', 5, { rootCount: 1, birthTime: 1 })
+    ]
+  }).offspring[0]?.childId,
+  'c_early'
 )
 check(
   '子嗣：攻/防两槽各一件',
@@ -1490,6 +1537,31 @@ check(
   '开局灵宠：面板 800 / 40 / 16 / 10',
   `${starterPanel.health}/${starterPanel.attack}/${starterPanel.defense}/${starterPanel.speed}`,
   '800/40/16/10'
+)
+
+// 2026-12-24 装备列表通用展示口径：高阶在前 → 同阶按子嗣战力 → id 稳定；品质不参与排序
+const cmpEquip = [
+  { id: 'a', tier: 1, quality: 'mythic', stats: { attack: 999 } },
+  { id: 'b', tier: 3, quality: 'common', stats: { attack: 1 } },
+  { id: 'c', tier: 3, quality: 'legendary', stats: { attack: 50 } },
+  { id: 'd', tier: 2, quality: 'epic', stats: { attack: 100 } }
+].sort(compareEquipmentByTierPower)
+check('装备展示序：高阶在前，低阶仙品也排在高阶凡品后', cmpEquip.map(i => i.id).join(','), 'c,b,d,a')
+check(
+  '装备展示序：同阶按子嗣有效战力排，品质不参与',
+  compareEquipmentByTierPower(
+    { id: 'x', tier: 2, quality: 'mythic', stats: { attack: 10 } },
+    { id: 'y', tier: 2, quality: 'common', stats: { attack: 80 } }
+  ) > 0,
+  true
+)
+check(
+  '装备展示序：同阶同战力按 id 稳定',
+  compareEquipmentByTierPower(
+    { id: 'a', tier: 2, stats: { attack: 10 } },
+    { id: 'b', tier: 2, stats: { attack: 10 } }
+  ) < 0,
+  true
 )
 
 // ================= 汇总 =================
