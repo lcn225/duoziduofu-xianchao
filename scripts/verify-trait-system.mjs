@@ -86,16 +86,27 @@ import {
 import { routePracticeSecondsOf, maxPracticeSecondsOf } from '../src/plugins/practicePace.js'
 import { QI_ART_MAP } from '../src/plugins/cultivationData.js'
 import {
+  CONSUMABLE_BONUS_CHANNELS,
+  EMPTY_CONSUMABLE_BONUS,
   EMPTY_REALM_BONUS,
+  applyConsumableEffectsOf,
+  applyEnemyConsumableEffectsOf,
   buffWeightsOf,
   buildOffspringUnit,
   consumeHealPillsOf,
+  consumableTraitBonusOf,
   healPillThresholdOf,
+  makeUnit,
+  normalizeConsumableBonusOf,
+  normalizeConsumableStockOf,
   normalizeRealmBonusOf,
   pickBuffOptions,
   realmTraitBonusOf,
   rollFloorLoot,
+  runSegment,
+  scaleConsumableEffectOf,
   scaleRealmCountOf,
+  settleConsumablesOf,
   sweepLoot
 } from '../src/plugins/secretRealm.js'
 import { offspringPanelOf } from '../src/plugins/offspringEquipment.js'
@@ -1213,7 +1224,7 @@ check(
   'M4-2·接线：回血丹阈值（秘境在线 / 离线 / 飞鹰阁三处传 healPillThresholdPct 或 thresholdPct）',
   [
     /healPillThresholdPct\s*=\s*HEAL_PILL_TUNING\.thresholdPct/.test(secretRealmPluginSrc),
-    /consumeHealPillsOf\(allies, consumableStock, \{ thresholdPct: healPillThresholdPct \}\)/.test(secretRealmPluginSrc),
+    /consumeHealPillsOf\(allies, consumableStock, \{\s*thresholdPct: healPillThresholdPct,\s*ratioBonus: conBonus\.heal\s*\}\)/.test(secretRealmPluginSrc),
     /healPillThresholdPct:\s*healPillThresholdOf\(this\.gangTraitBonusOf\?\.\('u_heal_pill_threshold'\)\)/.test(secretRealmStoreSrc),
     /healPillThresholdPct:\s*healPillThresholdOf\(this\.gangTraitBonusOf\?\.\('u_heal_pill_threshold'\)\)/.test(offlineStoreSrc),
     /thresholdPct:\s*healPillThresholdOf\(this\.gangTraitBonusOf\?\.\('u_heal_pill_threshold'\)\)/.test(factionStoreSrc)
@@ -2532,7 +2543,289 @@ check(
     /sweepLoot\(cap, Math\.random, TUNING, this\.secretRealm\.difficulty, this\.secretRealmTraitBonus\)/.test(realmStoreSrc10a),
     /sweepLoot\(cap, Math\.random, SECRET_TUNING, difficulty, this\.secretRealmTraitBonus\)/.test(offlineStoreSrc10a),
     offlineStoreSrc10a.includes(`bonus: this.secretRealmTraitBonus`),
-    /runSegment\(\{ run, partyBase, bossFirstClears, rng, tuning, consumables, healPillThresholdPct, bonus \}\)/.test(offlineSimSrc10a)
+    /runSegment\(\{\s*run,\s*partyBase,\s*bossFirstClears,\s*rng,\s*tuning,\s*consumables,\s*healPillThresholdPct,\s*bonus,\s*consumableBonus\s*\}\)/.test(offlineSimSrc10a)
+  ],
+  [true, true, true, true, true, true, true, true, true, true]
+)
+
+// ================= 十j、M4 第 10 批 B：秘境消耗品 B 4 条（2026-12-24，R105）=================
+const M4_B10B_MAP = {
+  potion: 'u_potion_effect',
+  talisman: 'u_talisman_effect',
+  array: 'u_array_effect',
+  heal: 'u_heal_pill_ratio'
+}
+const M4_B10B_IDS = Object.values(M4_B10B_MAP)
+check(
+  'M4-10B·四通道映射：CONSUMABLE_BONUS_CHANNELS = 丹药 / 符箓 / 阵法 / 回血丹回复量；EMPTY 全 0',
+  [CONSUMABLE_BONUS_CHANNELS, Object.keys(EMPTY_CONSUMABLE_BONUS).every(k => EMPTY_CONSUMABLE_BONUS[k] === 0)],
+  [M4_B10B_MAP, true]
+)
+check(
+  'M4-10B·四通道元数据：全为 B 级 both / softCap / pct / dir=1，cap 0.5×3 + 0.15，m 0.01×3 + 0.003',
+  [
+    M4_B10B_IDS.every(id => {
+      const e = USEFUL_BY_ID[id]
+      return e && e.channel === id && e.target === 'both' && e.cost === 'B' && e.softCap === true && e.unit === 'pct' && e.dir === 1
+    }),
+    M4_B10B_IDS.map(id => USEFUL_BY_ID[id].cap),
+    M4_B10B_IDS.map(id => USEFUL_BY_ID[id].m)
+  ],
+  [true, [0.5, 0.5, 0.5, 0.15], [0.01, 0.01, 0.01, 0.003]]
+)
+const gangB10B = summarizeGangRobbedTraitsOf(
+  robRecs(M4_B10B_IDS.map(id => [id, 20])),
+  { realmTier: 'qi' }
+).channels
+check(
+  'M4-10B·桂冈侧软上限：20 条各自收敛（16.5×3 + 4.9%）',
+  M4_B10B_IDS.map(id => p1(gangB10B[id].value)),
+  [16.5, 16.5, 16.5, 4.9]
+)
+check(
+  'M4-10B·consumableTraitBonusOf：4 条一次读出、忽略非消耗品通道；无词条 / 负值 / 缺省全 0',
+  [
+    consumableTraitBonusOf({
+      u_potion_effect: { value: 0.12 },
+      u_talisman_effect: { value: 0.23 },
+      u_array_effect: { value: 0.34 },
+      u_heal_pill_ratio: { value: 0.05 },
+      u_cultivation: { value: 0.9 }
+    }),
+    consumableTraitBonusOf({ u_potion_effect: { value: -0.2 } }),
+    consumableTraitBonusOf()
+  ],
+  [
+    { potion: 0.12, talisman: 0.23, array: 0.34, heal: 0.05 },
+    { potion: 0, talisman: 0, array: 0, heal: 0 },
+    { potion: 0, talisman: 0, array: 0, heal: 0 }
+  ]
+)
+check(
+  'M4-10B·normalizeConsumableBonusOf：夹进 cap（potion 2→0.5 / heal 9→0.15）、负值归 0、脏值归 0、缺省全 0',
+  [
+    normalizeConsumableBonusOf({ potion: 2, talisman: 9, array: -1, heal: 'x' }),
+    normalizeConsumableBonusOf()
+  ],
+  [
+    { potion: 0.5, talisman: 0.5, array: 0, heal: 0 },
+    { potion: 0, talisman: 0, array: 0, heal: 0 }
+  ]
+)
+const effAtk10b = { type: 'attack', value: 0.1, scope: 'segment' }
+const scaledEff10b = scaleConsumableEffectOf(effAtk10b, 0.5)
+check(
+  'M4-10B·scaleConsumableEffectOf：value ×(1+b) 返回新对象、原对象不变；0 加成原样返回、null 透传；b 上限 0.5',
+  [
+    scaledEff10b.value,
+    scaledEff10b.type,
+    effAtk10b.value,
+    scaledEff10b === effAtk10b,
+    scaleConsumableEffectOf(effAtk10b, 0) === effAtk10b,
+    scaleConsumableEffectOf(null, 0.5),
+    scaleConsumableEffectOf(effAtk10b, 9).value
+  ],
+  [0.15, 'attack', 0.1, false, true, null, 0.15]
+)
+const mkConEntry10b = (id, effect, count = 9) => ({
+  itemId: `it_${id}`,
+  baseId: id,
+  name: id,
+  tier: 2,
+  effect,
+  count
+})
+const stock10b = normalizeConsumableStockOf({
+  potion: [mkConEntry10b('p', { type: 'attack', value: 0.1, scope: 'segment' })],
+  talisman: [mkConEntry10b('t', { type: 'speed', value: 0.1, scope: 'floor' })],
+  array: [mkConEntry10b('a', { type: 'defense', value: 0.15, scope: 'run' })]
+})
+const conBonus10b = { potion: 0.5, talisman: 0.5, array: 0.5, heal: 0.15 }
+const settleB1 = settleConsumablesOf({ state: {}, stock: stock10b, floor: 1, consumableBonus: conBonus10b })
+const settleB2 = settleConsumablesOf({ state: settleB1.state, stock: stock10b, floor: 2, consumableBonus: conBonus10b })
+const settlePlain = settleConsumablesOf({
+  state: {},
+  stock: normalizeConsumableStockOf({
+    potion: [mkConEntry10b('p', { type: 'attack', value: 0.1, scope: 'segment' })],
+    talisman: [mkConEntry10b('t', { type: 'speed', value: 0.1, scope: 'floor' })],
+    array: [mkConEntry10b('a', { type: 'defense', value: 0.15, scope: 'run' })]
+  }),
+  floor: 1
+})
+check(
+  'M4-10B·settleConsumablesOf：+50% 时首层效果 = 阵法 0.225 / 丹药 0.15 / 符箓 0.15；同段第 2 层不双放（仍是 0.15 / 0.225）；库存原件 value 不变（0.1 / 0.15）',
+  [
+    settleB1.effects.map(e => e.value),
+    settleB2.effects.map(e => e.value),
+    settleB2.state.potionEffect.value,
+    settleB2.state.arrayEffect.value,
+    stock10b.potion[0].effect.value,
+    stock10b.array[0].effect.value,
+    settlePlain.effects.map(e => e.value),
+    settlePlain.state.potionEffect.value
+  ],
+  [
+    [0.225, 0.15, 0.15],
+    [0.225, 0.15, 0.15],
+    0.15,
+    0.225,
+    0.1,
+    0.15,
+    [0.15, 0.1, 0.1],
+    0.1
+  ]
+)
+check(
+  'M4-10B·消耗品效果落地：放大后的 effects 打到单位上 —— 防御 100→122.5、速度 10→11.5、finalDamageBoost +0.15；敌方伤害 100→77.5（缚灵阵 −0.15 ×1.5 = −0.225）',
+  (() => {
+    const ally = makeUnit({
+      uid: 'b10b-a',
+      source: 'player',
+      name: '甲',
+      stats: { health: 100, maxHealth: 100, damage: 10, defense: 100, speed: 10 }
+    })
+    applyConsumableEffectsOf([ally], settleB1.effects)
+    const enemyStock = normalizeConsumableStockOf({
+      array: [mkConEntry10b('ea', { type: 'enemyAttack', value: -0.15, scope: 'run' })]
+    })
+    const enemySettle = settleConsumablesOf({
+      state: {},
+      stock: enemyStock,
+      floor: 1,
+      consumableBonus: { array: 0.5 }
+    })
+    const enemy = makeUnit({
+      uid: 'b10b-e',
+      source: 'enemy',
+      name: '敌',
+      stats: { health: 100, damage: 100, defense: 0, speed: 1 }
+    })
+    applyEnemyConsumableEffectsOf(enemy, enemySettle.effects)
+    return [ally.stats.defense, ally.stats.speed, ally.stats.finalDamageBoost, enemy.stats.damage, enemySettle.effects[0].value]
+  })(),
+  [122.5, 11.5, 0.15, 77.5, -0.225]
+)
+const healPillStock10b = normalizeConsumableStockOf({
+  heal: [mkConEntry10b('h', { type: 'recover', value: 0.35, scope: 'floor' }, 3)]
+})
+const healPillUnit10b = makeUnit({
+  uid: 'b10b-h1',
+  source: 'player',
+  name: '戊',
+  stats: { health: 100, maxHealth: 100, damage: 10, defense: 10, speed: 10 }
+})
+healPillUnit10b.currentHealth = 50
+consumeHealPillsOf([healPillUnit10b], healPillStock10b, { ratioBonus: 0.15 })
+const healBareStock10b = normalizeConsumableStockOf({ heal: [mkConEntry10b('hb', null, 1)] })
+const healBareUnit10b = makeUnit({
+  uid: 'b10b-h2',
+  source: 'player',
+  name: '己',
+  stats: { health: 100, maxHealth: 100, damage: 10, defense: 10, speed: 10 }
+})
+healBareUnit10b.currentHealth = 50
+consumeHealPillsOf([healBareUnit10b], healBareStock10b, { ratioBonus: 0.15 })
+const healPlainUnit10b = makeUnit({
+  uid: 'b10b-h3',
+  source: 'player',
+  name: '庚',
+  stats: { health: 100, maxHealth: 100, damage: 10, defense: 10, speed: 10 }
+})
+healPlainUnit10b.currentHealth = 50
+consumeHealPillsOf([healPlainUnit10b], normalizeConsumableStockOf({
+  heal: [mkConEntry10b('hp', { type: 'recover', value: 0.35, scope: 'floor' }, 1)]
+}))
+const healClampUnit10b = makeUnit({
+  uid: 'b10b-h4',
+  source: 'player',
+  name: '辛',
+  stats: { health: 100, maxHealth: 100, damage: 10, defense: 10, speed: 10 }
+})
+healClampUnit10b.currentHealth = 50
+consumeHealPillsOf([healClampUnit10b], normalizeConsumableStockOf({
+  heal: [mkConEntry10b('hc', { type: 'recover', value: 0.35, scope: 'floor' }, 1)]
+}), { ratioBonus: 9 })
+check(
+  'M4-10B·回血丹回复量：35% 单品 +15% → 40.25%（50→90.25）；无单品 effect 退回 30% ×1.15 = 34.5%（50→84.5）；无词条仍 85；ratioBonus 超界夹 0.15（同 90.25）',
+  [healPillUnit10b.currentHealth, healBareUnit10b.currentHealth, healPlainUnit10b.currentHealth, healClampUnit10b.currentHealth],
+  [90.25, 84.5, 85, 90.25]
+)
+const mkRun10b = () => ({
+  floor: 1,
+  buffs: [],
+  autoRetreatPct: 20,
+  permadeath: false,
+  highestFloorReached: 0
+})
+const mkStockRun10b = () =>
+  normalizeConsumableStockOf({
+    potion: [mkConEntry10b('p', { type: 'attack', value: 0.1, scope: 'segment' }, 3)],
+    talisman: [mkConEntry10b('t', { type: 'speed', value: 0.1, scope: 'floor' }, 9)],
+    array: [mkConEntry10b('a', { type: 'defense', value: 0.15, scope: 'run' }, 3)]
+  })
+const strongUnit10b = () =>
+  makeUnit({
+    uid: 'player',
+    source: 'player',
+    name: '桂冈',
+    stats: { health: 1e9, maxHealth: 1e9, damage: 1e9, defense: 1e9, speed: 999 }
+  })
+const segPlain10b = runSegment({
+  run: mkRun10b(),
+  partyBase: [strongUnit10b()],
+  bossFirstClears: {},
+  rng: () => 0.42,
+  consumables: mkStockRun10b()
+})
+const segBonus10b = runSegment({
+  run: mkRun10b(),
+  partyBase: [strongUnit10b()],
+  bossFirstClears: {},
+  rng: () => 0.42,
+  consumables: mkStockRun10b(),
+  consumableBonus: conBonus10b
+})
+check(
+  'M4-10B·runSegment 透传：一段 5 层实扣同（丹药 1 / 符箓 5 / 阵法 1）；+50% 后 run.potionEffect 0.1→0.15、arrayEffect 0.15→0.225；无词条逐位不变',
+  [
+    segPlain10b.consumed.map(e => e.count),
+    segBonus10b.consumed.map(e => e.count),
+    segPlain10b.run.potionEffect.value,
+    segBonus10b.run.potionEffect.value,
+    segPlain10b.run.arrayEffect.value,
+    segBonus10b.run.arrayEffect.value,
+    segPlain10b.run.floor,
+    segBonus10b.run.floor
+  ],
+  [
+    [1, 1, 5],
+    [1, 1, 5],
+    0.1,
+    0.15,
+    0.15,
+    0.225,
+    segPlain10b.run.floor,
+    segPlain10b.run.floor
+  ]
+)
+const realmSrc10b = readFileSync(join(root, 'src/plugins/secretRealm.js'), 'utf8')
+const secretStoreSrc10b = readFileSync(join(root, 'src/stores/modules/secretRealm.js'), 'utf8')
+const offlineStoreSrc10b = readFileSync(join(root, 'src/stores/modules/offline.js'), 'utf8')
+const offlineSimSrc10b = readFileSync(join(root, 'src/plugins/offlineSimulation.js'), 'utf8')
+const factionStoreSrc10b = readFileSync(join(root, 'src/stores/modules/faction.js'), 'utf8')
+check(
+  'M4-10B·接线：丹药 / 符箓 / 阵法 / 回血丹四路落进 settleConsumablesOf 与 consumeHealPillsOf；在线 / 离线 / 飞鹰阁三路同口径',
+  [
+    /consumableBonus = EMPTY_CONSUMABLE_BONUS/.test(realmSrc10b),
+    /scaleConsumableEffectOf\(entry\.effect, b\.array\)/.test(realmSrc10b),
+    /scaleConsumableEffectOf\(entry\.effect, b\.potion\)/.test(realmSrc10b),
+    /scaleConsumableEffectOf\(talisman\.effect, b\.talisman\)/.test(realmSrc10b),
+    /consumeHealPillsOf\(allies, consumableStock, \{ thresholdPct: healPillThresholdPct, ratioBonus: conBonus\.heal \}\)/.test(realmSrc10b),
+    /secretRealmConsumableBonus\(\) \{\s*return consumableTraitBonusOf\(this\.gangTraitRawByChannel\)/.test(secretStoreSrc10b),
+    secretStoreSrc10b.includes(`consumableBonus: this.secretRealmConsumableBonus`),
+    offlineStoreSrc10b.includes(`consumableBonus: this.secretRealmConsumableBonus`),
+    offlineSimSrc10b.includes(`consumableBonus`) && /runSegment\(\{\s*run,\s*partyBase,\s*bossFirstClears,\s*rng,\s*tuning,\s*consumables,\s*healPillThresholdPct,\s*bonus,\s*consumableBonus\s*\}\)/.test(offlineSimSrc10b),
+    /ratioBonus: this\.gangTraitBonusOf\?\.\('u_heal_pill_ratio'\)/.test(factionStoreSrc10b)
   ],
   [true, true, true, true, true, true, true, true, true, true]
 )

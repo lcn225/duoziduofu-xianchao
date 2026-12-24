@@ -478,9 +478,21 @@ export const stepOfflineSecretRealmSegment = ({
   /** 词条新制 M4 第 2 批：回血丹触发线，与在线同口径（缺省=70%） */
   healPillThresholdPct,
   /** 词条新制 M4 第 10 批：秘境产出 / 肉鸽 8 条，与在线同口径（缺省全 0） */
-  bonus
+  bonus,
+  /** 词条新制 M4 第 10 批 B：秘境消耗品 4 条，与在线同口径（缺省全 0） */
+  consumableBonus
 } = {}) => {
-  const segment = runSegment({ run, partyBase, bossFirstClears, rng, tuning, consumables, healPillThresholdPct, bonus })
+  const segment = runSegment({
+    run,
+    partyBase,
+    bossFirstClears,
+    rng,
+    tuning,
+    consumables,
+    healPillThresholdPct,
+    bonus,
+    consumableBonus
+  })
   let nextRun = segment.run
   let pickedBuff = null
   if (segment.pendingBuff) {

@@ -695,9 +695,11 @@ export const actions = {
     for (let floor = 1; floor <= floors; floor++) {
       // 层间自动服回血丹（第 1 层满血，函数自己会跳过）
       // 词条新制 M4 第 2 批：触发线 = 70% + 桂冈 u_heal_pill_threshold 通道（与秘境同口径）
+      // 词条新制 M4 第 10 批 B：回复量 +X% = 桂冈 u_heal_pill_ratio 通道（与秘境同口径）
       const usedNow = FACTION_TUNING.combatHealPills
         ? consumeHealPillsOf(allies, healStock, {
-            thresholdPct: healPillThresholdOf(this.gangTraitBonusOf?.('u_heal_pill_threshold'))
+            thresholdPct: healPillThresholdOf(this.gangTraitBonusOf?.('u_heal_pill_threshold')),
+            ratioBonus: this.gangTraitBonusOf?.('u_heal_pill_ratio')
           })
         : []
       for (const entry of usedNow) {

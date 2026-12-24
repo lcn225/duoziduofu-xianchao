@@ -778,21 +778,77 @@ const takeConsumableOf = list => {
   return null
 }
 
+/** 桂冈抢夺词条 → 秘境消耗品 B 级 4 通道（M4 第 10 批 B，R105） */
+export const CONSUMABLE_BONUS_CHANNELS = Object.freeze({
+  potion: 'u_potion_effect',
+  talisman: 'u_talisman_effect',
+  array: 'u_array_effect',
+  heal: 'u_heal_pill_ratio'
+})
+
+/** 从桂冈通道汇总表（`gangTraitRawByChannel`）取消耗品 4 条加成；无词条 / 缺省全 0 */
+export const consumableTraitBonusOf = (rawByChannel = {}) => {
+  const ch = rawByChannel || {}
+  const out = {}
+  for (const [key, id] of Object.entries(CONSUMABLE_BONUS_CHANNELS)) {
+    out[key] = Math.max(Number(ch[id]?.value) || 0, 0)
+  }
+  return out
+}
+
+/** 词条新制 M4 第 10 批 B：秘境消耗品 4 条的缺省值（全 0 = 旧行为逐位不变） */
+export const EMPTY_CONSUMABLE_BONUS = Object.freeze({
+  potion: 0,
+  talisman: 0,
+  array: 0,
+  heal: 0
+})
+
+/** 归一化消耗品词条加成：各自夹进 cap（丹药 / 符箓 / 阵法 50%，回血丹回复量 15%），缺省 / 脏值 → 0 */
+export const normalizeConsumableBonusOf = (bonus = {}) => {
+  const b = bonus || {}
+  return {
+    potion: clamp(num(b.potion), 0, 0.5),
+    talisman: clamp(num(b.talisman), 0, 0.5),
+    array: clamp(num(b.array), 0, 0.5),
+    heal: clamp(num(b.heal), 0, 0.15)
+  }
+}
+
+/**
+ * 消耗品效果按词条放大：`value × (1 + bonus)`，返回新对象（不改库存原件）。
+ * bonus ≤ 0 / 无 effect 时原样返回 —— 无词条与旧版逐位一致。
+ */
+export const scaleConsumableEffectOf = (effect, bonus = 0) => {
+  if (!effect) return effect
+  const b = clamp(num(bonus), 0, 0.5)
+  if (b <= 0) return effect
+  return { ...effect, value: num(effect.value, 0) * (1 + b) }
+}
+
 /**
  * 一层的消耗品结算。
  *
  * @param {object} state `{ potionSegment, potionEffect, arrayId, arrayEffect }`（跨层 / 跨段持久）
  * @param {object} stock `normalizeConsumableStockOf` 的结果（**会被就地扣减**）
  * @param {number} floor 本层层号
+ * @param {object} consumableBonus 词条新制 M4 第 10 批 B：`{ potion, talisman, array, heal }`
+ *   （缺省全 0 = 旧行为；只在新取用那一刻放大效果值，持久化在 run 里的 `potionEffect` / `arrayEffect` 是已放大值）
  * @returns {{ state, effects, spent }} `effects` = 本层生效的效果；`spent` = 本层实扣条目
  */
-export const settleConsumablesOf = ({ state = {}, stock = {}, floor = 1 } = {}) => {
+export const settleConsumablesOf = ({
+  state = {},
+  stock = {},
+  floor = 1,
+  consumableBonus = EMPTY_CONSUMABLE_BONUS
+} = {}) => {
   const next = {
     potionSegment: num(state.potionSegment, 0),
     potionEffect: state.potionEffect || null,
     arrayId: state.arrayId || null,
     arrayEffect: state.arrayEffect || null
   }
+  const b = normalizeConsumableBonusOf(consumableBonus)
   const effects = []
   const spent = []
 
@@ -810,7 +866,7 @@ export const settleConsumablesOf = ({ state = {}, stock = {}, floor = 1 } = {}) 
     const entry = takeConsumableOf(stock.array)
     if (entry) {
       next.arrayId = entry.baseId
-      next.arrayEffect = entry.effect
+      next.arrayEffect = scaleConsumableEffectOf(entry.effect, b.array)
       note(entry)
     }
   }
@@ -822,7 +878,7 @@ export const settleConsumablesOf = ({ state = {}, stock = {}, floor = 1 } = {}) 
     const entry = takeConsumableOf(stock.potion)
     next.potionSegment = segment
     if (entry) {
-      next.potionEffect = entry.effect
+      next.potionEffect = scaleConsumableEffectOf(entry.effect, b.potion)
       note(entry)
     } else {
       next.potionEffect = null
@@ -833,7 +889,7 @@ export const settleConsumablesOf = ({ state = {}, stock = {}, floor = 1 } = {}) 
   // 符箓：每层一张
   const talisman = takeConsumableOf(stock.talisman)
   if (talisman) {
-    effects.push(talisman.effect)
+    effects.push(scaleConsumableEffectOf(talisman.effect, b.talisman))
     note(talisman)
   }
 
@@ -914,6 +970,8 @@ export const healPillThresholdOf = (gangBonus = 0) =>
 export const consumeHealPillsOf = (units = [], stock = [], options = {}) => {
   const healRatio = num(options.healRatio, HEAL_PILL_TUNING.healRatio)
   const thresholdPct = num(options.thresholdPct, HEAL_PILL_TUNING.thresholdPct)
+  /** 词条新制 M4 第 10 批 B：回血丹回复量 +X%（`u_heal_pill_ratio`，cap 15%）；缺省 0 = 旧值 */
+  const ratioBonus = clamp(num(options.ratioBonus), 0, 0.15)
   const list = Array.isArray(stock) ? stock : stock?.heal || []
   const spent = []
   for (const unit of units || []) {
@@ -925,7 +983,8 @@ export const consumeHealPillsOf = (units = [], stock = [], options = {}) => {
     if (!entry) continue
     // 单品 `recover` 的 value 优先（三阶 30 / 35 / 40%）；缺省 / 脏值退回全局
     const itemRatio = num(entry.effect?.value, 0)
-    const ratio = itemRatio > 0 && itemRatio <= 1 ? itemRatio : healRatio
+    const baseRatio = itemRatio > 0 && itemRatio <= 1 ? itemRatio : healRatio
+    const ratio = Math.min(1, baseRatio * (1 + ratioBonus))
     unit.currentHealth = Math.min(max, num(unit.currentHealth, 0) + max * ratio)
     spent.push({
       itemId: entry.itemId,
@@ -1508,10 +1567,13 @@ export const runSegment = (
     /** 词条新制 M4 第 2 批：回血丹触发线（缺省 = HEAL_PILL_TUNING.thresholdPct，见 `healPillThresholdOf`） */
     healPillThresholdPct = HEAL_PILL_TUNING.thresholdPct,
     /** 词条新制 M4 第 10 批：秘境产出 / 肉鸽 8 条（`EMPTY_REALM_BONUS`，缺省全 0 = 旧行为） */
-    bonus = EMPTY_REALM_BONUS
+    bonus = EMPTY_REALM_BONUS,
+    /** 词条新制 M4 第 10 批 B：秘境消耗品 4 条（丹药 / 符箓 / 阵法效果 + 回血丹回复量，缺省全 0 = 旧行为） */
+    consumableBonus = EMPTY_CONSUMABLE_BONUS
   } = {}
 ) => {
   const realmBonus = normalizeRealmBonusOf(bonus)
+  const conBonus = normalizeConsumableBonusOf(consumableBonus)
   let floor = Math.max(Math.floor(num(run?.floor, 1)), 1)
   let highest = Math.max(num(run?.highestFloorReached, floor - 1), floor - 1)
   const frames = []
@@ -1599,7 +1661,12 @@ export const runSegment = (
       }
     }
     // 消耗品在本层真的开打时才结算（全员退出那条 return 在它之前，不白扣）
-    const settled = settleConsumablesOf({ state: consumableState, stock: consumableStock, floor })
+    const settled = settleConsumablesOf({
+      state: consumableState,
+      stock: consumableStock,
+      floor,
+      consumableBonus: conBonus
+    })
     Object.assign(consumableState, settled.state)
     noteConsumed(settled.spent)
     // 顺序：先按余血表继承血量 → buff → 消耗品 → 回血丹（每层自动服）
@@ -1611,7 +1678,7 @@ export const runSegment = (
       return unit
     })
     const allies = applyConsumableEffectsOf(applyBuffIds(carried, buffs), settled.effects)
-    noteConsumed(consumeHealPillsOf(allies, consumableStock, { thresholdPct: healPillThresholdPct }))
+    noteConsumed(consumeHealPillsOf(allies, consumableStock, { thresholdPct: healPillThresholdPct, ratioBonus: conBonus.heal }))
     const enemy = applyEnemyConsumableEffectsOf(
       buildEnemy(floor, { difficulty, rng, tuning }),
       settled.effects

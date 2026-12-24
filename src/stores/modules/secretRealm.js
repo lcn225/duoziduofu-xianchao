@@ -13,6 +13,7 @@ import {
   buildOffspringUnit,
   buildPetUnit,
   buildPlayerUnit,
+  consumableTraitBonusOf,
   floorKind,
   chestTierOfDifficulty,
   clampStartFloor,
@@ -168,6 +169,10 @@ export const getters = {
   /** 桂冈抢夺词条对秘境产出 / 肉鸽 8 条通道的加成（一次取表、已套软上限；无词条时全 0） */
   secretRealmTraitBonus() {
     return realmTraitBonusOf(this.gangTraitRawByChannel)
+  },
+  /** 桂冈抢夺词条对秘境消耗品 4 条通道的加成（丹药 / 符箓 / 阵法效果 + 回血丹回复量；无词条时全 0） */
+  secretRealmConsumableBonus() {
+    return consumableTraitBonusOf(this.gangTraitRawByChannel)
   }
 }
 
@@ -314,7 +319,9 @@ export const actions = {
       // 词条新制 M4 第 2 批（2026-12-24）：回血丹阈值 = 70% + 桂冈 u_heal_pill_threshold 通道
       healPillThresholdPct: healPillThresholdOf(this.gangTraitBonusOf?.('u_heal_pill_threshold')),
       // 词条新制 M4 第 10 批（2026-12-24）：秘境产出 / 肉鸽 8 条（缺省全 0 走旧路径）
-      bonus: this.secretRealmTraitBonus
+      bonus: this.secretRealmTraitBonus,
+      // 词条新制 M4 第 10 批 B（2026-12-24）：消耗品 4 条（丹药 / 符箓 / 阵法效果 + 回血丹回复量，缺省全 0 走旧路径）
+      consumableBonus: this.secretRealmConsumableBonus
     })
     if (!silent) pendingFrames = segment.frames
 
