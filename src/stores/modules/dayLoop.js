@@ -754,6 +754,13 @@ export const actions = {
       const bonus = Number(this.shrineCultivationBonus) || 0
       if (bonus > 0) gained *= 1 + bonus
     }
+    // 词条 v2 · M4 第 10 批 D：桂冈抢来的「打坐效率」（`u_meditate`，无词条恒 0）。
+    // 与英烈祠分属两个乘区：`× (1 + 英烈祠) × (1 + 词条)`；在线逐轮 / 离线整天 /
+    // 离线日模板 / 金丹周引擎都经本函数 ⇒ 四路同口径。
+    if (times) {
+      const medBonus = Math.max(Number(this.gangTraitBonusOf?.('u_meditate')) || 0, 0)
+      if (medBonus > 0) gained *= 1 + medBonus
+    }
     if (times) {
       this.cultivate(gained, { countTime: !offline })
       // P43 同修：出战灵兽额外获得 50% 打坐修为（不扣桂冈，只在内功打坐时给）

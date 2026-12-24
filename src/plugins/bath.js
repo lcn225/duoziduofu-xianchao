@@ -248,13 +248,22 @@ export const planTopUp = (opts = {}) => {
 export const canAbsorb = (medicine, params) =>
   BATH_ELEMENTS.every(el => num(medicine?.[el]) >= params.floor - BATH_EPS)
 
-/** 吸一次：五系各扣 floor，返回炼体修为 `gain` */
+/**
+ * 吸一次：五系各扣 floor，返回炼体修为 `gain`。
+ *
+ * ⚠ 这里的 `gain` 是**白板值**；词条 v2 ·「药浴效率」（`u_bath`，M4 第 10 批 D）
+ *   的乘区不在这层 —— 由 `planBathRound` / `planBathRounds` 在吸收成功时乘
+ *   `(1 + absorbBonus)`，这样预览与实得同口径、`absorbOnce` 的既有断言逐位不变。
+ */
 export const absorbOnce = (medicine, params) => {
   const med = { ...emptyMedicine(), ...(medicine || {}) }
   if (!canAbsorb(med, params)) return { medicine: med, absorbed: false, gained: 0 }
   for (const el of BATH_ELEMENTS) med[el] = Math.max(0, num(med[el]) - params.floor)
   return { medicine: med, absorbed: true, gained: params.gain }
 }
+
+/** 词条 v2「药浴效率」乘区：`absorbBonus` 取非负，缺省 0 时恒等（旧行为不变） */
+export const absorbBonusOf = absorbBonus => Math.max(num(absorbBonus), 0)
 
 /**
  * 一轮炼体（1 游戏小时）的完整结算：**先补到 cap，再吸一次**。
@@ -266,6 +275,7 @@ export const absorbOnce = (medicine, params) => {
  * @param {object} opts `items / medicine / bodyLevel / capMultiplier / maxed /
  *   instantTopUp / lockedSpecies / activeFateItemId / activePetId / equippedIds`
  *   `instantTopUp === false` = 药浴池已建成（A4：建池后浴桶关闭，只吸不补，由池子全天候转换）
+ *   `absorbBonus` = 词条 v2「药浴效率」加成（`u_bath`，缺省 0）：吸收成功时 `gain ×(1 + bonus)`
  */
 export const planBathRound = (opts = {}) => {
   const params = opts.params || bathParamsOf(opts.bodyLevel, { capMultiplier: opts.capMultiplier })
@@ -276,13 +286,14 @@ export const planBathRound = (opts = {}) => {
   const absorbed = opts.maxed
     ? { medicine: absorbedFrom, absorbed: false, gained: 0 }
     : absorbOnce(absorbedFrom, params)
+  const gained = absorbed.absorbed ? absorbed.gained * (1 + absorbBonusOf(opts.absorbBonus)) : 0
   return {
     params,
     before,
     medicine: absorbed.medicine,
     consumed: topUp ? topUp.consumed : [],
     absorbed: absorbed.absorbed,
-    gained: absorbed.gained,
+    gained,
     toppedUp: !!topUp
   }
 }
@@ -301,7 +312,8 @@ export const planBathRound = (opts = {}) => {
  *   从下一周起生效（与离线块「块内不重取参数」同一条取舍，W5 数值校准登记）。
  *
  * @param opts 与 `planBathRound` 同一份 opts（items / medicine / bodyLevel / capMultiplier /
- *   maxed / instantTopUp / lockedSpecies / activeFateItemId / activePetId / equippedIds）
+ *   maxed / instantTopUp / lockedSpecies / activeFateItemId / activePetId / equippedIds /
+ *   absorbBonus）
  * @param rounds 要推进的轮数（1 轮 = 1 游戏小时）
  */
 export const planBathRounds = (opts = {}, rounds = 0) => {
@@ -322,6 +334,7 @@ export const planBathRounds = (opts = {}, rounds = 0) => {
   if (n <= 0 || opts.maxed) return out
 
   const topUpEnabled = opts.instantTopUp !== false
+  const gainMult = 1 + absorbBonusOf(opts.absorbBonus)
   const pool = topUpEnabled
     ? sortBathCandidates((opts.items || []).filter(item => isBathEligible(item, opts))).map(item => ({
         item,
@@ -351,7 +364,7 @@ export const planBathRounds = (opts = {}, rounds = 0) => {
     out.rounds += 1
     if (absorbed.absorbed) {
       out.absorbedCount += 1
-      out.gained += absorbed.gained
+      out.gained += absorbed.gained * gainMult
     }
   }
   return out

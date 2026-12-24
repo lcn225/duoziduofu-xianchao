@@ -194,6 +194,14 @@ import {
   actions as factionActions
 } from '../src/stores/modules/faction.js'
 import { actions as salaryActions } from '../src/stores/modules/salary.js'
+import { actions as dayLoopActions } from '../src/stores/modules/dayLoop.js'
+import { getters as innerCourtGetters } from '../src/stores/modules/innerCourt.js'
+import {
+  absorbBonusOf,
+  emptyMedicine,
+  planBathRound,
+  planBathRounds
+} from '../src/plugins/bath.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let failures = 0
@@ -2957,6 +2965,109 @@ check(
       /gangTraitBonusOf\?\.\('u_pet_xp'\)/.test(petsStoreSrc10c)
   ],
   [true, true, true, true, true, true, true, true]
+)
+
+// ================= 十l、M4 第 10 批 D：桂冈自身 B 3 条（2026-12-24，R107）=================
+const GANG_B10D = ['u_bath', 'u_stamina_cap', 'u_meditate']
+check(
+  'M4-10D·三通道元数据：B 级 pct softCap 加向；target gang；cap 1.0/0.5/1.0；m 0.02/0.01/0.02',
+  [
+    GANG_B10D.every(id => {
+      const e = USEFUL_BY_ID[id]
+      return !!e && e.channel === id && e.cost === 'B' && e.unit === 'pct' && e.softCap === true && e.dir === 1
+    }),
+    GANG_B10D.map(id => USEFUL_BY_ID[id].target),
+    GANG_B10D.map(id => USEFUL_BY_ID[id].cap),
+    GANG_B10D.map(id => USEFUL_BY_ID[id].m)
+  ],
+  [true, ['gang', 'gang', 'gang'], [1, 0.5, 1], [0.02, 0.01, 0.02]]
+)
+const gang10d = summarizeGangRobbedTraitsOf(
+  robRecs([['u_bath', 20], ['u_stamina_cap', 20], ['u_meditate', 20]]),
+  { realmTier: 'qi' }
+).channels
+check(
+  'M4-10D·桂冈侧软上限：20 条药浴 33.0% / 体力上限 16.5% / 打坐 33.0%',
+  [p1(gang10d.u_bath?.value), p1(gang10d.u_stamina_cap?.value), p1(gang10d.u_meditate?.value)],
+  [33.0, 16.5, 33.0]
+)
+const medOne10d = { ...emptyMedicine(), metal: 5, wood: 5, water: 5, fire: 5, earth: 5 }
+const medTwo10d = { ...emptyMedicine(), metal: 10, wood: 10, water: 10, fire: 10, earth: 10 }
+const roundBase10d = planBathRound({ bodyLevel: 1, medicine: medOne10d, instantTopUp: false })
+const roundBonus10d = planBathRound({ bodyLevel: 1, medicine: medOne10d, instantTopUp: false, absorbBonus: 0.5 })
+const roundNeg10d = planBathRound({ bodyLevel: 1, medicine: medOne10d, instantTopUp: false, absorbBonus: -0.5 })
+const roundsBase10d = planBathRounds({ bodyLevel: 1, medicine: medTwo10d, instantTopUp: false }, 2)
+const roundsBonus10d = planBathRounds({ bodyLevel: 1, medicine: medTwo10d, instantTopUp: false, absorbBonus: 0.5 }, 2)
+const roundEmpty10d = planBathRound({ bodyLevel: 1, medicine: emptyMedicine(), instantTopUp: false, absorbBonus: 0.5 })
+check(
+  'M4-10D·药浴效率：单轮 26→39（+50%）、批量 2 轮 52→78；负值按 0 不降收益；吸不到恒 0；absorbBonusOf 夹负',
+  [
+    [roundBase10d.absorbed, roundBase10d.gained],
+    [roundBonus10d.absorbed, roundBonus10d.gained],
+    roundNeg10d.gained,
+    [roundsBase10d.absorbedCount, roundsBase10d.gained],
+    [roundsBonus10d.absorbedCount, roundsBonus10d.gained],
+    [roundEmpty10d.absorbed, roundEmpty10d.gained],
+    [absorbBonusOf(undefined), absorbBonusOf(-1), absorbBonusOf(0.25)]
+  ],
+  [[true, 26], [true, 39], 26, [2, 52], [2, 78], [false, 0], [0, 0, 0.25]]
+)
+const energyCtx10d = (bodyLevel, bonusMap = {}) => ({
+  bodyLevel,
+  gangTraitBonusOf: ch => bonusMap[ch] || 0
+})
+check(
+  'M4-10D·体力上限：白板 145 → +20% 174 → +50% 217.5；负值不降上限；炼体十层白板 172 同口径 ×1.2 = 206.4',
+  [
+    innerCourtGetters.energyMax.call(energyCtx10d(0)),
+    innerCourtGetters.energyMax.call(energyCtx10d(0, { u_stamina_cap: 0.2 })),
+    innerCourtGetters.energyMax.call(energyCtx10d(0, { u_stamina_cap: 0.5 })),
+    innerCourtGetters.energyMax.call(energyCtx10d(0, { u_stamina_cap: -0.5 })),
+    innerCourtGetters.energyMax.call(energyCtx10d(10)),
+    r6(innerCourtGetters.energyMax.call(energyCtx10d(10, { u_stamina_cap: 0.2 })))
+  ],
+  [145, 174, 217.5, 145, 172, 206.4]
+)
+const mkMedStore10d = (bonusMap = {}, shrine = 0) => ({
+  level: 1,
+  luck: 0,
+  spirit: 100000,
+  cultivation: 0,
+  maxCultivation: 1e9,
+  isBreakthroughBlocked: false,
+  shrineCultivationBonus: shrine,
+  gangTraitBonusOf: ch => bonusMap[ch] || 0,
+  cultivated: 0,
+  cultivate(n) {
+    this.cultivated += n
+  },
+  gainPetCultivation() {
+    return null
+  },
+  gainGardenPetCultivation() {}
+})
+const medBase10d = dayLoopActions.meditateInSlice.call(mkMedStore10d(), 3600)
+const medTrait10d = dayLoopActions.meditateInSlice.call(mkMedStore10d({ u_meditate: 0.33 }), 3600)
+const medBoth10d = dayLoopActions.meditateInSlice.call(mkMedStore10d({ u_meditate: 0.33 }, 0.1), 3600)
+const medNeg10d = dayLoopActions.meditateInSlice.call(mkMedStore10d({ u_meditate: -0.5 }), 3600)
+check(
+  'M4-10D·打坐效率：60 次基准 60 → +33% 79.8；与英烈祠 +10% 分乘区 60×1.1×1.33 = 87.78；负值不降；次数仍 60',
+  [medBase10d.times, medBase10d.gained, r6(medTrait10d.gained), r6(medBoth10d.gained), medNeg10d.gained],
+  [60, 60, 79.8, 87.78, 60]
+)
+const bathPluginSrc10d = readFileSync(join(root, 'src/plugins/bath.js'), 'utf8')
+const bathStoreSrc10d = readFileSync(join(root, 'src/stores/modules/bath.js'), 'utf8')
+const innerCourtStoreSrc10d = readFileSync(join(root, 'src/stores/modules/innerCourt.js'), 'utf8')
+const dayLoopStoreSrc10d = readFileSync(join(root, 'src/stores/modules/dayLoop.js'), 'utf8')
+check(
+  'M4-10D·接线：药浴两函数同乘 absorbBonus（预览/单轮/周批共用 bathPlanOptions）；体力上限读 u_stamina_cap；打坐读 u_meditate',
+  [
+    (bathPluginSrc10d.match(/absorbBonusOf\(opts\.absorbBonus\)/g) || []).length >= 2,
+    /absorbBonus: Math\.max\(Number\(this\.gangTraitBonusOf\?\.\('u_bath'\)\) \|\| 0, 0\)/.test(bathStoreSrc10d),
+    /gangTraitBonusOf\?\.\('u_stamina_cap'\)/.test(innerCourtStoreSrc10d),
+    /gangTraitBonusOf\?\.\('u_meditate'\)/.test(dayLoopStoreSrc10d)
+  ],
+  [true, true, true, true]
 )
 
 // ================= 十一、静态扫描 =================

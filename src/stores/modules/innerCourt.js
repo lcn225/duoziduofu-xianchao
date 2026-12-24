@@ -527,9 +527,15 @@ export const getters = {
   },
 
   // ---------- 体力 ----------
-  /** 体力上限 = 145 + 外功加成（《睡觉恢复》§五）。**派生值**，不进 state（存了会随炼体升级漂移） */
+  /**
+   * 体力上限 = 145 + 外功加成（《睡觉恢复》§五）。**派生值**，不进 state（存了会随炼体升级漂移）。
+   * 词条 v2 · M4 第 10 批 D：桂冈抢来的「体力上限」（`u_stamina_cap`，无词条恒 0）乘在总上限上
+   * —— 睡觉恢复按 `上限/4` 同比例放大、`spentToday` 的钳制与 `energy` 的余额自动跟随。
+   */
   energyMax() {
-    return energyMaxOf(this.bodyLevel) + TUNING.energy.fromOffspring + TUNING.energy.fromWives
+    const base = energyMaxOf(this.bodyLevel) + TUNING.energy.fromOffspring + TUNING.energy.fromWives
+    const bonus = Math.max(Number(this.gangTraitBonusOf?.('u_stamina_cap')) || 0, 0)
+    return bonus > 0 ? base * (1 + bonus) : base
   },
   /**
    * 当前体力 = 上限 − 已耗。**两侧都 clamp**：
