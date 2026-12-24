@@ -179,9 +179,9 @@ export const getters = {
   /**
    * 桂冈四属性**真值**（战斗、顶栏、秘境快照都读它）。
    *
-   * `= (本体 × 境界乘区 + 装备 + 灵宠 + 炼体) × (1 + 传承战力词条) × (1 + 非心法功法)`
-   * —— 后两个是**两个乘区**（《装备系统》§十 + §15.5.4 B 类；《功法系统》§5.4 第 2 条
-   * 「跨系统乘算」）。非心法的四项已各自套过软上限（P56-c）。
+   * `= (本体 × 境界乘区 + 装备 + 灵宠 + 炼体) × (1 + 传承战力词条) × (1 + 桂冈词条战力) × (1 + 非心法功法)`
+   * —— 后三个是**三个乘区**（《装备系统》§十 + §15.5.4 B 类 + 词条新制 `u_combat`；
+   * 《功法系统》§5.4 第 2 条「跨系统乘算」）。非心法的四项已各自套过软上限（P56-c）。
    */
   combatPanel() {
     const panel = playerPanel({
@@ -191,7 +191,8 @@ export const getters = {
       pet: this.activePet?.combatAttributes || {},
       body: this.bodyBonus
     })
-    const combatMult = 1 + (Number(this.legacyCombatBonus) || 0)
+    const gangCombat = Number(this.gangTraitBonusOf?.('u_combat')) || 0
+    const combatMult = (1 + (Number(this.legacyCombatBonus) || 0)) * (1 + gangCombat)
     const art = this.nonArtEffects || {}
     const artActive = art.attack || art.speed || art.health || art.defense
     if (combatMult === 1 && !artActive) return panel

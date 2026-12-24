@@ -489,8 +489,17 @@ export const spiritPerSecondOf = ({
   spiritRate = 1,
   fateCoef = 1,
   bandwidth = 1,
-  childrenBonus = 0
-} = {}) => output * fitFactor * spiritRate * fateCoef * bandwidth * (1 + childrenBonus) * TUNING.practiceGateCompensation
+  childrenBonus = 0,
+  gangBonus = 0
+} = {}) =>
+  output *
+  fitFactor *
+  spiritRate *
+  fateCoef *
+  bandwidth *
+  (1 + childrenBonus) *
+  (1 + gangBonus) *
+  TUNING.practiceGateCompensation
 
 // ---------- 预览：换成另一件之后该维度会变成多少 ----------
 // 切换器的信息核心 —— 让玩家在**切换之前**就看出会变好还是变坏，而不是切完才发现。

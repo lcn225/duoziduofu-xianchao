@@ -105,17 +105,28 @@ export const getters = {
     return bestQiArtOf(this.practice).id
   },
   /**
-   * 是否有**未满级**的通用心法（2026-12-01 #20 ③）。
+   * 是否有**已习得、未满级、且既没设为主修也没设备选**的通用心法
+   * （2026-12-01 #20 ③；2026-12-24 改判据：安排上就消红点）。
    *
    * 导航「功法·同参」的红点判据。通用心法不参与「取最高」、只按等级加全局契合
-   * （`harmony.universalBonusOf`，总额封顶 +0.05），练满之前很容易被忘掉。
+   * （`harmony.universalBonusOf`，总额封顶 +0.05），且练满需 7,489 / 443,167 游戏小时；
+   * 旧「未满级就一直亮」会让玩家设好主修/备选后仍被红点困住，甚至误以为卡门停了熟练度。
+   * 现在红点 = 「有还没安排去练的通用心法」，设为主修或备选即消；
+   * 通用心法本身仍在背后慢慢涨级，不因红点消失而停。
    * 判定只认「已习得」—— 没学过的书不亮点（红点 = 可处理，不是「世上还有这本书」）。
    */
-  hasUnmaxedUniversalQiArt() {
-    const known = this.practice?.qiArts?.known || {}
+  hasUnassignedUniversalQiArt() {
+    const arts = this.practice?.qiArts || {}
+    const known = arts.known || {}
     return Object.entries(known).some(([id, entry]) => {
       const art = QI_ART_MAP[id]
-      return !!art && isUniversalArt(art) && qiArtLevelOf(entry, art) < artGradeOf(art).maxLevel
+      return (
+        !!art &&
+        isUniversalArt(art) &&
+        qiArtLevelOf(entry, art) < artGradeOf(art).maxLevel &&
+        id !== arts.active &&
+        id !== arts.backup
+      )
     })
   },
 
@@ -188,6 +199,14 @@ export const getters = {
     return this.offspringCultivationBonus
   },
   /**
+   * 桂冈抢来的词条 ·「修行加速」通道（`u_cultivation`，M4 第 1 批，2026-12-24）。
+   * 已按桂冈大境界套过软上限（真源 `innerCourt.gangTraitBonusOf`），无词条时为 0。
+   * 与子嗣加成分属两个乘区：`× (1 + 子嗣) × (1 + 词条)`（《二级词条池》修行加速落点）。
+   */
+  gangCultivationTraitBonus() {
+    return Number(this.gangTraitBonusOf?.('u_cultivation')) || 0
+  },
+  /**
    * **灵力 / 游戏小时** —— 唯一真源。UI 显示与实得都走它，物理上不可能分叉。
    *
    * ⚠ 单位是**游戏小时**，不是现实秒（2026-10-16 改，原名 spiritPerSecond）。
@@ -204,7 +223,8 @@ export const getters = {
         spiritRate: this.spiritRate,
         fateCoef: this.fateSpeedCoef,
         bandwidth: this.actionBandwidth,
-        childrenBonus: this.childrenCultivationBonus
+        childrenBonus: this.childrenCultivationBonus,
+        gangBonus: this.gangCultivationTraitBonus
       }) * this.rebirthSpiritMultiplier
     )
   },

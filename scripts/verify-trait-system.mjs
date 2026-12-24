@@ -83,6 +83,7 @@ import {
   evaluateOffspringAchievementsOf
 } from '../src/plugins/offspringAchievements.js'
 import { formatFallText } from '../src/plugins/notice.js'
+import { spiritPerSecondOf } from '../src/plugins/harmony.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let failures = 0
@@ -1013,6 +1014,33 @@ check(
   'M4-0·装备面板：无专精 = 100（加算在最后、不乘任何系数）',
   offspringPanelOf({ ...fightBase, equipment: gearChild.equipment }).attack,
   100
+)
+
+// ================= M4 第 1 批：桂冈主线（修行加速 u_cultivation / 战力加成 u_combat，2026-12-24） =================
+const spsBase = { landOutput: 2, fitFactor: 1, spiritRate: 1, fateCoef: 1, bandwidth: 1 }
+const sps0Gang = spiritPerSecondOf(spsBase)
+check(
+  'M4-1·桂冈修行加速：gangBonus 0.2 令速率 ×1.2（无词条时与旧值相同）',
+  [r6(spiritPerSecondOf({ ...spsBase, gangBonus: 0.2 }) / sps0Gang), r6(spiritPerSecondOf({ ...spsBase, gangBonus: 0 }) / sps0Gang)],
+  [1.2, 1]
+)
+check(
+  'M4-1·桂冈修行加速与子嗣加成是两个乘区（1.5 子嗣 × 0.2 词条 = ×2.5 ×1.2）',
+  r6(spiritPerSecondOf({ ...spsBase, childrenBonus: 1.5, gangBonus: 0.2 }) / sps0Gang),
+  r6(2.5 * 1.2)
+)
+// 接线静态扫描（practice / attributes 引无扩展名依赖，Node 无法直接加载，改守在源码接线点）
+const practiceSrc = readFileSync(join(root, 'src/stores/modules/practice.js'), 'utf8')
+const attributesSrc = readFileSync(join(root, 'src/stores/modules/attributes.js'), 'utf8')
+check(
+  'M4-1·practice.spiritPerGameHour 已传 gangBonus（读 gangCultivationTraitBonus）',
+  [/gangBonus:\s*this\.gangCultivationTraitBonus/.test(practiceSrc), /gangTraitBonusOf\?\.\('u_cultivation'\)/.test(practiceSrc)],
+  [true, true]
+)
+check(
+  'M4-1·attributes.combatPanel 已乘 (1 + 桂冈 u_combat)',
+  /gangTraitBonusOf\?\.\('u_combat'\)/.test(attributesSrc),
+  true
 )
 
 // ================= 十一、静态扫描 =================
