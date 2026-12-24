@@ -24,6 +24,14 @@ import {
   validateData
 } from '../src/plugins/crypto.js'
 import { SAVE_INTERVAL_MS, createSaveScheduler } from '../src/plugins/saveThrottle.js'
+import { createSaveTransport } from '../src/plugins/saveTransport.js'
+import {
+  stringifySnapshot,
+  stringifySnapshotSync,
+  snapshotSliceMs,
+  JSON_SLICE_MS,
+  JSON_ARRAY_CHUNK
+} from '../src/plugins/jsonSnapshot.js'
 
 let failures = 0
 let skipped = 0
@@ -290,6 +298,357 @@ check(
   /onMounted\(\(\) => \{[\s\S]{0,200}?SAVE_WIPED_KEY/.test(appSource),
   false
 )
+
+// ================= 四、Worker 传输层（2026-12-24 C 项）=================
+// 「TextEncoder → AES-GCM → base64 → IndexedDB 写」整段挪进 Worker（`plugins/saveTransport.js`）。
+// 断言覆盖：协议路由、业务失败不换主线程重试、传输失败当次退回主线程、判死后不再起 Worker、
+// 主线程兜底也失败时错误原样向上抛。
+const makeFakeSpawn = ({ autoReply = true, failSpawn = false } = {}) => {
+  const state = { spawned: 0, posted: [], terminated: 0, handlers: null, onPost: null }
+  const spawnWorker = handlers => {
+    if (failSpawn) throw new Error('no Worker here')
+    state.spawned += 1
+    state.handlers = handlers
+    return {
+      post: data => {
+        state.posted.push(data)
+        if (state.onPost) state.onPost(data)
+        if (autoReply) queueMicrotask(() => handlers.onMessage({ id: data.id, ok: true }))
+      },
+      terminate: () => {
+        state.terminated += 1
+      }
+    }
+  }
+  return { state, spawnWorker }
+}
+
+{
+  // 正常路径：明文串交给 Worker，主线程兜底不触发
+  const { state, spawnWorker } = makeFakeSpawn()
+  const mainCalls = []
+  const t = createSaveTransport({
+    spawnWorker,
+    writeMainThread: async json => {
+      mainCalls.push(json)
+    }
+  })
+  const via = await t.write('{"a":1}')
+  check('Worker 正常：write 返回 worker', via, 'worker')
+  check('Worker 正常：postMessage 带明文串', state.posted[0]?.json, '{"a":1}')
+  check('Worker 正常：主线程兜底没被调用', mainCalls.length, 0)
+  check('Worker 正常：只起了一个 Worker', state.spawned, 1)
+  check('Worker 正常：状态健康', t.isWorkerHealthy(), true)
+}
+{
+  // id 路由：同时两份在飞（防御性），回复乱序也只结算对应那条
+  const { state, spawnWorker } = makeFakeSpawn({ autoReply: false })
+  const t = createSaveTransport({ spawnWorker, writeMainThread: async () => {} })
+  const done = []
+  const p1 = t.write('a').then(v => done.push(`1:${v}`))
+  const p2 = t.write('b').then(v => done.push(`2:${v}`))
+  await settle()
+  check('并发请求：id 递增', state.posted.map(p => p.id).join(','), '1,2')
+  state.handlers.onMessage({ id: 2, ok: true })
+  await settle()
+  check('按 id 路由：先回 id=2 只结算第二条', done.join(','), '2:worker')
+  state.handlers.onMessage({ id: 1, ok: true })
+  await p1
+  await p2
+  check('第一条随后也结算', done.join(','), '2:worker,1:worker')
+}
+{
+  // 业务失败（Worker 明确回报 ok:false）：原样抛，不换主线程重试，Worker 不判死
+  const { state, spawnWorker } = makeFakeSpawn({ autoReply: false })
+  let mainCalls = 0
+  const t = createSaveTransport({
+    spawnWorker,
+    writeMainThread: async () => {
+      mainCalls += 1
+    }
+  })
+  let caught = null
+  const p = t.write('a').catch(error => {
+    caught = error
+  })
+  await settle()
+  state.handlers.onMessage({ id: 1, ok: false, stage: 'encrypt', message: 'encrypt failed' })
+  await p
+  check('Worker 回报加密失败：stage=encrypt', caught?.stage, 'encrypt')
+  check('Worker 回报加密失败：不退回主线程重试', mainCalls, 0)
+  check('Worker 回报加密失败：Worker 不判死', t.isWorkerHealthy(), true)
+  check('Worker 回报加密失败：Worker 不被 terminate', state.terminated, 0)
+
+  let caughtWrite = null
+  const p2 = t.write('b').catch(error => {
+    caughtWrite = error
+  })
+  await settle()
+  state.handlers.onMessage({ id: 2, ok: false, stage: 'write', message: 'IndexedDB write failed' })
+  await p2
+  check('Worker 回报写库失败：stage=write', caughtWrite?.stage, 'write')
+  check('Worker 回报写库失败：仍不换主线程', mainCalls, 0)
+}
+{
+  // 传输失败（Worker error 事件）：当次退回主线程补写，Worker 判死、以后不再起
+  const { state, spawnWorker } = makeFakeSpawn({ autoReply: false })
+  const mainCalls = []
+  const fallbacks = []
+  const t = createSaveTransport({
+    spawnWorker,
+    writeMainThread: async json => {
+      mainCalls.push(json)
+    },
+    onFallback: message => fallbacks.push(message)
+  })
+  let first = null
+  const p = t.write('x').then(v => {
+    first = v
+  })
+  await settle()
+  state.handlers.onError('boom')
+  await p
+  check('Worker 报错：当次退回主线程补写成功', first, 'main')
+  check('Worker 报错：主线程兜底收到同一份明文', mainCalls[0], 'x')
+  check('Worker 报错：判死回调只触发一次', fallbacks.length, 1)
+  check('Worker 报错：死 Worker 被 terminate', state.terminated, 1)
+  check('Worker 报错：状态不健康', t.isWorkerHealthy(), false)
+  const second = await t.write('y')
+  check('判死之后：后续写盘直接走主线程', second, 'main')
+  check('判死之后：不再起第二个 Worker', state.spawned, 1)
+  check('判死之后：主线程共写两份', mainCalls.join(','), 'x,y')
+}
+{
+  // postMessage 抛错（如数据不可克隆）：同样算传输失败，退回主线程
+  const { state, spawnWorker } = makeFakeSpawn({ autoReply: false })
+  state.onPost = () => {
+    throw new Error('DataCloneError')
+  }
+  let mainCalls = 0
+  const t = createSaveTransport({
+    spawnWorker,
+    writeMainThread: async () => {
+      mainCalls += 1
+    }
+  })
+  const via = await t.write('z')
+  check('post 抛错：退回主线程', via, 'main')
+  check('post 抛错：主线程写了一份', mainCalls, 1)
+  check('post 抛错：Worker 判死', t.isWorkerHealthy(), false)
+  check('post 抛错：Worker 被 terminate', state.terminated, 1)
+}
+{
+  // 构造 Worker 就失败（CSP / 没有 Worker）：直接走主线程且之后再试也不起
+  const made = []
+  let spawnCalls = 0
+  const t = createSaveTransport({
+    spawnWorker: () => {
+      spawnCalls += 1
+      throw new Error('CSP')
+    },
+    writeMainThread: async json => {
+      made.push(json)
+    }
+  })
+  const via = await t.write('m')
+  check('构造失败：直接走主线程', via, 'main')
+  check('构造失败：主线程收到明文', made.join(','), 'm')
+  check('构造失败：状态不健康', t.isWorkerHealthy(), false)
+  await t.write('n')
+  check('构造失败后：不再反复尝试起 Worker', spawnCalls, 1)
+  check('构造失败后：第二次也走主线程', made.join(','), 'm,n')
+}
+{
+  // 主线程兜底也失败：错误原样向上抛（带 stage，供 persistSnapshot 分类提示）
+  const { spawnWorker } = makeFakeSpawn({ failSpawn: true })
+  const t = createSaveTransport({
+    spawnWorker,
+    writeMainThread: async () => {
+      const error = new Error('idb boom')
+      error.stage = 'write'
+      throw error
+    }
+  })
+  let caught = null
+  await t.write('q').catch(error => {
+    caught = error
+  })
+  check('主线程兜底失败：错误原样上抛', `${caught?.message}/${caught?.stage}`, 'idb boom/write')
+}
+
+// ---------- 存档序列化切片（2026-12-24 性能专项：JSON 切片） ----------
+// 判据只有一条：**与 JSON.stringify 逐字节一致**。切片的唯一自由是「什么时候让出主线程」。
+{
+  // 混合样本：嵌套 / 稀疏数组 / 各种原始值 / 需要转义的字符串 / toJSON / 原型为 null 的对象
+  const tricky = {
+    s: '桂冈 "引号" \\ 反斜杠 \n\t\u0007 控制符 😀',
+    n: [0, -0, 0.1, 1e21, 1e-7, NaN, Infinity, -Infinity, 12345678901234567890],
+    b: [true, false, null],
+    u: [undefined, () => 1, Symbol('x')],
+    skip: { a: undefined, b: () => 1, c: Symbol('y'), d: 1, e: null },
+    nested: { deep: { arr: [1, [2, [3, { k: 'v' }]]] } },
+    date: new Date('2026-12-24T00:00:00.000Z'),
+    toJSON: { toJSON: () => ({ z: 1 }) },
+    sparse: (() => {
+      const a = [1, , 3]
+      a[6] = 7
+      return a
+    })(),
+    nullProto: Object.assign(Object.create(null), { x: 1, y: 'z' })
+  }
+  check('切片序列化：混合样本与 JSON.stringify 逐字节一致', stringifySnapshotSync(tricky), JSON.stringify(tricky))
+
+  // 大数组（≥ 阈值）按块走原生 stringify：跨块边界、块内 undefined、块内 toJSON、末尾补 undefined
+  const big = []
+  for (let i = 0; i < JSON_ARRAY_CHUNK * 2 + 5; i++) {
+    big.push(
+      i % 7 === 0
+        ? null
+        : {
+            i,
+            s: `项${i}`,
+            n: i / 3,
+            arr: [i, undefined, i + 1],
+            f: i % 5 === 0 ? undefined : true
+          }
+    )
+  }
+  big.push(undefined)
+  big.push({ toJSON: () => 'tj' })
+  check('切片序列化：大数组（跨多块）与原生一致', stringifySnapshotSync({ big }), JSON.stringify({ big }))
+  check(
+    '切片序列化：恰好一块（阈值处）与原生一致',
+    stringifySnapshotSync(big.slice(0, JSON_ARRAY_CHUNK)),
+    JSON.stringify(big.slice(0, JSON_ARRAY_CHUNK))
+  )
+  check(
+    '切片序列化：块边界 +1 与原生一致',
+    stringifySnapshotSync(big.slice(0, JSON_ARRAY_CHUNK + 1)),
+    JSON.stringify(big.slice(0, JSON_ARRAY_CHUNK + 1))
+  )
+
+  // 顶层 undefined：与原生相同返回 undefined（不是字符串 'null'）
+  check(
+    '切片序列化：顶层 undefined 与原生同为 undefined',
+    stringifySnapshotSync(undefined) === undefined && (await stringifySnapshot(undefined)) === undefined,
+    true
+  )
+
+  // BigInt：两边都抛 TypeError（不能悄悄变 null）
+  const throwsOf = fn => {
+    try {
+      fn()
+      return 'no'
+    } catch (error) {
+      return error?.name || 'err'
+    }
+  }
+  check(
+    '切片序列化：BigInt 照原生抛 TypeError',
+    throwsOf(() => stringifySnapshotSync({ x: 1n })),
+    throwsOf(() => JSON.stringify({ x: 1n }))
+  )
+  check('切片序列化：BigInt 抛的是 TypeError', throwsOf(() => stringifySnapshotSync({ x: 1n })), 'TypeError')
+
+  // 分片：超预算让出主线程，输出不变
+  let tickCount = 0
+  const fakeNow = () => (tickCount += 1)
+  let yields = 0
+  const sliced = await stringifySnapshot(tricky, {
+    sliceMs: 2,
+    now: fakeNow,
+    yieldTask: async () => {
+      yields += 1
+    }
+  })
+  check('切片序列化：超预算会让出主线程（多次）', yields > 2, true)
+  check('切片序列化：分片输出与原生一致', sliced, JSON.stringify(tricky))
+
+  // sliceMs = Infinity（隐藏页 / 关页 / Node）：一次同步跑完，一次都不让出
+  let yieldsWhole = 0
+  const whole = await stringifySnapshot(tricky, {
+    sliceMs: Infinity,
+    now: fakeNow,
+    yieldTask: async () => {
+      yieldsWhole += 1
+    }
+  })
+  check('切片序列化：Infinity 预算一次跑完（不让出）', yieldsWhole, 0)
+  check('切片序列化：不让出的输出也一致', whole, JSON.stringify(tricky))
+
+  // 大数组在 Infinity 预算下也照常分块拼（结果不变）
+  check(
+    '切片序列化：Infinity 预算下大数组输出一致',
+    await stringifySnapshot({ big }, { sliceMs: Infinity }),
+    JSON.stringify({ big })
+  )
+
+  // 口径常量与默认预算：Node 没有 document ⇒ Infinity（不让出）
+  check('切片序列化：Node 下默认不切片（snapshotSliceMs = Infinity）', snapshotSliceMs(), Infinity)
+  check('切片序列化：默认预算 8ms / 块 64 项', `${JSON_SLICE_MS}/${JSON_ARRAY_CHUNK}`, '8/64')
+}
+
+// ---------- 静态扫描：persistSnapshot 走传输层 / Worker 不假装成功 ----------
+check(
+  '静态：persistSnapshot 切片序列化后交给传输层写盘',
+  /json = await stringifySnapshot\(envelope\)[\s\S]{0,200}?saveTransportOf\(\)\.write\(json\)/.test(
+    persistenceSource
+  ),
+  true
+)
+check(
+  '静态：切片序列化期间扣住时钟 tick（hold → await → release）',
+  /holdClockTicks\(\)[\s\S]{0,120}?await stringifySnapshot\(envelope\)[\s\S]{0,120}?releaseClockTicks\(\)/.test(
+    persistenceSource
+  ),
+  true
+)
+check(
+  '静态：persistSnapshot 不再有整段同步 JSON.stringify(envelope)',
+  /JSON\.stringify\(envelope\)/.test(persistenceSource),
+  false
+)
+const gameClockSource = readFileSync(new URL('../src/plugins/gameClock.js', import.meta.url), 'utf8')
+check(
+  '静态：gameClock 扣住 tick 时不动 lastTickRealTime（恢复后补推进）',
+  /if \(tickHolds > 0\) return\s*\n\s*const now = Date\.now\(\)/.test(gameClockSource),
+  true
+)
+check(
+  '静态：Worker 写库后作废主线程缓存',
+  /via === 'worker'\) GameDB\.invalidate\('playerData'\)/.test(persistenceSource),
+  true
+)
+check('静态：persistSnapshot 不再在主线程加密（encryptData 已移除）', /encryptData/.test(persistenceSource), false)
+const saveWorkerSource = readFileSync(new URL('../src/plugins/saveWorker.js', import.meta.url), 'utf8')
+check(
+  '静态：Worker 复用 encryptText 加密（不另抄口令）',
+  /import \{ encryptText \} from '\.\/crypto'/.test(saveWorkerSource) &&
+    /await encryptText\(json\)/.test(saveWorkerSource),
+  true
+)
+check(
+  '静态：Worker 自己写 IndexedDB 并回 ack',
+  /await GameDB\.setData\('playerData', cipher\)[\s\S]{0,120}?ok: true/.test(saveWorkerSource),
+  true
+)
+check(
+  '静态：Worker 业务失败分 stage 回报（不假装成功）',
+  /stage: 'encrypt'/.test(saveWorkerSource) && /stage: 'write'/.test(saveWorkerSource),
+  true
+)
+const dbSource = readFileSync(new URL('../src/stores/db.js', import.meta.url), 'utf8')
+check(
+  '静态：setData 以事务提交（oncomplete）为 ack',
+  /transaction\.oncomplete = \(\) => resolve\(\)/.test(dbSource),
+  true
+)
+check(
+  '静态：setData 事务 abort 回滚缓存',
+  /transaction\.onabort = \(\) => \{\s*CACHE\.delete\(key\)/.test(dbSource),
+  true
+)
+check('静态：GameDB 提供 invalidate 作废缓存', /static invalidate\(key\) \{\s*CACHE\.delete\(key\)/.test(dbSource), true)
 
 // ---------- 输出 ----------
 if (LIST) {

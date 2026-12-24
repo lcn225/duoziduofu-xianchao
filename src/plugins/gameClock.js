@@ -8,9 +8,11 @@
 //           1 游戏天 ≈ 0.571 现实秒；1 游戏年 ≈ 3.48 现实分钟
 //
 // 设计要点（《design/new/时间系统 完整设计方案.md》）：
-//   · 时间只在「自动推进模式」下走；进入管理界面即暂停（由路由守卫驱动）
+//   · 时间默认在**所有页面**持续走（只要运算资源允许，2026-12-24 取消路由自动暂停）；
+//     玩家需要时点顶栏小标签手动暂停（会话级，刷新页面恢复推进）
 //   · 五种钩子：tick（每现实秒）/ hour / day / month / year（跨边界时补触发）
-//   · 普通事件进流水账，特殊事件弹窗并暂停
+//   · 普通事件进流水账，特殊事件弹窗并暂停；
+//     暂停持有者 = 手动暂停（玩家）+ 事件暂停（弹窗/剧情等），两条线互不踩掉
 //
 // ⚠ 计时器句柄与钩子表**活在模块作用域的闭包里**，不进 Pinia state：
 //   一旦进 state 就会被序列化进存档；而且 $reset()（GM 重置 / 导入存档）
@@ -155,9 +157,9 @@ const BOUNDARIES = [
 export const clockState = reactive({
   /** 当前游戏时间（游戏秒） */
   currentTime: 0,
-  /** running | paused | paused_event —— paused_event 留给事件模块，本批不用 */
+  /** running | paused（手动暂停） | paused_event（事件弹窗） */
   state: 'running',
-  /** 暂停原因（一般是路由名），供指示器显示 */
+  /** 暂停原因：'manual' 或事件名（birth / danlun / secretRealm / offlineFall），供指示器显示 */
   pausedBy: null
 })
 
@@ -165,6 +167,30 @@ const hooks = { tick: [], hour: [], day: [], month: [], year: [] }
 
 let timer = null
 let lastTickRealTime = 0
+
+/**
+ * 「扣住 tick」持有者计数（模块闭包，不进 state）。
+ *
+ * 用途：`persistence.persistSnapshot` 的**分片序列化**期间（2026-12-24 性能专项）——
+ * 序列化要让出主线程十几片，期间若 tick 照常跑，周结算 / 日结会在快照写到一半时改状态
+ * （存下一份半新半旧的档）。扣住期间 `tick()` 直接 return，**不动 `lastTickRealTime`** ——
+ * 恢复后的下一个 tick 会把这段时间一起补推进（`advance` 自己钳到 `MAX_TICK_REAL_SECONDS`）。
+ *
+ * ⚠ 不是暂停：时钟状态 / 暂停持有者一样都不碰（所以不会被事件暂停 / 手动暂停踩掉），
+ *   也不进存档，刷新页面自然清空。
+ */
+let tickHolds = 0
+
+/** 扣住 tick（落盘分片序列化用）；必须配对 `releaseClockTicks` */
+export const holdClockTicks = () => {
+  tickHolds += 1
+}
+
+export const releaseClockTicks = () => {
+  tickHolds = Math.max(0, tickHolds - 1)
+}
+
+export const isClockTicksHeld = () => tickHolds > 0
 
 /**
  * 注册时间钩子。
@@ -284,6 +310,9 @@ export const skipTo = targetGameSeconds => {
 
 const tick = () => {
   if (!isRunning()) return
+  // 落盘分片序列化期间扣住 tick（见 holdClockTicks）：不推进、不重置 lastTickRealTime，
+  // 恢复后下一 tick 把这段时间按原样补推进（advance 钳到 MAX_TICK_REAL_SECONDS）
+  if (tickHolds > 0) return
   const now = Date.now()
   const deltaRealSeconds = (now - lastTickRealTime) / 1000
   lastTickRealTime = now
@@ -306,21 +335,22 @@ export const stop = () => {
 /**
  * 暂停持有者 —— **模块闭包**，与 hooks / timer 同理：不进 state、不序列化。
  *
- * 为什么要两个持有者：路由守卫（router.afterEach → syncClockPause）在离开暂停页时
- * 会无条件调 `resume()`。若「诞生弹窗的事件暂停」与「路由暂停」共用同一个 state 字段，
- * 玩家在弹窗开着时点任何导航，事件暂停就被踩掉了 —— 时钟恢复走、弹窗却还挂着。
- * 拆成「事件持有者集合 + 路由持有者」再由 `applyState()` 派生，
- * 这类互踩**由结构消除**；不需要在 syncClockPause 里写
- * `if (state === 'paused_event') return` 那种特判（特判在「事件期间进出暂停页」
- * 的组合下会再次出错）。
+ * 两条独立的线：
+ *   · 手动暂停（manualHold）：玩家点顶栏小标签切换，**会话级**（刷新页面即恢复推进）；
+ *   · 事件暂停（eventHolds）：诞生弹窗 / 丹论 / 秘境回放 / 离线陨落等临时冻结，
+ *     可多个来源并存，全部释放才恢复。
+ *
+ * 为什么要拆开：事件暂停期间玩家可能点顶栏标签（或反之），若共用同一个标志，
+ * 一方释放就会踩掉另一方。拆成两套持有者再由 `applyState()` 派生：
+ * 事件优先于手动，事件关掉后若手动还开着会回到 'paused'，不会被踩成 running。
  *
  * ⚠ 代价：`$reset()` 清不掉它们（模块闭包），所以 persistence.initializePlayer()
- *   必须调 clearEventPauses()，否则重置存档后时钟会永久卡在 paused_event。
+ *   必须调 clearEventPauses() / clearManualPause()，否则重置存档后时钟会永久卡住。
  */
 const eventHolds = new Set()
-let routeHold = null
+let manualHold = false
 
-/** 由持有者派生 clockState.state —— 事件优先级高于路由 */
+/** 由持有者派生 clockState.state —— 事件优先级高于手动暂停 */
 const applyState = () => {
   const wasRunning = clockState.state === 'running'
   let next = 'running'
@@ -328,30 +358,32 @@ const applyState = () => {
   if (eventHolds.size) {
     next = 'paused_event'
     reason = [...eventHolds][0]
-  } else if (routeHold) {
+  } else if (manualHold) {
     next = 'paused'
-    reason = routeHold
+    reason = 'manual'
   }
   clockState.state = next
   clockState.pausedBy = reason
   // 关键：不重置的话，暂停期间的现实时间会灌进恢复后的第一次 tick。
-  // 只在「真的从非 running 变回 running」时重置 —— 无条件重置会让每次导航
+  // 只在「真的从非 running 变回 running」时重置 —— 无条件重置会让每次切换
   // 都吞掉已累计的现实时间。
   if (next === 'running' && !wasRunning) lastTickRealTime = Date.now()
 }
 
-/** 路由暂停（同一时刻只有一个页面）。重复调用无害 */
-export const pause = (reason = null) => {
-  routeHold = reason
+/** 手动暂停（顶栏小标签）。重复调用无害；换页/路由变化不会解除它 */
+export const pauseManual = () => {
+  manualHold = true
   applyState()
 }
 
-export const resume = () => {
-  routeHold = null
+export const resumeManual = () => {
+  manualHold = false
   applyState()
 }
 
-/** 事件暂停（诞生弹窗、剧情等）。可多个来源并存，全部释放才恢复 */
+export const isManualPaused = () => manualHold
+
+/** 事件暂停（诞生弹窗、丹论、秘境回放等）。可多个来源并存，全部释放才恢复 */
 export const pauseForEvent = (reason = null) => {
   eventHolds.add(reason)
   applyState()
@@ -365,6 +397,12 @@ export const resumeFromEvent = (reason = null) => {
 /** 清空所有事件持有者。读档 / 重置存档时调用，防止上个会话的持有者泄漏 */
 export const clearEventPauses = () => {
   eventHolds.clear()
+  applyState()
+}
+
+/** 清掉手动暂停（读档 / 重置存档时调用） */
+export const clearManualPause = () => {
+  manualHold = false
   applyState()
 }
 

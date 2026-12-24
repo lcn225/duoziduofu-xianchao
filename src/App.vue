@@ -350,8 +350,7 @@
       // ⚠ P12.3：时钟必须在**读档完成之后**启动。之前放在 onMounted 里，
       //   旧档还没回灌就开始按默认 state tick，会先跑掉一段进度甚至覆盖存档。
       playerStore.startClock()
-      playerStore.syncClockPause(route.path)
-      // 读档时人还在外面（探索/秘境），别把玩家扔回一个冻住的镇守主界面
+      // 读档时人还在外面（探索/秘境），别把玩家扔回镇守主界面
       if (route.path === '/') {
         if (playerStore.idleMode === 'secretRealm') router.push('/dungeon')
         else if (playerStore.idleMode === 'exploration') router.push('/exploration')

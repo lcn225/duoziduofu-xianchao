@@ -1,32 +1,40 @@
 <template>
-  <!-- 挂机页快捷入口（2026-11-14 标签页重构 §3）：整个「屋舍图标 + 时间状态」块可点击，
-       落点按当前 idleMode 决定。提示文案只说「挂机页」，避免把镇守叫成主页。
-       2026-12-22 #33：原 🏠 emoji 太现代，换成国风屋舍线描（色走 --ui-jade）。 -->
+  <!-- 顶栏「屋舍 + 时间状态 + 日期」块。
+       2026-12-24：取消按页面自动暂停后，交互拆成两个按钮 ——
+         · 屋舍按钮：回当前挂机页（镇守 / 探索 / 秘境，同 MainNav.vue 的 IDLE_PATHS）
+         · 小标签按钮：手动暂停 / 继续推进（会话级，刷新页面恢复推进）
+         · 日期只读；事件处理中（弹窗未关）标签不可点。 -->
   <div class="time-status-wrap">
     <n-tooltip trigger="hover" placement="bottom-end">
       <template #trigger>
-        <div
-          class="time-status"
-          role="button"
-          tabindex="0"
-          :aria-label="tooltipText"
-          @click="goIdlePage"
-          @keydown.enter.prevent="goIdlePage"
-          @keydown.space.prevent="goIdlePage"
-        >
+        <button type="button" class="idle-home-btn" :aria-label="tooltipText" @click="goIdlePage">
           <svg class="idle-home" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M3 11 L12 4 L21 11" />
             <path d="M5 10 V20 H19 V10" />
             <path d="M10 20 V14 H14 V20" />
           </svg>
-          <n-space align="center" :size="8">
-            <n-tag :type="tagType" size="small" :bordered="false" round>{{ label }}</n-tag>
-            <span class="game-date">{{ gameDateText }}</span>
-          </n-space>
-        </div>
+        </button>
       </template>
       {{ tooltipText }}
     </n-tooltip>
+
+    <n-tooltip trigger="hover" placement="bottom-end">
+      <template #trigger>
+        <button
+          type="button"
+          class="time-tag-btn"
+          :class="{ 'is-locked': isEventPaused }"
+          :aria-label="pillTooltip"
+          :aria-pressed="isManualPaused"
+          @click="toggleManualPause"
+        >
+          <n-tag :type="tagType" size="small" :bordered="false" round>{{ label }}</n-tag>
+        </button>
+      </template>
+      {{ pillTooltip }}
+    </n-tooltip>
+
+    <span class="game-date">{{ gameDateText }}</span>
 
     <!-- 鸦书图标（2026-12-24）：放在「回家」按钮旁，与建设蓝图鸦巢共用同一份鸦书清单 -->
     <n-tooltip v-if="hasRookery" trigger="hover" placement="bottom-end">
@@ -60,19 +68,32 @@
   const router = useRouter()
   const playerStore = usePlayerStore()
 
-  /** running | paused | paused_event */
+  /** running | paused（手动暂停） | paused_event（事件处理中） */
   const timeState = computed(() => playerStore.gameClockState.state)
+  const isManualPaused = computed(() => timeState.value === 'paused')
+  const isEventPaused = computed(() => timeState.value === 'paused_event')
 
   const tagType = computed(() => {
-    if (timeState.value === 'paused') return 'warning'
-    if (timeState.value === 'paused_event') return 'error'
+    if (isManualPaused.value) return 'warning'
+    if (isEventPaused.value) return 'error'
     return 'success'
   })
 
   const label = computed(() => {
-    if (timeState.value === 'paused') return '⏸ 已暂停'
-    if (timeState.value === 'paused_event') return '⏸ 事件处理中'
+    if (isManualPaused.value) return '⏸ 已暂停'
+    if (isEventPaused.value) return '⏸ 事件处理中'
     return '▶ 推进中'
+  })
+
+  /** 点小标签：手动暂停 ↔ 继续；事件处理中由 action 内部忽略 */
+  const toggleManualPause = () => {
+    playerStore.toggleClockManualPause()
+  }
+
+  const pillTooltip = computed(() => {
+    if (isEventPaused.value) return '事件处理中（处理完自动恢复推进）'
+    if (isManualPaused.value) return '已手动暂停 · 点击继续推进'
+    return '运行中 · 点击手动暂停'
   })
 
   /** 游戏内日期刻度：节奏由 plugins/gameClock.js 的 SECONDS_PER_GAME_HOUR 决定 */
@@ -108,20 +129,29 @@
     gap: 6px;
   }
 
-  .time-status {
+  .idle-home-btn,
+  .time-tag-btn {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 2px 6px;
+    justify-content: center;
+    padding: 2px;
+    border: none;
     border-radius: 6px;
+    background: transparent;
     cursor: pointer;
     transition: background-color 0.18s;
   }
 
-  .time-status:hover,
-  .time-status:focus-visible {
+  .idle-home-btn:hover,
+  .idle-home-btn:focus-visible,
+  .time-tag-btn:hover:not(.is-locked),
+  .time-tag-btn:focus-visible {
     background: var(--ui-surface);
     outline: none;
+  }
+
+  .time-tag-btn.is-locked {
+    cursor: default;
   }
 
   .idle-home {

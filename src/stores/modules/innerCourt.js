@@ -1805,7 +1805,8 @@ export const actions = {
     // B1：聚合讣告走**第 2 档横幅**（不弹窗、不暂停时钟）。
     //   ⚠ 离线重放（silent）**不弹**，由《离线报告》的 obituary 汇总（模块九）。
     if (!silent && (obituary.wives.length || obituary.offspring.length)) {
-      emitNotice({ kind: 'obituary', ...obituary })
+      // 2026-12-24：带上本次结算覆盖的游戏天数（日结 1 / 金丹周引擎 7），标题才写得对
+      emitNotice({ kind: 'obituary', ...obituary, spanDays: span })
     }
 
     this.saveData() // ⚠ 不可省，见上方注释

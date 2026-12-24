@@ -45,13 +45,27 @@ export class GameDB {
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(STORE_NAME, 'readwrite')
       const store = transaction.objectStore(STORE_NAME)
-      const request = store.put(value, key)
-      request.onerror = () => {
+      store.put(value, key)
+      // 以**事务提交**为准（2026-12-24 C）：put 的 request.onsuccess 只说明请求排队成功，
+      // 事务 abort / 磁盘错之后才冒出来。落盘 ack（含 Worker 回的 ack）必须等真正提交。
+      transaction.oncomplete = () => resolve()
+      transaction.onabort = () => {
         CACHE.delete(key) // 回滚缓存
-        reject(request.error)
+        reject(transaction.error || new Error('IndexedDB transaction aborted'))
       }
-      request.onsuccess = () => resolve(request.result)
+      transaction.onerror = () => {
+        CACHE.delete(key)
+        reject(transaction.error || new Error('IndexedDB transaction failed'))
+      }
     })
+  }
+
+  /**
+   * 作废内存缓存（2026-12-24 C）：Worker 直接写库后主线程的 `CACHE` 就是旧值，
+   * 不删的话导出存档 / 再读会拿到上一份密文。
+   */
+  static invalidate(key) {
+    CACHE.delete(key)
   }
 
   static async deleteData(key) {

@@ -1,7 +1,15 @@
 import { toRaw } from 'vue'
 import { GameDB } from '../db'
-import { encryptData, decryptData, validateData, SAVE_VERSION } from '../../plugins/crypto'
-import { setCurrentTime, clearEventPauses } from '../../plugins/gameClock'
+import { encryptText, decryptData, validateData, SAVE_VERSION } from '../../plugins/crypto'
+import { createSaveTransport } from '../../plugins/saveTransport'
+import { stringifySnapshot } from '../../plugins/jsonSnapshot'
+import {
+  setCurrentTime,
+  clearEventPauses,
+  clearManualPause,
+  holdClockTicks,
+  releaseClockTicks
+} from '../../plugins/gameClock'
 import { shouldSettleOffline } from '../../plugins/offlineSimulation'
 import { MODES } from '../../plugins/idleMode'
 import { createSaveScheduler } from '../../plugins/saveThrottle'
@@ -67,6 +75,38 @@ const schedulerOf = store => {
     saveScheduler = createSaveScheduler({ write: () => store.persistSnapshot() })
   }
   return saveScheduler
+}
+
+/**
+ * 主线程兜底写盘（2026-12-24 C）：加密 + 写库。Worker 不可用 / 传输失败时才走到这里。
+ * 失败按阶段打 `stage` 标记，`persistSnapshot` 据此区分「加密失败」与「写库失败」的提示。
+ */
+const writeCipherOnMainThread = async json => {
+  const encryptedData = await encryptText(json)
+  if (!encryptedData) {
+    const error = new Error('encrypt failed')
+    error.stage = 'encrypt'
+    throw error
+  }
+  try {
+    await GameDB.setData('playerData', encryptedData)
+  } catch (error) {
+    const wrapped = new Error(error?.message || 'IndexedDB write failed')
+    wrapped.stage = 'write'
+    wrapped.cause = error
+    throw wrapped
+  }
+}
+
+/**
+ * 落盘传输（同 `saveScheduler`）：模块闭包、不进 state —— 它带着 Worker 句柄与在飞请求表。
+ */
+let saveTransport = null
+const saveTransportOf = () => {
+  if (!saveTransport) {
+    saveTransport = createSaveTransport({ writeMainThread: writeCipherOnMainThread })
+  }
+  return saveTransport
 }
 
 const isPlainObject = value => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -160,6 +200,9 @@ export const actions = {
   async initializePlayer() {
     // 每次进这个函数都从「没有基线」开始：老档 / 新档 / 导入存档都不该继承上一次的墙钟时间
     preservedLastOnlineRealMs = null
+    // B 性能专项（2026-12-24）：读档 / 导入 / 重置前丢弃在飞的周结算分片作业，
+    // 否则它的定时器会在新状态上继续跑（相位闭包还指着旧 store 的数据）。
+    this.cancelWeekSettlement?.()
     /**
      * 本次是否**全新开局**（无存档 / 存档被作废）。
      * 两条用途：
@@ -343,6 +386,9 @@ export const actions = {
     //   · 持有者没了、队列还在 → 弹窗挂着但时钟在走
     //   · 持有者泄漏、队列已空 → 时钟永久卡在 paused_event，且没有任何弹窗能关掉它
     clearEventPauses()
+    // 手动暂停同样是会话级（顶栏小标签）：读档 / 导入 / 重置时一并清掉，
+    // 否则换了存档还停在「已暂停」且玩家找不到原因。
+    clearManualPause()
     // P12.3：旧档孕育/恢复归一化 + 逾期结生。必须在 pendingBirthIds 判空**之前**跑，
     // 否则读档结生的子嗣不会触发弹窗；落盘放在冻结时钟之前。
     const pregnancyChanged = this.normalizeInnerCourtOnLoad()
@@ -769,6 +815,11 @@ export const actions = {
     if (!shouldSettleOffline(realSeconds)) return false
     // 上一轮离线归来的报告还没确认：它只是一层 UI，数值早已落盘，新报告直接顶替它
     this.offlineReport = null
+    // B 性能专项（2026-12-24）：隐藏标签页里 setTimeout 被节流，周结算分片可能停在半路；
+    // 先同步收尾再跑离线重放（否则旧相位会在重放后的状态上继续结，等于重算一遍）。
+    if (this.isWeekSettlementInFlight?.()) {
+      this.finishWeekSettlementSync?.({ save: false })
+    }
     beginSaveBatch()
     let report = null
     try {
@@ -820,6 +871,12 @@ export const actions = {
   /**
    * 真正的那一次落盘：`toRaw` 剥掉响应式代理 → 序列化 → 加密 → IndexedDB。
    *
+   * 2026-12-24（C + 序列化切片）：主线程只剩**分片的序列化**（`plugins/jsonSnapshot.js`，
+   * 页面可见时每片 ≤8ms 让出；真档 12.1MB 一次 `JSON.stringify` 桌面约 210ms ⇒ 十几片、
+   * 单片 ≤9ms），`TextEncoder → AES-GCM → base64 → IndexedDB 写` 整段交给 Worker
+   * （`plugins/saveTransport.js`）。传输失败（Worker 不可用）自动退回主线程
+   * → `writeCipherOnMainThread`，行为与 C 之前一致。
+   *
    * `toRaw` 不是洁癖：实测同一份 4.96MB 明文，`JSON.stringify(代理)` 275ms、
    * `toRaw` 后 61ms（差 4.5 倍，全是 Proxy 的 get/ownKeys 陷阱）。
    *
@@ -833,6 +890,12 @@ export const actions = {
     // frozen 页一律禁写。放在序列化之前，关页 / 切后台兜底的 `force` 也写不出去。
     // 2026-12-23 修：原先只挡 frozen，后开页直接关掉时用默认档盖掉了主页面的真档。
     if (!tabLock.canWrite()) return
+    // B 性能专项（2026-12-24）：分片周结算进行到一半时不能落盘（会存下半周：
+    // 封地已结、内宅未结、游标没动 ⇒ 读档重复结算）。落盘前把剩余相位同步跑完
+    // （`save:false`：外层这次写盘本来就会带上结算后的状态）。
+    if (this.isWeekSettlementInFlight?.()) {
+      this.finishWeekSettlementSync?.({ save: false })
+    }
     // `sessionHydrated` 是会话态：写进档会让下次读档前就以为「已读完」，新手引导再也不弹
     const { sessionHydrated, ...persisted } = toRaw(this.$state)
     const envelope = {
@@ -840,17 +903,30 @@ export const actions = {
       saveVersion: SAVE_VERSION,
       lastOnlineRealMs: preservedLastOnlineRealMs ?? Date.now()
     }
-    const encryptedData = await encryptData(envelope)
-    if (!encryptedData) {
-      // 抛出去让节流器保持「脏」并重试；这里只负责说清楚原因
-      console.error('数据加密失败')
-      markSaveFailed('encrypt failed')
-      throw new Error('encrypt failed')
+    // 2026-12-24 性能专项（C 之后）：序列化也切片。
+    // 页面可见时每片 ≤ `JSON_SLICE_MS`（8ms）让出主线程（`plugins/jsonSnapshot.js`）；
+    // 隐藏 / 关页（pagehide）/ Node 断言下自动变回一次同步跑完（`snapshotSliceMs()` = Infinity，
+    // 否则后台定时器被节流到 1 秒一次，反把 200ms 拖成十几秒，且关页根本等不到）。
+    // **切片期间扣住时钟 tick**：否则金丹周结算 / 日结会在快照写到一半时改状态。
+    let json
+    holdClockTicks()
+    try {
+      json = await stringifySnapshot(envelope)
+    } finally {
+      releaseClockTicks()
     }
     try {
-      await GameDB.setData('playerData', encryptedData)
+      const via = await saveTransportOf().write(json)
+      // Worker 写库用的是它自己的连接，主线程 `GameDB` 的缓存要作废（否则导出 / 再读拿到上一份密文）
+      if (via === 'worker') GameDB.invalidate('playerData')
       clearSaveFailed()
     } catch (error) {
+      if (error?.stage === 'encrypt') {
+        // 抛出去让节流器保持「脏」并重试；这里只负责说清楚原因
+        console.error('数据加密失败')
+        markSaveFailed('encrypt failed')
+        throw new Error('encrypt failed')
+      }
       console.error('数据保存失败:', error)
       // 玩家可见提示（L07 §3.11）：写盘失败不能让玩家以为“已经存好了”。
       // 节流器仍会标脏重试；横幅在 App.vue，成功落盘后自动消失。

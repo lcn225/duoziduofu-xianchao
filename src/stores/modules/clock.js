@@ -8,8 +8,8 @@ import {
   register,
   start,
   stop,
-  pause,
-  resume,
+  pauseManual,
+  resumeManual,
   setClockTier,
   // 加下划线别名：这两个与下面的 action 方法同名，别名开避免读代码时混淆
   pauseForEvent as _pauseForEvent,
@@ -28,36 +28,15 @@ export const state = () => ({
 })
 
 /**
- * 这些路由下时间暂停（《时间系统》§3.2 的「暂停模块」落到现有路由）。
- * 其余路由（修行 / 探索 / 秘境 / 首页 / **内宅**）属自动推进模块，时间照走。
+ * 2026-12-24：**已取消「按页面自动暂停」**。
  *
- * 键是**路径去掉前导斜杠**（'inventory'），不是路由 name ——
- * 现有路由的 name 大小写不统一（'Inventory' / 'gm' / 'alchemy'），路径才是干净的。
+ * 口径改为：只要运算资源允许，时间在所有页面都持续走（观战页、配置页一视同仁）。
+ * 玩家需要停下来时，点顶栏小标签手动暂停（会话级，刷新页面恢复推进）；
+ * 事件暂停（诞生弹窗 / 丹论 / 秘境回放 / 离线陨落）仍由 `pauseClockForEvent` 独立持有。
  *
- * ⚠ **内宅不在表里是有意的**：它是一个「看着它自己跑」的页面 ——
- *   时间继续流动，晚间到点自动留宿，流水账往下滚。所以它既不是管理页，
- *   也不能靠暂停来节流（节流阀是体力，不是时间）。
- *   判断「某页该不该暂停」的标准是**玩家是不是在做一个需要停下来思考的配置**，
- *   而不是「它是不是一个新模块」。
- *
- * 后续模块上线时往这里加（若确实需要暂停）：封地经营 / 经济交易 /
- * 任务派遣 / 事件处理 / 离线报告 / 流水账。
+ * 旧 `PAUSE_ROUTES` 白名单（inventory / settings / gm / achievements / shop /
+ * cultivation / faction / 已废的 alchemy）已删除 —— 别再按路由自动冻结。
  */
-// P17：'gacha' 已随抽奖页删除，替换为 'shop'（郑家宝阁是配置/消费页，需要停下来操作）
-// 2026-10-30：加 'faction'（飞鹰门）—— 它正是上面注释里点名的「任务派遣」配置页
-export const PAUSE_ROUTES = new Set([
-  'inventory',
-  'settings',
-  'gm',
-  'achievements',
-  'shop',
-  'alchemy',
-  'cultivation',
-  'faction'
-])
-
-/** 把路由对象/路径统一成 PAUSE_ROUTES 的键 */
-export const routeKeyOf = path => String(path || '').replace(/^\//, '').split('/')[0]
 
 /** 防止 App.vue 多次挂载时重复注册钩子（模块级闭包，不进 state） */
 let hooked = false
@@ -159,7 +138,13 @@ export const actions = {
          */
         if (isCoreTier) {
           try {
-            this.advanceWeekClock(clockState.currentTime)
+            // B 性能专项（2026-12-24）：在线走**分片**结算（一周拆相位、8ms 预算让出主线程），
+            // 语义与同步 `advanceWeekClock` 一致；测试打桩 / 旧环境没有分片入口时退回同步。
+            if (typeof this.scheduleWeekClock === 'function') {
+              this.scheduleWeekClock(clockState.currentTime)
+            } else {
+              this.advanceWeekClock(clockState.currentTime)
+            }
           } catch (error) {
             if (!weekLoopFailureLogged) {
               weekLoopFailureLogged = true
@@ -344,22 +329,22 @@ export const actions = {
   },
 
   /**
-   * 按当前路由同步暂停状态。由 router 的 afterEach 调用。
-   * @param routeKey 路径去掉前导斜杠（形如 'cultivation'）；也接受完整 path
+   * 手动暂停 / 继续（顶栏小标签点击触发）。
    *
-   * **一行都不用改**就能与事件暂停共存：`resume()` 只清路由持有者，
-   * 事件持有者还在时 gameClock.applyState() 依然派生 'paused_event'。
-   * 详见 gameClock.js 的「暂停持有者」注释。
+   * 会话级：不落存档 —— 刷新页面即恢复推进（离线时长照旧按 lastOnlineRealMs 结算）。
+   * 与事件暂停（诞生 / 丹论 / 秘境 / 离线陨落）是两条独立持有者线：
+   * 事件处理完若手动暂停还开着，会回到 'paused'，不会被踩成 running。
    */
-  syncClockPause(routeKey) {
-    const key = routeKeyOf(routeKey)
-    if (PAUSE_ROUTES.has(key)) pause(key)
-    else resume()
+  toggleClockManualPause() {
+    // 事件处理中时间本来就停着，点标签不改变手动标志（避免事件结束后意外停住）
+    if (clockState.state === 'paused_event') return
+    if (clockState.state === 'paused') resumeManual()
+    else pauseManual()
   },
 
   /**
    * 事件暂停：诞生弹窗开着时冻结时间。
-   * 与 syncClockPause 走的路由暂停是两条独立的线，互相不会踩掉。
+   * 与手动暂停走两条独立的线，互相不会踩掉。
    */
   pauseClockForEvent(reason = null) {
     _pauseForEvent(reason)

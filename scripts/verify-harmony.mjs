@@ -73,7 +73,11 @@ import {
   formatResourceText,
   materialGuideOf,
   RESOURCE_GUIDE,
-  rollCallOf
+  rollCallOf,
+  // 2026-12-24 金丹点检：讣告合并窗口 / 合并文案
+  flushPendingNotices,
+  DING_MERGE_MS,
+  OBITUARY_MERGE_MS
 } from '../src/plugins/notice.js'
 // 2026-10-30 A1-3：突破提示（第 3 档弹窗）的文案 / 合并 / 队列上限
 import {
@@ -3280,6 +3284,23 @@ check(
 )
 check('聚合讣告：只有子嗣也出标题', formatObituaryText({ offspring: ['桂一'] }).title, '今日寿终 · 子嗣 1 人')
 check('聚合讣告：没人不出横幅', formatObituaryText({}).title, '')
+// 2026-12-24 金丹点检：周引擎一次结 7 天，标题不再写「今日」；合并窗口攒多条写「近期」
+check(
+  '★聚合讣告：周结算（7 天）写「本周寿终」',
+  formatObituaryText({ wives: ['张氏'], spanDays: 7 }).title,
+  '本周寿终 · 妻妾 1 人'
+)
+check(
+  '★聚合讣告：合并窗口攒了多条写「近期寿终」',
+  formatObituaryText({ offspring: ['桂一', '桂二'], spanDays: 14, merged: true }).title,
+  '近期寿终 · 子嗣 2 人'
+)
+check(
+  '★聚合讣告：合并时仍优先写「离线期间」',
+  formatObituaryText({ offspring: ['桂一'], spanDays: 7, merged: true, offline: true }).title,
+  '离线期间 · 寿终 · 子嗣 1 人'
+)
+check('★横幅合并窗口：叮与讣告同为 20 现实秒', DING_MERGE_MS === 20000 && OBITUARY_MERGE_MS === 20000, true)
 check(
   '★陨落横幅：返还修为 + 词条条数（老调用方带 traits 时照旧）',
   formatFallText({ deaths: [{ name: '桂一', realm: '练气三层' }], cultivation: 120, traits: 3 }).rollCall,
@@ -3376,6 +3397,37 @@ check(
   off()
   emitNotice({ kind: 'fall', deaths: [{ name: '桂一' }] })
   check('★横幅总线：只收到订阅期内的那一条', seen.join(','), 'obituary')
+  clearDingListeners()
+}
+
+// 2026-12-24 金丹点检：讣告合并窗口（窗口内第一条立刻弹，后续累计，窗口末补一条）
+{
+  clearDingListeners()
+  const seen = []
+  const off = onDing(payload => seen.push(payload))
+  emitNotice({ kind: 'obituary', wives: ['张氏'], spanDays: 7 })
+  check('★讣告合并：窗口内第一条立刻弹', seen.length, 1)
+  check('★讣告合并：首条带跨度 7 天', seen[0].spanDays, 7)
+  emitNotice({ kind: 'obituary', wives: ['李氏'], offspring: ['桂一'], spanDays: 7 })
+  emitNotice({ kind: 'obituary', offspring: ['桂二'], spanDays: 7 })
+  check('★讣告合并：窗口内后续只累计、不打断', seen.length, 1)
+  flushPendingNotices()
+  const merged = seen[seen.length - 1]
+  check('★讣告合并：窗口结束补一条合并横幅', seen.length, 2)
+  check('★讣告合并：妻妾名单累加', merged.wives.join(','), '李氏')
+  check('★讣告合并：子嗣名单累加', merged.offspring.join(','), '桂一,桂二')
+  // 首条已单独弹过，合并横幅只累计窗口内的 2 批（7 + 7 天）
+  check('★讣告合并：标记 merged 并累加跨度', merged.merged === true && merged.spanDays, 14)
+  check(
+    '★讣告合并：合并横幅标题写「近期寿终」',
+    formatObituaryText(merged).title,
+    '近期寿终 · 妻妾 1 人、子嗣 2 人'
+  )
+  // 合并完窗口关闭：下一条又是立刻弹
+  emitNotice({ kind: 'obituary', wives: ['王氏'], spanDays: 1 })
+  check('★讣告合并：窗口结束后下一条恢复立刻弹', seen.length, 3)
+  check('★讣告合并：窗口后首条不带 merged', !!seen[2].merged, false)
+  off()
   clearDingListeners()
 }
 

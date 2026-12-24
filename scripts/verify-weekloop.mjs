@@ -1367,6 +1367,137 @@ check('滑杆：getter 百分比回到 50 / 50 / 0', [wPct.weekPlanPercents.artP
 check('滑杆：摘要修炼 0h、标脏 1 次', [wPct.weekPlanSummary.cultivationHours, wPct.saves], [0, 1])
 check('滑杆：写计划不动已存摘要（仍为 null）', wPct.weekLoop.report, null)
 
+// ================= 十七、B 性能专项：周结算分片调度（2026-12-24） =================
+//
+// 目的：在线时钟把一周结算拆成相位、按预算让出主线程；**结果必须与同步
+// `advanceWeekLoop` 逐位一致**（调用顺序 / 参数 / 周报 / 游标 / 落盘次数），
+// 且落盘前能同步收尾、异常后可重来、溢出游标对齐与离家口径不变。
+
+const sliceBusy = ms => {
+  const t = performance.now()
+  while (performance.now() - t < ms) {
+    /* 故意占住主线程，逼出预算让出 */
+  }
+}
+const makeSliceStore = patch => makeWeekStore({ idleMode: MODES.GARRISON, ...patch })
+
+// 17-1 单周：同步 vs 分片 逐位一致
+const slSync = makeSliceStore()
+const slSyncOut = slSync.advanceWeekLoop(WEEK_SECONDS)
+const slAsync = makeSliceStore()
+const slSched = slAsync.scheduleWeekClock(WEEK_SECONDS)
+const slDone = await slSched.done
+check('周分片：单周 settled / weeks 与同步一致', [slDone.failed, slDone.settled, slDone.weeks], [false, 1, [1]])
+check('周分片：各模块调用序列与参数逐位一致', slAsync.calls, slSync.calls)
+check('周分片：周报 / 计划 / 游标与同步一致', slAsync.weekLoop, slSync.weekLoop)
+check('周分片：落盘次数与时钟落点一致', [slAsync.saves, slAsync.clockGameTime], [1, slSync.clockGameTime])
+check('周分片：结果摘要其余字段一致（去掉 art 逐条结果）', { ...slDone }, { settled: 1, weeks: [1], failed: false })
+
+// 17-2 多周（一次跳两周）：同口径逐周结、周键递增
+const slSync2 = makeSliceStore()
+const slSync2Clock = slSync2.advanceWeekClock(2 * WEEK_SECONDS + 100)
+const slAsync2 = makeSliceStore()
+const slSched2 = slAsync2.scheduleWeekClock(2 * WEEK_SECONDS + 100)
+const slDone2 = await slSched2.done
+check('周分片：一次跨两周 ⇒ 结算 2 次、周键 [1,2]', slDone2.weeks, slSync2Clock.weeks)
+check('周分片：跨两周调用序列一致', slAsync2.calls, slSync2.calls)
+check('周分片：跨两周游标 / 时钟 / 落盘一致', [slAsync2.weekLoop.lastSettledWeek, slAsync2.clockGameTime, slAsync2.saves], [2, 2 * WEEK_SECONDS + 100, 2])
+
+// 17-3 预算让出：相位超 8ms ⇒ schedule 返回时仍在飞；让出期间时钟还原到 now（不是周末前一秒）
+const slSlow = makeSliceStore({
+  advanceEstateBlock(arg) {
+    sliceBusy(12)
+    this.calls.estate.push(arg)
+  }
+})
+const slSlowSched = slSlow.scheduleWeekClock(WEEK_SECONDS)
+check('周分片：相位超预算 ⇒ schedule 返回后作业在飞', [slSlow.isWeekSettlementInFlight(), slSlowSched.queued], [true, 1])
+check('周分片：让出期间 clockGameTime 还原到 now（不是 end − 1）', slSlow.clockGameTime, WEEK_SECONDS)
+const slSlowDone = await slSlowSched.done
+check('周分片：后续分片跑完（结果与同步一致，无重复结算）', [slSlowDone.failed, slSlowDone.weeks, slSlow.calls.estate.length, slSlow.calls.court.length, slSlow.saves], [false, [1], 1, 1, 1])
+check('周分片：收尾后不在飞、时钟落在 now', [slSlow.isWeekSettlementInFlight(), slSlow.clockGameTime], [false, WEEK_SECONDS])
+
+// 17-4 在飞时再来 tick：只更新 latestNow，同一作业续结新跨过的周
+const slExt = makeSliceStore({
+  advanceEstateBlock(arg) {
+    sliceBusy(12)
+    this.calls.estate.push(arg)
+  }
+})
+const slExtFirst = slExt.scheduleWeekClock(WEEK_SECONDS)
+const slExtSecond = slExt.scheduleWeekClock(2 * WEEK_SECONDS + 100)
+const slExtDone = await slExtFirst.done
+check('周分片：在飞 tick 复用同一 done（不起第二个作业）', slExtSecond.done === slExtFirst.done, true)
+check('周分片：在飞 tick 新跨的周由同一作业续结 [1,2]', [slExtDone.weeks, slExt.weekLoop.lastSettledWeek, slExt.calls.estate.length], [[1, 2], 2, 2])
+check('周分片：续结后时钟落在最新 now', slExt.clockGameTime, 2 * WEEK_SECONDS + 100)
+
+// 17-5 落盘前同步收尾（finishWeekSettlementSync）：save:false 不多落盘、定时器不再重跑
+const slFin = makeSliceStore({
+  advanceEstateBlock(arg) {
+    sliceBusy(12)
+    this.calls.estate.push(arg)
+  }
+})
+const slFinSched = slFin.scheduleWeekClock(WEEK_SECONDS)
+check('周分片：收尾前在飞', slFin.isWeekSettlementInFlight(), true)
+const slFinRet = slFin.finishWeekSettlementSync({ save: false })
+check('周分片：finishWeekSettlementSync 收掉作业并 return true', [slFinRet, slFin.isWeekSettlementInFlight()], [true, false])
+check('周分片：收尾后各模块调用与同步一致', slFin.calls, slSync.calls)
+check('周分片：save:false ⇒ 不在收尾里落盘（由外层写盘统一带）', slFin.saves, 0)
+check('周分片：收尾后游标 / 时钟正确', [slFin.weekLoop.lastSettledWeek, slFin.clockGameTime], [1, WEEK_SECONDS])
+check('周分片：收尾后 done 立即 resolve', await slFinSched.done, { settled: 1, weeks: [1], failed: false })
+await new Promise(resolve => setTimeout(resolve, 40))
+check('周分片：收尾后残留定时器不会重复结算', [slFin.calls.estate.length, slFin.calls.court.length], [1, 1])
+
+// 17-6 溢出对齐（游标落后 > MAX_WEEKS_PER_TICK）：不追溯补算、直接对齐当前周
+const slGap = makeSliceStore()
+const slGapSched = slGap.scheduleWeekClock(10 * WEEK_SECONDS + 5)
+check('周分片：游标落后超上限 ⇒ 不排队结算', [slGapSched.queued, slGap.isWeekSettlementInFlight()], [0, false])
+check('周分片：游标对齐到当前周上界（11）、0 次模块调用', [slGap.weekLoop.lastSettledWeek, slGap.calls.estate.length], [11, 0])
+check('周分片：未排队时 done 直接空结果', await slGapSched.done, { settled: 0, weeks: [], failed: false })
+
+// 17-7 离家（探索）：只有封地 / 内宅 / 药浴池，与同步一致
+const slAwaySync = makeSliceStore({ idleMode: MODES.EXPLORATION })
+slAwaySync.advanceWeekLoop(WEEK_SECONDS, { away: true })
+const slAway = makeSliceStore({ idleMode: MODES.EXPLORATION })
+const slAwayDone = await slAway.scheduleWeekClock(WEEK_SECONDS).done
+check('周分片·离家：调用集合与同步 away 一致', slAway.calls, slAwaySync.calls)
+check(
+  '周分片·离家：百艺 / 炼体 / 修炼 / 留宿全 0、周游标照常推进',
+  [slAway.calls.art.length, slAway.calls.body.length, slAway.calls.spirit.length, slAway.calls.evening.length, slAwayDone.weeks],
+  [0, 0, 0, 0, [1]]
+)
+
+// 17-8 相位抛错：作业中止、游标不动、时钟还原、可按原口径重试
+const slErr = makeSliceStore({
+  settleArtWeek() {
+    throw new Error('boom')
+  }
+})
+const savedError = console.error
+let slErrLogs = 0
+console.error = () => {
+  slErrLogs += 1
+}
+const slErrDone = await slErr.scheduleWeekClock(WEEK_SECONDS).done
+console.error = savedError
+check('周分片·出错：done 标 failed、不推进游标、不在飞', [slErrDone.failed, slErr.weekLoop.lastSettledWeek, slErr.isWeekSettlementInFlight()], [true, 0, false])
+check('周分片·出错：只打印一次、时钟还原到 now', [slErrLogs, slErr.clockGameTime], [1, WEEK_SECONDS])
+
+// 17-9 静态：落盘闸门 / 读档取消 / 时钟路由接了分片入口
+const persistSrc = readFileSync(join(root, 'src/stores/modules/persistence.js'), 'utf8')
+const clockSrc = readFileSync(join(root, 'src/stores/modules/clock.js'), 'utf8')
+check(
+  '周分片：落盘前同步收尾（persistSnapshot 调 finishWeekSettlementSync）',
+  /isWeekSettlementInFlight\?\.\(\)[\s\S]{0,120}finishWeekSettlementSync\?\.\(\{ save: false \}\)/.test(persistSrc),
+  true
+)
+check('周分片：读档 / 后台离线重放前收掉在飞作业', [
+  /initializePlayer\(\) \{[\s\S]{0,400}cancelWeekSettlement\?\.\(\)/.test(persistSrc),
+  /settleOfflineFromBackground[\s\S]{0,900}finishWeekSettlementSync\?\.\(\{ save: false \}\)/.test(persistSrc)
+], [true, true])
+check('周分片：时钟 tick 优先走 scheduleWeekClock', /typeof this\.scheduleWeekClock === 'function'/.test(clockSrc), true)
+
 // ================= 汇总 =================
 if (LIST) {
   for (const label of labels) console.log(`[LIST] ${label}`)

@@ -1364,7 +1364,7 @@
         text:
           clockPaused.value === 'paused_event'
             ? '时间暂停中：有事件弹窗没处理（诞生/丹论/秘境/离线报告）'
-            : '时间暂停中：当前页面会暂停时钟'
+            : '时间暂停中：已手动暂停（点顶栏小标签继续）'
       }
     }
     if (outOfGarrison.value) {

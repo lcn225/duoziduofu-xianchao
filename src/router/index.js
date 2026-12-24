@@ -16,9 +16,8 @@ import Faction from '../views/Faction.vue'
 
 const routes = [
   {
-    // 「桂冈的一天」是主界面（P10）。⚠ **不要**把它加进 PAUSE_ROUTES ——
-    // 它是观战页（《桂冈的一天》§十一：观战型进主界面、配置型留独立页），
-    // 加进去这一页就变成一块死屏。routeKeyOf('/') 是空串，天然不在表里。
+    // 「桂冈的一天」是主界面（P10），观战页。时间在所有页面都持续走；
+    // 玩家需要时点顶栏小标签手动暂停（2026-12-24 起不再按路由自动暂停）。
     path: '/',
     name: 'Day',
     component: Day
@@ -63,8 +62,7 @@ const routes = [
   },
   {
     // 百艺（B11-a2，2026-11-07）：四艺配方图鉴 / 排班 / 材料锁。
-    // ⚠ **不进 PAUSE_ROUTES** —— 它和封地一样是「排班 + 看进度」的观战页，
-    //   暂停会变成死屏。要暂停的只有任务派遣那类配置页（飞鹰门）。
+    // 观战页，时间照常推进（2026-12-24 起所有页面都不再自动暂停）。
     path: '/arts',
     name: 'Arts',
     component: Arts
@@ -86,22 +84,19 @@ const routes = [
     component: Shop
   },
   {
-    // 路径首段 'innercourt' 必须与 clock.js 的 PAUSE_ROUTES 里那一项一致
-    // （routeKeyOf 取 path 第一段，不是路由 name）
+    // 路径首段 'innercourt'（路由键；观战页，时间照常推进）
     path: '/innercourt',
     name: 'InnerCourt',
     component: InnerCourt
   },
   {
-    // 模块四 · 封地（B3）：「乡间建设」。⚠ **不进 PAUSE_ROUTES** ——
-    // 它是看着进度条跑的观战页（同内宅），暂停会变成死屏。
+    // 模块四 · 封地（B3）：「乡间建设」。观战页，时间照常推进。
     path: '/estate',
     name: 'Estate',
     component: Estate
   },
   {
     // 模块五 · 飞鹰门（2026-10-30 筑基功法批）：贡献点周任务 + 秘库。
-    // ⚠ **进 PAUSE_ROUTES** —— 它是「任务派遣」配置页（clock.js 里点名的类型）
     path: '/faction',
     name: 'Faction',
     component: Faction
@@ -135,13 +130,7 @@ const router = createRouter({
   routes
 })
 
-/**
- * 进入「管理模块」即暂停游戏时间（《时间系统》§3.2）。
- * 放在路由守卫而不是每个 view 的 onMounted/onUnmounted 里，免得漏。
- * 暂停表见 stores/modules/clock.js 的 PAUSE_ROUTES。
- */
-router.afterEach(to => {
-  usePlayerStore().syncClockPause(to.path)
-})
+// 2026-12-24：不再按路由自动暂停时钟（原 router.afterEach 的 syncClockPause 已删）。
+// 时间在所有页面持续走；玩家需要时点顶栏小标签手动暂停。
 
 export default router

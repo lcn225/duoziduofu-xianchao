@@ -19,9 +19,33 @@ export const onDing = fn => {
   return () => listeners.delete(fn)
 }
 
-/** 触发一次横幅事件；payload 见 `formatNoticeText` */
-export const emitNotice = (payload = {}) => {
+/**
+ * 第 2 档横幅的统一出口（讣告 / 陨落 / 叮 / 到货 / 资源不足）。
+ *
+ * `kind: 'obituary'` 不进总线，先过**合并窗口**（见 `OBITUARY_MERGE_MS`）；
+ * 窗口内的后续讣告只累计人数与名单，窗口结束补一条「近期寿终」；
+ * 其余 kind 原样广播。
+ */
+export const emitNotice = (payload = {}, { bypassMerge = false } = {}) => {
+  if (!bypassMerge && payload?.kind === 'obituary') {
+    emitObituary(payload)
+    return
+  }
   for (const fn of [...listeners]) fn(payload)
+}
+
+/** 仅测试用：立刻结算所有待合并的横幅（不等现实秒） */
+export const flushPendingNotices = () => {
+  if (dingTimer) {
+    clearTimeout(dingTimer)
+    dingTimer = null
+  }
+  flushBufferedDing()
+  if (obTimer) {
+    clearTimeout(obTimer)
+    obTimer = null
+  }
+  flushBufferedObituary()
 }
 
 /**
@@ -31,10 +55,13 @@ export const emitNotice = (payload = {}) => {
  * 一天只有 4 / 0.57 现实秒，自动留宿几乎天天有人有喜 —— 如果每次受孕都弹一条，
  * 金丹下约每秒一条，屏幕会被横幅糊死（2026-11-08 用户拍板「合并弹」）。
  *
+ * 2026-12-24 金丹点检：8 秒窗口在金丹下仍约每 8 秒一条、6 秒横幅刚收起又来，
+ * 与讣告轮流占屏；与讣告同口径拉长到 **20 现实秒**（《模块二》§13.4）。
+ *
  * 口径：**窗口内第一条立刻弹**（不延迟首条），窗口内的后续有喜累计起来，
  * 窗口结束时补一条「子嗣加 N」。
  */
-export const DING_MERGE_MS = 8000
+export const DING_MERGE_MS = 20000
 
 /** 当前窗口起点（0 = 无窗口，下一条立刻弹） */
 let dingWindowStart = 0
@@ -62,7 +89,7 @@ export const emitDing = (payload = {}) => {
   const incoming = payload || {}
   const incomingCount = Math.max(1, Math.floor(Number(incoming.count) || 1))
 
-  // 新窗口：第一条立刻弹，用户不会等 8 秒才看到「叮」
+  // 新窗口：第一条立刻弹，用户不会等 20 秒才看到「叮」
   if (!dingWindowStart || now - dingWindowStart >= DING_MERGE_MS) {
     if (dingTimer) clearTimeout(dingTimer)
     dingTimer = null
@@ -85,13 +112,17 @@ export const emitDing = (payload = {}) => {
   }
 }
 
-/** 测试/重置用：清空所有订阅，并丢弃未发放的合并窗口 */
+/** 测试/重置用：清空所有订阅，并丢弃未发放的合并窗口（叮 + 讣告） */
 export const clearDingListeners = () => {
   listeners.clear()
   if (dingTimer) clearTimeout(dingTimer)
   dingTimer = null
   dingBuffered = null
   dingWindowStart = 0
+  if (obTimer) clearTimeout(obTimer)
+  obTimer = null
+  obBuffered = null
+  obWindowStart = 0
 }
 
 /**
@@ -123,26 +154,92 @@ export const rollCallOf = (names = []) => {
 }
 
 /**
+ * 聚合讣告的合并窗口（真实毫秒；2026-12-24）。
+ *
+ * 金丹周引擎每 4 现实秒结一周（7 游戏天），讣告原来**没有合并**：每 4 秒
+ * 一条新横幅打断上一条 6 秒的展示计时，横幅几乎常驻、每 4 秒整块重绘。
+ * 与「叮」同口径：窗口内第一条立刻弹，之后只累计人数与名单，
+ * 窗口结束补一条「近期寿终」（`merged: true`）。
+ */
+export const OBITUARY_MERGE_MS = 20000
+
+/** 窗口起点（0 = 无窗口） */
+let obWindowStart = 0
+/** 窗口内待合并的 payload：{ kind, wives, offspring, spanDays, merged: true } */
+let obBuffered = null
+let obTimer = null
+
+const flushBufferedObituary = () => {
+  obTimer = null
+  obWindowStart = 0
+  const buffered = obBuffered
+  obBuffered = null
+  if (buffered) emitNotice(buffered, { bypassMerge: true })
+}
+
+const emitObituary = payload => {
+  const now = Date.now()
+  const wives = Array.isArray(payload.wives) ? payload.wives.filter(Boolean) : []
+  const offspring = Array.isArray(payload.offspring) ? payload.offspring.filter(Boolean) : []
+  const spanDays = Math.max(Math.floor(Number(payload.spanDays) || 1), 1)
+
+  // 新窗口：第一条立刻弹
+  if (!obWindowStart || now - obWindowStart >= OBITUARY_MERGE_MS) {
+    if (obTimer) clearTimeout(obTimer)
+    obTimer = null
+    obBuffered = null
+    obWindowStart = now
+    emitNotice({ ...payload, kind: 'obituary', wives, offspring, spanDays }, { bypassMerge: true })
+    obTimer = setTimeout(flushBufferedObituary, OBITUARY_MERGE_MS)
+    if (typeof obTimer?.unref === 'function') obTimer.unref()
+    return
+  }
+
+  // 窗口内：累计人数与名单，窗口结束时补一条
+  const merged = obBuffered || { kind: 'obituary', wives: [], offspring: [], spanDays: 0, merged: true }
+  merged.wives.push(...wives)
+  merged.offspring.push(...offspring)
+  merged.spanDays += spanDays
+  obBuffered = merged
+}
+
+/**
  * 聚合讣告（第 2 档横幅，不暂停时钟）。
  *
  * ```
- * 今日寿终 · 妻妾 2 人、子嗣 3 人
- * 张氏 · 李氏 · 王氏 等 2 人
- * 桂某某 · 桂某某 · 桂某某 等 3 人
+ * 今日寿终 · 妻妾 2 人、子嗣 3 人        ← 练气 / 筑基：按日结算
+ * 本周寿终 · 妻妾 2 人、子嗣 3 人        ← 金丹周引擎（spanDays = 7）
+ * 近期寿终 · 妻妾 2 人、子嗣 3 人        ← 合并窗口攒了多条（merged）
  * ```
  *
- * @param {{wives?: string[], offspring?: string[], offline?: boolean}} payload
- *        `offline` = 离线报告用（前置「离线期间」），在线横幅不传。
+ * @param {{wives?: string[], offspring?: string[], offline?: boolean,
+ *          spanDays?: number, merged?: boolean}} payload
+ *        `offline` = 离线报告用（前置「离线期间」），在线横幅不传；
+ *        `spanDays` = 本次结算覆盖的游戏天数（日结 1 / 周引擎 7）；
+ *        `merged` = 合并窗口攒了多条（标题写「近期」，不再按单日起算）。
  */
-export const formatObituaryText = ({ wives = [], offspring = [], offline = false } = {}) => {
+export const formatObituaryText = ({
+  wives = [],
+  offspring = [],
+  offline = false,
+  spanDays = 1,
+  merged = false
+} = {}) => {
   const w = (wives || []).filter(Boolean)
   const c = (offspring || []).filter(Boolean)
   if (!w.length && !c.length) return { title: '', message: '', rollCall: '' }
   const parts = []
   if (w.length) parts.push(`妻妾 ${w.length} 人`)
   if (c.length) parts.push(`子嗣 ${c.length} 人`)
+  const prefix = offline
+    ? '离线期间 · '
+    : merged
+      ? '近期'
+      : Math.max(Number(spanDays) || 1, 1) >= 7
+        ? '本周'
+        : '今日'
   return {
-    title: `${offline ? '离线期间 · ' : '今日'}寿终 · ${parts.join('、')}`,
+    title: `${prefix}寿终 · ${parts.join('、')}`,
     message: rollCallOf(w),
     rollCall: rollCallOf(c)
   }

@@ -1,7 +1,7 @@
 <template>
   <transition name="ding">
     <div v-if="visible" class="ding-notice">
-      <n-alert :type="alertType" show-icon closable @close="visible = false">
+      <n-alert :type="alertType" show-icon closable @close="hideCurrent">
         <n-space vertical :size="2">
           <span class="ding-title">{{ text.title }}</span>
           <span v-if="text.message">{{ text.message }}</span>
@@ -39,34 +39,65 @@
   const alertType = computed(() =>
     kind.value === 'ding' || kind.value === 'broker' ? 'success' : 'warning'
   )
-  let timer = null
+  // 横幅队列（2026-12-24 金丹点检）：**正在展示时，后来的先排队、不打断当前这条**。
+  // 原来每条新通知都直接改 text 并重置 6 秒计时 —— 金丹下每 4 秒一条讣告，
+  // 横幅永远收不起来、每 4 秒整块换内容。现在一条展示完（或手动关掉）再出下一条。
+  const MAX_PENDING = 6
+  const pending = []
+  let hideTimer = null
+  let nextTimer = null
+
+  const showNext = () => {
+    const payload = pending.shift()
+    if (!payload) return
+    kind.value = payload?.kind || 'ding'
+    text.value = formatNoticeText(payload)
+    visible.value = true
+    if (hideTimer) clearTimeout(hideTimer)
+    // 「叮」只是提示，不暂停时间、不挡操作；6 秒后自动收起（带跳转的给 10 秒）
+    hideTimer = setTimeout(hideCurrent, text.value.actions?.length ? 10000 : 6000)
+  }
+
+  const hideCurrent = () => {
+    if (hideTimer) {
+      clearTimeout(hideTimer)
+      hideTimer = null
+    }
+    visible.value = false
+    if (nextTimer) clearTimeout(nextTimer)
+    nextTimer = null
+    if (pending.length) {
+      // 等退场过渡（0.2 秒）走完再出下一条，避免两条横幅叠在同一位置
+      nextTimer = setTimeout(() => {
+        nextTimer = null
+        showNext()
+      }, 260)
+    }
+  }
+
+  const enqueue = payload => {
+    if (pending.length >= MAX_PENDING) pending.shift()
+    pending.push(payload)
+    if (!visible.value && !nextTimer) showNext()
+  }
+
   let off = null
 
   /** 跳转按钮：横幅带 actions（资源不足）时多留 4 秒给玩家点 */
   const goAction = action => {
-    visible.value = false
+    hideCurrent()
     if (action?.to) router.push(action.to)
   }
 
   onMounted(() => {
-    off = onDing(payload => {
-      kind.value = payload?.kind || 'ding'
-      text.value = formatNoticeText(payload)
-      visible.value = true
-      if (timer) clearTimeout(timer)
-      // 「叮」只是提示，不暂停时间、不挡操作；6 秒后自动收起（带跳转的给 10 秒）
-      timer = setTimeout(
-        () => {
-          visible.value = false
-        },
-        text.value.actions?.length ? 10000 : 6000
-      )
-    })
+    off = onDing(payload => enqueue(payload))
   })
 
   onBeforeUnmount(() => {
     if (off) off()
-    if (timer) clearTimeout(timer)
+    if (hideTimer) clearTimeout(hideTimer)
+    if (nextTimer) clearTimeout(nextTimer)
+    pending.length = 0
   })
 </script>
 
