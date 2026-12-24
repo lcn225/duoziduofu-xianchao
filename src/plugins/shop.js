@@ -123,16 +123,23 @@ export const chestUnlockLabelOf = tier => {
   return need > REALM_MAX_LEVEL ? '结婴' : getRealmName(need).name
 }
 
-/** 某阶宝匣的单价，单位**一阶灵石**（结账用）；未知阶级或不定价返回 null */
-export const chestPriceOf = tier => {
+/** 折扣系数夹取：词条折扣（`u_shop_chest` / `u_shop_maiden`）为 0~0.9（最多减 90%，不会归零） */
+const discountOf = discount => Math.min(Math.max(Number(discount) || 0, 0), 0.9)
+
+/**
+ * 某阶宝匣的单价，单位**一阶灵石**（结账用）；未知阶级或不定价返回 null。
+ * 第二参 `discount` = 桂冈宝匣折扣（`u_shop_chest`，0.085 = 打 91.5 折），缺省 0 与旧行为逐位一致。
+ */
+export const chestPriceOf = (tier, discount = 0) => {
   const found = CHEST_TIERS.find(chest => chest.tier === Number(tier))
   if (!found || found.price == null) return null
-  return Math.round(found.price * DENOMINATION.stone1PerStone2)
+  const base = found.price * DENOMINATION.stone1PerStone2
+  return Math.max(1, Math.round(base * (1 - discountOf(discount))))
 }
 
-/** 宝匣价格文案：`4.5 二阶` → `4 二阶 50 一阶` */
-export const formatChestPrice = tier => {
-  const price = chestPriceOf(tier)
+/** 宝匣价格文案：`4.5 二阶` → `4 二阶 50 一阶`（带折扣时按折后价显示） */
+export const formatChestPrice = (tier, discount = 0) => {
+  const price = chestPriceOf(tier, discount)
   return price == null ? '—' : formatSpiritual(price)
 }
 
@@ -142,10 +149,20 @@ export const formatChestPrice = tier => {
  */
 export const maidenPoolOf = ascended => (ascended ? TUNING.maiden.cultivator : TUNING.maiden.mortal)
 
-/** 侍妾价格文案：凡女 `20 金页子 0 大子`；女修 `6 二阶 0 一阶` */
-export const formatMaidenPrice = (ascended = false) => {
+/**
+ * 侍妾折后单价（同池币种）：`pool.price × (1 − discount)`，至少 1。
+ * 第二参 `discount` = 桂冈侍妾折扣（`u_shop_maiden`），缺省 0 与旧价一致。
+ */
+export const maidenPriceOf = (ascended = false, discount = 0) => {
   const pool = maidenPoolOf(ascended)
-  return pool.currency === 'spiritual' ? formatSpiritual(pool.price) : formatSecular(pool.price)
+  return Math.max(1, Math.round(pool.price * (1 - discountOf(discount))))
+}
+
+/** 侍妾价格文案：凡女 `20 金页子 0 大子`；女修 `6 二阶 0 一阶`（带折扣按折后价显示） */
+export const formatMaidenPrice = (ascended = false, discount = 0) => {
+  const pool = maidenPoolOf(ascended)
+  const price = maidenPriceOf(ascended, discount)
+  return pool.currency === 'spiritual' ? formatSpiritual(price) : formatSecular(price)
 }
 
 /** 坊市宝匣是否已开放（1~5 阶已接买入，2026-10-22 P28.3） */
@@ -189,10 +206,12 @@ export const basePriceOfTier = tier => ITEM_BASE_PRICE[Math.trunc(Number(tier))]
  *   例：1 阶 6 × 0.3 = 1.8 → 2；2 阶 24 × 0.3 = 7.2 → 7。
  *   取整后至少 1，避免出现「卖了但一分钱没有」。
  */
-export const sellPriceOf = item => {
+export const sellPriceOf = (item, bonus = 0) => {
   const base = basePriceOfTier(item?.tier)
   if (base == null) return null
-  return Math.max(1, Math.round(base * RECYCLE_RATE))
+  // 第二参 = 桂冈回收价加成（`u_shop_sell`，0.085 = +8.5%）；缺省 0 与旧价逐位一致
+  const b = Math.min(Math.max(Number(bonus) || 0, 0), 5)
+  return Math.max(1, Math.round(base * RECYCLE_RATE * (1 + b)))
 }
 
 /**
@@ -221,7 +240,7 @@ export const isSellable = (item, { lockedSpecies = [], activePetId = null } = {}
 export const recycleCandidates = (items = [], opts = {}) =>
   (items || [])
     .filter(item => isSellable(item, opts))
-    .map(item => ({ item, price: sellPriceOf(item), units: unitsOf(item) }))
+    .map(item => ({ item, price: sellPriceOf(item, opts.sellBonus || 0), units: unitsOf(item) }))
 
 /** 一键售出的汇总：**件数**（不是条目数）+ 总价（确认框用） */
 export const sumRecycle = (items = [], opts = {}) => {

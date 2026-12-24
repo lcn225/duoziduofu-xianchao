@@ -618,6 +618,20 @@ export const manualRefreshCostOf = timesUsed => {
 }
 
 /**
+ * 飞鹰阁货架折后价（贡献点）：`max(1, round(price × (1 − bonus)))`。
+ *
+ * `bonus` = 桂冈「飞鹰阁价格」词条（`u_shop_faction`，0.085 = −8.5%）。
+ * **只作用于货架功法与物资标价**（2026-12-24 拍板）：手动补解锁 250 点、
+ * 手动刷新费、老九订货价都不享受；缺省 0 与旧价逐位一致。
+ */
+export const vaultPriceWithBonusOf = (price, bonus = 0) => {
+  const base = Math.max(0, Math.round(Number(price) || 0))
+  if (!base) return 0
+  const b = Math.min(Math.max(Number(bonus) || 0, 0), 0.9)
+  return Math.max(1, Math.round(base * (1 - b)))
+}
+
+/**
  * 功法品阶 = 境界段（一阶练气 / 二阶筑基 / 三阶金丹 / 四阶元婴）。
  * 90 本落盘后数据自带 `tier`，直接读；老的合成夹具只有 `grade`（十六档或三档），
  * 按前缀派生兜底，两种写法都认。

@@ -83,7 +83,10 @@ export const actions = {
     if (!this.faction) return empty
 
     const rank = this.salaryRank
-    const split = salarySplitOf(months * rank.stone2PerMonth)
+    // M4 第 9 批（R102）：桂冈「月俸」词条（`u_income_salary`）乘整份月俸
+    // （90% 贡献点与 10% 可提现都随之抬高）；「贡献点获取」只管任务奖励，不在这里叠。
+    const salaryBonus = Math.min(Math.max(Number(this.gangTraitBonusOf?.('u_income_salary')) || 0, 0), 5)
+    const split = salarySplitOf(months * rank.stone2PerMonth * (1 + salaryBonus))
 
     // 90% → 贡献点（**同时计累计**：升职门槛包含俸禄这一份）
     if (split.points > 0) {

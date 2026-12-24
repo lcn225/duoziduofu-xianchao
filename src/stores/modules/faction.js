@@ -43,6 +43,7 @@ import {
   rollVaultGoods,
   storyLevelOkOf,
   taskDueAtOf,
+  vaultPriceWithBonusOf,
   weekIndexOf
 } from '../../plugins/faction.js'
 import { isAliveOffspringOf } from '../../plugins/innerCourt.js'
@@ -229,8 +230,12 @@ export const getters = {
   /** 飞鹰阁·功法栏（3 个库位） */
   vaultArtsView() {
     const v = this.faction?.vault
+    const bonus = this.gangTraitBonusOf?.('u_shop_faction') || 0
     return (v?.arts || []).map(entry => ({
       ...entry,
+      // M4 第 9 批（R102）：`price` 为折后价（与购买扣点同口径），`listPrice` 保留货架原价
+      price: vaultPriceWithBonusOf(entry.price, bonus),
+      listPrice: entry.price,
       art: QI_ART_MAP[entry.artId] || null,
       learned: !!this.practice?.qiArts?.known?.[entry.artId]
     }))
@@ -239,10 +244,14 @@ export const getters = {
   vaultGoodsView() {
     const v = this.faction?.vault
     const masters = PLAYER_FATES.map(fate => fate.id)
+    const bonus = this.gangTraitBonusOf?.('u_shop_faction') || 0
     return (v?.goods || []).map(entry => {
       const base = itemById(entry.baseId)
       return {
         ...entry,
+        // M4 第 9 批（R102）：`price` 为折后价（与购买扣点同口径），`listPrice` 保留货架原价
+        price: vaultPriceWithBonusOf(entry.price, bonus),
+        listPrice: entry.price,
         item: base,
         fit: base ? bestHarmonyOf(base, masters) : 0
       }
@@ -419,9 +428,16 @@ export const actions = {
     this.saveData()
   },
 
+  /**
+   * 贡献点入账（周任务 / 驻扎 / 杀怪等奖励的统一入口）。
+   * 桂冈「贡献点获取」词条（`u_income_contribution`）在此乘 (1 + bonus) 后取整；
+   * 月俸折算的 90% 不经过这里（走 `salary.js`，由 `u_income_salary` 管），不双叠。
+   */
   gainContribution(points, { save = true } = {}) {
-    const n = Math.max(Math.floor(Number(points) || 0), 0)
-    if (!n) return 0
+    const base = Math.max(Math.floor(Number(points) || 0), 0)
+    if (!base) return 0
+    const bonus = Math.min(Math.max(Number(this.gangTraitBonusOf?.('u_income_contribution')) || 0, 0), 5)
+    const n = Math.max(base, Math.round(base * (1 + bonus)))
     this.faction.contribution = (Number(this.faction.contribution) || 0) + n
     this.faction.contributionTotal = (Number(this.faction.contributionTotal) || 0) + n
     if (save) this.saveData()
@@ -926,15 +942,16 @@ export const actions = {
     if (QI_ART_MAP[entry.artId]?.vaultLocked) {
       return { ok: false, message: '这本暂时不在飞鹰阁出售' }
     }
-    if (!this.spendContribution(entry.price)) {
-      return { ok: false, message: `贡献点不足（需要 ${entry.price}）` }
+    const price = vaultPriceWithBonusOf(entry.price, this.gangTraitBonusOf?.('u_shop_faction') || 0)
+    if (!this.spendContribution(price)) {
+      return { ok: false, message: `贡献点不足（需要 ${price}）` }
     }
     const result = this.learnQiArt(entry.artId, { save: false })
     entry.sold = true
     const name = QI_ART_MAP[entry.artId]?.name || entry.artId
-    this.pushFactionLog(`从飞鹰阁换得《${name}》，-${entry.price} 贡献点`)
+    this.pushFactionLog(`从飞鹰阁换得《${name}》，-${price} 贡献点`)
     this.saveData()
-    return { ok: true, artId: entry.artId, alreadyKnown: !!result.alreadyKnown, name }
+    return { ok: true, artId: entry.artId, alreadyKnown: !!result.alreadyKnown, name, price }
   },
 
   /**
@@ -948,15 +965,16 @@ export const actions = {
     if (!entry) return { ok: false, message: '这件已经换走了' }
     const base = itemById(entry.baseId)
     if (!base) return { ok: false, message: '这件货已经不在物品池里' }
-    if (!this.spendContribution(entry.price)) {
-      return { ok: false, message: `贡献点不足（需要 ${entry.price}）` }
+    const price = vaultPriceWithBonusOf(entry.price, this.gangTraitBonusOf?.('u_shop_faction') || 0)
+    if (!this.spendContribution(price)) {
+      return { ok: false, message: `贡献点不足（需要 ${price}）` }
     }
     const item = createItemInstance(base, { quality: rollItemQuality(rng), rng })
     this.gainItem(item, { save: false })
     entry.sold = true
-    this.pushFactionLog(`从飞鹰阁换得「${base.name}」，-${entry.price} 贡献点`)
+    this.pushFactionLog(`从飞鹰阁换得「${base.name}」，-${price} 贡献点`)
     this.saveData()
-    return { ok: true, item, name: base.name }
+    return { ok: true, item, name: base.name, price }
   },
 
   /**

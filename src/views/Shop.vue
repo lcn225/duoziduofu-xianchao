@@ -91,7 +91,7 @@
                 <tr v-for="chest in CHEST_TIERS" :key="chest.tier">
                   <td :class="chestTierColorClassOf(chest.tier)">{{ chest.name }}</td>
                   <td>{{ chest.material }}</td>
-                  <td>{{ chest.status === 'open' ? formatChestPrice(chest.tier) : '—' }}</td>
+                  <td>{{ chest.status === 'open' ? formatChestPrice(chest.tier, shopBonuses.chest) : '—' }}</td>
                   <td>
                     <n-text v-if="chest.status !== 'open'" depth="3">—</n-text>
                     <n-text
@@ -151,9 +151,9 @@
             </div>
             <div class="zone-body stack">
               <n-text depth="3" style="font-size: 12px">
-                买 1 一阶 = {{ formatSecular(EXCHANGE.buyRate) }}（3.8 金页子）；
+                买 1 一阶 = {{ formatSecular(exchangeBuyRate) }}（基准 3.8 金页子）；
                 卖 1 一阶 = {{ formatSecular(EXCHANGE.sellRate) }}（3.2 金页子）。
-                价差即手续费，按整一阶成交。
+                价差即手续费，按整一阶成交；「换汇优惠」只降买入价，最低降到卖价 320 为止。
               </n-text>
               <div class="row-actions">
                 <n-input-number
@@ -377,6 +377,7 @@
     formatSecular,
     formatSpiritual,
     formatStrategic,
+    buyRateWithBonusOf,
     maxSpiritualPurchase
   } from '../plugins/currency'
   import {
@@ -388,6 +389,7 @@
     formatChestPrice,
     formatMaidenPrice,
     maidenPoolOf,
+    maidenPriceOf,
     isChestUnlockedAt,
     sellPriceOf,
     sumRecycle
@@ -406,15 +408,23 @@
 
   /** P55-b：筑基前是凡女池、筑基后换成练气女修池（价格与货币跟着换） */
   const ascendedRealm = computed(() => playerStore.isAscendedRealm)
-  const MAIDEN = computed(() => maidenPoolOf(ascendedRealm.value))
-  const maidenPriceText = computed(() => formatMaidenPrice(ascendedRealm.value))
-  /** 十位总价——两档货币不同，按池子自己的格式显示 */
-  const maidenBulkText = computed(() =>
-    MAIDEN.value.currency === 'spiritual'
-      ? formatSpiritual(MAIDEN.value.price * 10)
-      : formatSecular(MAIDEN.value.price * 10)
+  /** 桂冈商店侧 4 条词条（M4 第 9 批）：宝匣折扣 / 侍妾折扣 / 回收价 / 换汇优惠 */
+  const shopBonuses = computed(
+    () => playerStore.shopTraitBonuses || { chest: 0, maiden: 0, sell: 0, exchange: 0 }
   )
+  const MAIDEN = computed(() => maidenPoolOf(ascendedRealm.value))
+  const maidenPrice = computed(() => maidenPriceOf(ascendedRealm.value, shopBonuses.value.maiden))
+  const maidenPriceText = computed(() =>
+    formatMaidenPrice(ascendedRealm.value, shopBonuses.value.maiden)
+  )
+  /** 十位总价——两档货币不同，按池子自己的格式显示 */
+  const maidenBulkText = computed(() => {
+    const total = maidenPrice.value * 10
+    return MAIDEN.value.currency === 'spiritual' ? formatSpiritual(total) : formatSecular(total)
+  })
   const EXCHANGE = SHOP_TUNING.exchange
+  /** 换汇买入价（只降买入、封顶卖价 320；见 currency.js `buyRateWithBonusOf`） */
+  const exchangeBuyRate = computed(() => buyRateWithBonusOf(shopBonuses.value.exchange))
   /** 内宅人数上限按大境界解锁（2026-10-31），真源在 store 的 `householdCap` */
   const HOUSEHOLD_CAP = computed(() => playerStore.householdCap)
 
@@ -423,9 +433,9 @@
   /** 跨层兑换：按整一阶成交，买 / 卖共用这个数量 */
   const exchangeCount = ref(1)
   const exchangeBuyCost = computed(
-    () => Math.max(Number(exchangeCount.value) || 0, 0) * EXCHANGE.buyRate
+    () => Math.max(Number(exchangeCount.value) || 0, 0) * exchangeBuyRate.value
   )
-  const maxBuy = computed(() => maxSpiritualPurchase(playerStore.currency))
+  const maxBuy = computed(() => maxSpiritualPurchase(playerStore.currency, shopBonuses.value.exchange))
 
   // ---------- 灵材五系定向兑换（三换二，2026-11-01；#38 就地应答 2026-12-23） ----------
   const exchangeTier = ref(1)
@@ -556,7 +566,7 @@
   const CHEST_BULK = 10
 
   const canAffordChest = (tier, count = 1) => {
-    const price = chestPriceOf(tier)
+    const price = chestPriceOf(tier, shopBonuses.value.chest)
     return price != null && (Number(playerStore.currency.spiritual) || 0) >= price * count
   }
 
@@ -598,7 +608,7 @@
     return (playerStore.items || [])
       .filter(item => SELLABLE_CATEGORIES.includes(item.category))
       .map(item => {
-        const price = sellPriceOf(item)
+        const price = sellPriceOf(item, shopBonuses.value.sell)
         const units = unitsOf(item)
         const isLocked = !!item.baseId && locked.includes(item.baseId)
         const isActive = !!activePetId && item.id === activePetId
@@ -705,7 +715,7 @@
     if (draws < count) message.warning(`内宅将满，本次只迎入 ${draws} 位`)
 
     const pool = MAIDEN.value
-    const cost = draws * pool.price
+    const cost = draws * maidenPrice.value
     const costText = pool.currency === 'spiritual' ? formatSpiritual(cost) : formatSecular(cost)
     if (!playerStore.spendCurrency(pool.currency, cost)) {
       const detail =

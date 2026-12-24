@@ -175,6 +175,18 @@ export const state = () => ({
 export const getters = {
   chestTotal() {
     return Object.values(this.chests || {}).reduce((sum, n) => sum + (Number(n) || 0), 0)
+  },
+  /**
+   * 桂冈商店侧 4 条词条（M4 第 9 批，R102）：宝匣折扣 / 侍妾折扣 / 回收价 / 换汇优惠。
+   * 纯读取转发 `gangTraitBonusOf`；UI 用它显示折后价，store 的结算走同一函数。
+   */
+  shopTraitBonuses() {
+    return {
+      chest: Number(this.gangTraitBonusOf?.('u_shop_chest')) || 0,
+      maiden: Number(this.gangTraitBonusOf?.('u_shop_maiden')) || 0,
+      sell: Number(this.gangTraitBonusOf?.('u_shop_sell')) || 0,
+      exchange: Number(this.gangTraitBonusOf?.('u_shop_exchange')) || 0
+    }
   }
 }
 
@@ -210,7 +222,8 @@ export const actions = {
    * @returns 纯函数 `secularToSpiritual` 的结果 { ok, currency, costSecular, gainedSpiritual }
    */
   exchangeSecularToSpiritual(count) {
-    const result = secularToSpiritualPure(this.currency, count)
+    const bonus = this.gangTraitBonusOf?.('u_shop_exchange') || 0
+    const result = secularToSpiritualPure(this.currency, count, bonus)
     if (!result.ok) return result
     this.currency = result.currency
     this.saveData()
@@ -860,7 +873,7 @@ export const actions = {
    * @returns {{ok:boolean, message?:string, count?:number, cost?:number}}
    */
   buyChest(tier, count = 1) {
-    const unit = chestPriceOf(tier)
+    const unit = chestPriceOf(tier, this.gangTraitBonusOf?.('u_shop_chest') || 0)
     if (unit == null) return { ok: false, message: '该阶宝匣暂不流通' }
     if (!isChestUnlockedAt(tier, this.level)) {
       return { ok: false, message: `需 ${chestUnlockLabelOf(tier)} 才能在坊市买这一阶宝匣` }
@@ -890,7 +903,9 @@ export const actions = {
     const recipe = Array.isArray(this.recipeLockedSpecies) ? this.recipeLockedSpecies : []
     return {
       lockedSpecies: [...new Set([...own, ...(recipe || [])])],
-      activePetId: this.activePet?.id || null
+      activePetId: this.activePet?.id || null,
+      // M4 第 9 批（R102）：桂冈回收价词条（`u_shop_sell`，0.085 = +8.5%）
+      sellBonus: this.gangTraitBonusOf?.('u_shop_sell') || 0
     }
   },
 
@@ -918,11 +933,12 @@ export const actions = {
   sellItem(id) {
     const item = (this.items || []).find(entry => entry.id === id)
     if (!item) return { ok: false, message: '物品不存在' }
-    if (!isSellable(item, this.recycleOptions())) {
+    const opts = this.recycleOptions()
+    if (!isSellable(item, opts)) {
       return { ok: false, message: '该物品不可出售（装备中 / 已锁定 / 非回收品类）' }
     }
     const units = unitsOf(item)
-    const price = sellPriceOf(item) * units
+    const price = sellPriceOf(item, opts.sellBonus || 0) * units
     this.items = this.items.filter(entry => entry.id !== id)
     this.currency = addCurrency(this.currency, 'spiritual', price)
     this.saveData()

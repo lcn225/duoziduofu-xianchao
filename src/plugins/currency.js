@@ -255,20 +255,35 @@ export const referenceDaZiValue = currency => {
 
 // ---------- 跨层兑换（凡俗 ↔ 修仙，手动、整一阶成交） ----------
 
+/**
+ * 买 1 一阶的手续费价（大子）：基准 380（3.8 金页子）。
+ *
+ * `bonus` = 桂冈「换汇优惠」词条（`u_shop_exchange`）：
+ *   **只降买入价，且不低于卖出价 320**（2026-12-24 拍板）——
+ *   `max(320, round(380 × (1 − bonus)))`。
+ *   这样 b ≤ 15.8% 时越买越便宜，再高封顶在 320（与卖价同价，不赚不亏）；
+ *   永不出现「买进再卖出净赚」的套利环。缺省 0 与旧价逐位一致。
+ */
+export const buyRateWithBonusOf = (bonus = 0) => {
+  const b = Math.min(Math.max(Number(bonus) || 0, 0), 0.9)
+  const discounted = Math.round(DENOMINATION.secularPerSpiritualBuy * (1 - b))
+  return Math.max(DENOMINATION.secularPerSpiritualSell, discounted)
+}
+
 /** 当前凡俗层最多能买几枚一阶灵石（向下取整） */
-export const maxSpiritualPurchase = currency =>
-  Math.floor(amountOf(currency, 'secular') / DENOMINATION.secularPerSpiritualBuy)
+export const maxSpiritualPurchase = (currency, bonus = 0) =>
+  Math.floor(amountOf(currency, 'secular') / buyRateWithBonusOf(bonus))
 
 /**
- * 买一阶：扣 `count × 380` 大子、`spiritual += count`。
+ * 买一阶：扣 `count × buyRateWithBonusOf(bonus)` 大子、`spiritual += count`。
  * 只要有一枚买不起就整笔拒绝（不出现「扣了钱到账 0」）。
  *
  * @returns {{ ok:boolean, currency:object, costSecular:number, gainedSpiritual:number }}
  */
-export const secularToSpiritual = (currency, count) => {
+export const secularToSpiritual = (currency, count, bonus = 0) => {
   const out = normalizeCurrency(currency)
   const wanted = Math.max(Math.floor(num(count)), 0)
-  const cost = wanted * DENOMINATION.secularPerSpiritualBuy
+  const cost = wanted * buyRateWithBonusOf(bonus)
   if (!wanted || !canAfford(out, 'secular', cost)) {
     return { ok: false, currency: out, costSecular: cost, gainedSpiritual: 0 }
   }

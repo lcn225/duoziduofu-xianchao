@@ -142,6 +142,31 @@ import {
   probabilitiesOfTable,
   resolveCoreBigEvent
 } from '../src/plugins/explorationExpect.js'
+import {
+  chestPriceOf,
+  formatChestPrice,
+  formatMaidenPrice,
+  maidenPriceOf,
+  sellPriceOf,
+  sumRecycle
+} from '../src/plugins/shop.js'
+import {
+  buyRateWithBonusOf,
+  maxSpiritualPurchase,
+  secularToSpiritual,
+  spiritualToSecular
+} from '../src/plugins/currency.js'
+import { vaultPriceWithBonusOf } from '../src/plugins/faction.js'
+import {
+  state as invState,
+  getters as invGetters,
+  actions as invActions
+} from '../src/stores/modules/inventory.js'
+import {
+  getters as factionGetters,
+  actions as factionActions
+} from '../src/stores/modules/faction.js'
+import { actions as salaryActions } from '../src/stores/modules/salary.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let failures = 0
@@ -2044,6 +2069,266 @@ check(
     /taxMonthlyStone1Of\(e, offspringCount, bonus\)/.test(estateStoreSrc8)
   ],
   [true, 1, 1, true, true, true, true, true, true]
+)
+
+// ================= 十h、M4 第 9 批：商店 / 俸禄 B 7 条（2026-12-24，R102）=================
+const M4_B9_IDS = [
+  'u_shop_chest',
+  'u_shop_maiden',
+  'u_shop_sell',
+  'u_shop_exchange',
+  'u_shop_faction',
+  'u_income_salary',
+  'u_income_contribution'
+]
+const b9Meta = M4_B9_IDS.map(id => USEFUL_BY_ID[id])
+check(
+  'M4-9·七通道元数据：全为 B 级 gang / softCap / pct / dir=1，cap 0.3/0.3/0.5/0.3/0.3/1/1',
+  [
+    b9Meta.every(
+      x => x && x.cost === 'B' && x.target === 'gang' && x.softCap === true && x.unit === 'pct' && x.dir === 1
+    ),
+    b9Meta.map(x => x.cap),
+    b9Meta.map(x => x.m)
+  ],
+  [
+    true,
+    [0.3, 0.3, 0.5, 0.3, 0.3, 1, 1],
+    [0.005, 0.005, 0.01, 0.005, 0.005, 0.02, 0.02]
+  ]
+)
+const gangB9 = summarizeGangRobbedTraitsOf(
+  robRecs(M4_B9_IDS.map(id => [id, 20])),
+  { realmTier: 'qi' }
+).channels
+check(
+  'M4-9·桂冈侧软上限：20 条各自收敛（8.5×4 / 16.5 / 33.0×2%）',
+  M4_B9_IDS.map(id => p1(gangB9[id].value)),
+  [8.5, 8.5, 16.5, 8.5, 8.5, 33.0, 33.0]
+)
+check(
+  'M4-9·宝匣折扣 chestPriceOf：无折扣 14,800 / +8.5% → 13,542 / 三阶 −30% → 140,000 / 超界夹 90% → 1,480 / 6 阶仍 null',
+  [
+    chestPriceOf(1),
+    chestPriceOf(1, 0.085),
+    chestPriceOf(3, 0.3),
+    chestPriceOf(1, 5),
+    chestPriceOf(6, 0.1),
+    formatChestPrice(2, 0.085)
+  ],
+  [14800, 13542, 140000, 1480, null, '406 二阶 26 一阶']
+)
+check(
+  'M4-9·侍妾折扣 maidenPriceOf：凡女 2,000 → +8.5% 1,830；女修 600 → −30% 420；文案同折后价',
+  [
+    maidenPriceOf(false),
+    maidenPriceOf(false, 0.085),
+    maidenPriceOf(true, 0.3),
+    formatMaidenPrice(false, 0.085),
+    formatMaidenPrice(true, 0.3)
+  ],
+  [2000, 1830, 420, '18 金页子 30 大子', '4 二阶 20 一阶']
+)
+const recycleFixtures9 = [
+  { id: 's1', category: '灵植', tier: 2, baseId: 'herb_x', count: 2 },
+  { id: 's2', category: '灵器', tier: 3, baseId: 'art_x' }
+]
+check(
+  'M4-9·回收价 sellPriceOf：默认不变（2 / 7 / 29）；+50% → 二阶 11、三阶 43；sumRecycle 同口径',
+  [
+    sellPriceOf({ tier: 1 }),
+    sellPriceOf({ tier: 2 }),
+    sellPriceOf({ tier: 3 }),
+    sellPriceOf({ tier: 2 }, 0.5),
+    sellPriceOf({ tier: 3 }, 0.5),
+    sellPriceOf({ tier: 99 }, 0.5),
+    sumRecycle(recycleFixtures9, {}).total,
+    sumRecycle(recycleFixtures9, { sellBonus: 0.5 }).total,
+    sumRecycle(recycleFixtures9, { sellBonus: 0.5 }).count
+  ],
+  [2, 7, 29, 11, 43, null, 43, 65, 3]
+)
+check(
+  'M4-9·换汇优惠 buyRateWithBonusOf：380 / +8.5% 348 / 15.79% 封顶 320 / −30% 仍 320 / 超界夹 320',
+  [
+    buyRateWithBonusOf(),
+    buyRateWithBonusOf(0.085),
+    buyRateWithBonusOf(0.1579),
+    buyRateWithBonusOf(0.3),
+    buyRateWithBonusOf(9),
+    maxSpiritualPurchase({ secular: 1000, spiritual: 0 }, 0.3)
+  ],
+  [380, 348, 320, 320, 320, 3]
+)
+const buyOk9 = secularToSpiritual({ secular: 1000, spiritual: 0 }, 3, 0.3)
+const buyShort9 = secularToSpiritual({ secular: 959, spiritual: 0 }, 3, 0.3)
+const sellKeep9 = spiritualToSecular({ secular: 0, spiritual: 1 }, 1)
+check(
+  'M4-9·换汇结算：买 3 枚 −30% 扣 960（封顶 320/枚）得 3 枚；959 买不起整笔拒；卖价 320 不随折扣变',
+  [
+    [buyOk9.ok, buyOk9.costSecular, buyOk9.gainedSpiritual, buyOk9.currency.secular],
+    [buyShort9.ok, buyShort9.costSecular],
+    [sellKeep9.ok, sellKeep9.gainedSecular]
+  ],
+  [[true, 960, 3, 40], [false, 960], [true, 320]]
+)
+check(
+  'M4-9·飞鹰阁折后价 vaultPriceWithBonusOf：250 / +8.5% 229 / −30% 140·82 / 下限 1 / 0 仍 0',
+  [
+    vaultPriceWithBonusOf(250, 0),
+    vaultPriceWithBonusOf(250, 0.085),
+    vaultPriceWithBonusOf(200, 0.3),
+    vaultPriceWithBonusOf(117, 0.3),
+    vaultPriceWithBonusOf(1, 0.9),
+    vaultPriceWithBonusOf(0, 0.5)
+  ],
+  [250, 229, 140, 82, 1, 0]
+)
+const mockGangBag9 = map => ({ gangTraitBonusOf: id => Number(map[id]) || 0 })
+check(
+  'M4-9·inventory getter shopTraitBonuses：4 条通道一次读出，缺省全 0',
+  [
+    invGetters.shopTraitBonuses.call(mockGangBag9({})),
+    invGetters.shopTraitBonuses.call(
+      mockGangBag9({ u_shop_chest: 0.085, u_shop_maiden: 0.05, u_shop_sell: 0.2, u_shop_exchange: 0.1 })
+    )
+  ],
+  [
+    { chest: 0, maiden: 0, sell: 0, exchange: 0 },
+    { chest: 0.085, maiden: 0.05, sell: 0.2, exchange: 0.1 }
+  ]
+)
+const mkInv9 = map => {
+  const s = {
+    ...invState(),
+    ...invGetters,
+    ...invActions,
+    gangTraitBonusOf: id => Number(map[id]) || 0,
+    level: 30,
+    activePet: null,
+    saveData() {}
+  }
+  s.currency.spiritual = 1e6
+  s.currency.secular = 1000
+  return s
+}
+const invBase9 = mkInv9({})
+const invBonus9 = mkInv9({ u_shop_chest: 0.085, u_shop_sell: 0.5, u_shop_exchange: 0.3 })
+invBase9.items = recycleFixtures9.map(x => ({ ...x }))
+invBonus9.items = recycleFixtures9.map(x => ({ ...x }))
+const chestBase9 = invBase9.buyChest(1, 1)
+const chestBonus9 = invBonus9.buyChest(1, 1)
+const sellOne9 = invBonus9.sellItem('s1')
+const exch9 = invBase9.exchangeSecularToSpiritual(1)
+const exchBonus9 = invBonus9.exchangeSecularToSpiritual(1)
+check(
+  'M4-9·inventory 结算：宝匣 14,800 → 13,542；单卖 2 阶堆 +50% 得 22；换汇 1 枚 380 → 320',
+  [
+    [chestBase9.ok, chestBase9.cost],
+    [chestBonus9.ok, chestBonus9.cost],
+    [sellOne9.ok, sellOne9.price, sellOne9.units],
+    [exch9.ok, exch9.costSecular],
+    [exchBonus9.ok, exchBonus9.costSecular]
+  ],
+  [
+    [true, 14800],
+    [true, 13542],
+    [true, 22, 2],
+    [true, 380],
+    [true, 320]
+  ]
+)
+const facBase9 = { faction: { contribution: 10, contributionTotal: 10, withdrawable: 0 }, ...mockGangBag9({}), saveData() {} }
+const facBonus9 = {
+  faction: { contribution: 10, contributionTotal: 10, withdrawable: 0 },
+  ...mockGangBag9({ u_income_contribution: 0.5 }),
+  saveData() {}
+}
+const facGainBase9 = factionActions.gainContribution.call(facBase9, 30)
+const facGainBonus9 = factionActions.gainContribution.call(facBonus9, 30)
+check(
+  'M4-9·贡献点获取 gainContribution：30 → 30（10→40）；+50% → 45（10→55），累计同步',
+  [
+    [facGainBase9, facBase9.faction.contribution, facBase9.faction.contributionTotal],
+    [facGainBonus9, facBonus9.faction.contribution, facBonus9.faction.contributionTotal]
+  ],
+  [[30, 40, 40], [45, 55, 55]]
+)
+const vaultViewMock9 = {
+  faction: {
+    vault: {
+      arts: [{ id: 'a1', artId: '__none__', price: 250, sold: false }],
+      goods: [{ id: 'g1', baseId: '__none__', tier: 1, category: '灵器', price: 117, sold: false }]
+    }
+  },
+  practice: { qiArts: { known: {} } },
+  gangTraitBonusOf: id => (id === 'u_shop_faction' ? 0.3 : 0)
+}
+const vaultArts9 = factionGetters.vaultArtsView.call(vaultViewMock9)
+const vaultGoods9 = factionGetters.vaultGoodsView.call(vaultViewMock9)
+check(
+  'M4-9·飞鹰阁视图折后：功法 250 → 175（listPrice 250），物资 117 → 82（listPrice 117）',
+  [
+    [vaultArts9[0].price, vaultArts9[0].listPrice],
+    [vaultGoods9[0].price, vaultGoods9[0].listPrice]
+  ],
+  [[175, 250], [82, 117]]
+)
+const mkSalary9 = bonus => ({
+  isNewPlayer: false,
+  lastSalaryMonth: 0,
+  level: 1,
+  faction: { contribution: 0, contributionTotal: 0, withdrawable: 0 },
+  salaryRank: { name: '下柱', stone2PerMonth: 833 },
+  gangTraitBonusOf: id => (id === 'u_income_salary' ? bonus : 0),
+  clockGameTime: 0,
+  estate: {},
+  saveData() {},
+  pushFactionLog() {}
+})
+const salBase9 = mkSalary9(0)
+const salBonus9 = mkSalary9(0.5)
+const salBaseRes9 = salaryActions.paySalaryUpTo.call(salBase9, 86400 * 30)
+const salBonusRes9 = salaryActions.paySalaryUpTo.call(salBonus9, 86400 * 30)
+check(
+  'M4-9·月俸 paySalaryUpTo：下柱 833 → 750 点 + 83 提现；+50% 整份抬到 1250 → 1125 点 + 125 提现',
+  [
+    [salBaseRes9.points, salBaseRes9.withdrawStone2, salBase9.faction.contribution, salBase9.faction.contributionTotal],
+    [salBonusRes9.points, salBonusRes9.withdrawStone2, salBonus9.faction.contribution, salBonus9.faction.contributionTotal, salBonus9.faction.withdrawable]
+  ],
+  [[750, 83, 750, 750], [1125, 125, 1125, 1125, 125]]
+)
+const shopPluginSrc9 = readFileSync(join(root, 'src/plugins/shop.js'), 'utf8')
+const currencySrc9 = readFileSync(join(root, 'src/plugins/currency.js'), 'utf8')
+const factionPluginSrc9 = readFileSync(join(root, 'src/plugins/faction.js'), 'utf8')
+const invStoreSrc9 = readFileSync(join(root, 'src/stores/modules/inventory.js'), 'utf8')
+const facStoreSrc9 = readFileSync(join(root, 'src/stores/modules/faction.js'), 'utf8')
+const salStoreSrc9 = readFileSync(join(root, 'src/stores/modules/salary.js'), 'utf8')
+const shopViewSrc9 = readFileSync(join(root, 'src/views/Shop.vue'), 'utf8')
+check(
+  'M4-9·接线：纯函数带可选参数，7 条通道在 store 各就各位，Shop.vue 折后价同口径',
+  [
+    /chestPriceOf = \(tier, discount = 0\)/.test(shopPluginSrc9),
+    /maidenPriceOf = \(ascended = false, discount = 0\)/.test(shopPluginSrc9),
+    /sellPriceOf = \(item, bonus = 0\)/.test(shopPluginSrc9),
+    /opts\.sellBonus/.test(shopPluginSrc9),
+    /buyRateWithBonusOf = \(bonus = 0\)/.test(currencySrc9),
+    /secularToSpiritual = \(currency, count, bonus = 0\)/.test(currencySrc9),
+    /spiritualToSecular = \(currency, count\)/.test(currencySrc9),
+    /vaultPriceWithBonusOf = \(price, bonus = 0\)/.test(factionPluginSrc9),
+    invStoreSrc9.includes(`gangTraitBonusOf?.('u_shop_chest')`),
+    invStoreSrc9.includes(`gangTraitBonusOf?.('u_shop_exchange')`),
+    /sellBonus: this\.gangTraitBonusOf\?\.\('u_shop_sell'\)/.test(invStoreSrc9),
+    /shopTraitBonuses\(\)/.test(invStoreSrc9),
+    (facStoreSrc9.match(/gangTraitBonusOf\?\.\('u_shop_faction'\)/g) || []).length,
+    facStoreSrc9.includes(`gangTraitBonusOf?.('u_income_contribution')`),
+    salStoreSrc9.includes(`gangTraitBonusOf?.('u_income_salary')`),
+    /shopBonuses\.chest/.test(shopViewSrc9),
+    /sellPriceOf\(item, shopBonuses\.value\.sell\)/.test(shopViewSrc9),
+    /maidenPriceOf\(ascendedRealm\.value, shopBonuses\.value\.maiden\)/.test(shopViewSrc9),
+    /buyRateWithBonusOf\(shopBonuses\.value\.exchange\)/.test(shopViewSrc9)
+  ],
+  [true, true, true, true, true, true, true, true, true, true, true, true, 4, true, true, true, true, true, true]
 )
 
 // ================= 十一、静态扫描 =================
