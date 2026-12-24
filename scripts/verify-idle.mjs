@@ -454,6 +454,19 @@ checkTrue('无字石碑只给心法', QI_ART_MAP[steleFrag.artId].category === '
 check('功法残页文案', formatRewardSummary([steleFrag]), `《${steleFrag.name}》残页 +1`)
 const heartPool = artDropPoolOf(ART_DROP_KIND.heartFragment, 6)
 check('心法池按练气段取 T1+T2', heartPool.length > 0 && heartPool.every(id => QI_ART_MAP[id].tier <= 2), true)
+// 通用开关（2026-12-24 补漏）：带 vaultLocked 的功法不进任何掉落池。
+// 12-06《同源归一真经》只挡了飞鹰阁，漏了残页池 ⇒ 筑基段探索仍能凑残页到金丹。
+const lockProbe = Object.values(QI_ART_MAP).find(a => a.tier === 3 && a.category === '心法')
+check('存在 T3 心法探针', !!lockProbe, true)
+check('探针解锁时在筑基段心法池', artDropPoolOf(ART_DROP_KIND.heartFragment, 15).includes(lockProbe.id), true)
+lockProbe.vaultLocked = true
+try {
+  check('带 vaultLocked 的功法不进筑基段心法池', artDropPoolOf(ART_DROP_KIND.heartFragment, 15).includes(lockProbe.id), false)
+  check('带 vaultLocked 的功法不进金丹段心法池', artDropPoolOf(ART_DROP_KIND.heartFragment, 25).includes(lockProbe.id), false)
+} finally {
+  delete lockProbe.vaultLocked
+}
+check('摘锁后恢复入池', artDropPoolOf(ART_DROP_KIND.heartFragment, 15).includes(lockProbe.id), true)
 const steleDone = rollExploreEvent({
   location: L3,
   eventId: 'cg_stele',

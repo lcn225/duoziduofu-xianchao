@@ -78,6 +78,10 @@ export const artDropPoolOf = (kind = ART_DROP_KIND.heartFragment, playerLevel = 
   const band = tierBandOf(playerLevel)
   const tiers = [band.low, band.high]
   return QI_ARTS.filter(art => {
+    // 通用开关：带 `vaultLocked` 的功法不进任何掉落池。
+    // 2026-12-06《同源归一真经》只挡了飞鹰阁（`rollVaultArts` + `buyVaultArt`），
+    // 漏了本池 ⇒ 筑基段探索仍能凑心法残页到金丹；2026-12-24 补上。
+    if (art.vaultLocked) return false
     if (!tiers.includes(art.tier)) return false
     return kind === ART_DROP_KIND.heartFragment
       ? art.category === '心法'
