@@ -62,7 +62,10 @@
     forge: 'forge',
     sleep: 'sleep',
     idle: 'practice',
-    evening: 'evening'
+    evening: 'evening',
+    // 2026-12-24：四艺页（Arts.vue）直接按艺名播片（P27 遗留的炼丹 / 制符入口）
+    alchemy: 'alchemy',
+    talisman: 'talisman'
   }
 
   const LABELS = {
@@ -74,7 +77,9 @@
     forge: '炼器',
     sleep: '睡觉',
     idle: '候工',
-    evening: '妻妾互动'
+    evening: '妻妾互动',
+    alchemy: '炼丹',
+    talisman: '制符'
   }
 
   const animKey = computed(() => props.animKind || KIND_MAP[props.kind])

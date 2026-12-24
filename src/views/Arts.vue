@@ -36,6 +36,10 @@
               :description="`${view.label}尚未入门 —— 在对应的探索图累计遭遇 30 个事件会送《入门心得》，也可以在飞鹰阁每周换 1 本（已攒 ${view.fragments} 张残页）`"
             />
             <n-space v-else vertical :size="14">
+              <!-- 2026-12-24：P27 遗留的炼丹 / 制符动画入口（炼阵暂无素材不显示） -->
+              <div v-if="ART_ANIM[view.art]" class="art-stage">
+                <DayAnimation :kind="ART_ANIM[view.art]" :height="180" />
+              </div>
               <!-- 状态行 -->
               <n-space align="center" :size="10" wrap>
                 <n-checkbox
@@ -237,6 +241,10 @@
     planMaterialsOf
   } from '../plugins/arts.js'
   import { itemById } from '../plugins/items.js'
+  import DayAnimation from '../components/DayAnimation.vue'
+
+  /** 有专片可直接播的艺（炼阵暂无素材，不显示占位）；键 = 艺，值 = 动画 kind */
+  const ART_ANIM = { forge: 'forge', alchemy: 'alchemy', talisman: 'talisman' }
 
   const playerStore = usePlayerStore()
 
@@ -368,6 +376,12 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px 10px;
+  }
+
+  .art-stage {
+    display: flex;
+    justify-content: center;
+    width: 100%;
   }
 
   /* 图鉴卡片：自适应列宽（n-grid 的响应式断点在这里没生效，用 CSS Grid 更稳） */
