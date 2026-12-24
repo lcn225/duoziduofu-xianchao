@@ -53,8 +53,15 @@
           </n-grid>
         </n-card>
 
-        <!-- 探索中：状态 + 流水账 -->
+        <!-- 探索中：场景 + 状态 + 流水账 -->
         <template v-else>
+          <!-- 2026-12-25 补动画：探索场景接入（P28.2 横版卷轴）。
+               纯表现层，不读不写结算：长岭乡远景 / 近景滚动 + 练气走路（walk-alpha.webm）；
+               切页随组件销毁停，后台由 ExploreScene 自己暂停（不补播）；叙事弹窗弹出时停背景。 -->
+          <n-card :bordered="false" class="scene-card">
+            <ExploreScene :scene-height="sceneHeight" :paused="!!narrative" />
+          </n-card>
+
           <n-card title="正在探索" :bordered="false">
             <n-space vertical size="large">
               <n-descriptions :column="descColumns" label-placement="left" bordered>
@@ -173,6 +180,7 @@
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import { usePlayerStore } from '../stores/player'
+  import ExploreScene from '../components/ExploreScene.vue'
   import { getRealmName } from '../plugins/realm'
   import { locations } from '../plugins/locations'
   import {
@@ -198,10 +206,13 @@
    */
   const descColumns = ref(3)
   const gridCols = ref(2)
+  /** 探索场景高度（窄屏收矮一点，别让手机首屏全是场景） */
+  const sceneHeight = ref(260)
   const syncColumns = () => {
     const w = typeof window === 'undefined' ? 1200 : window.innerWidth
     descColumns.value = w < 640 ? 1 : w < 960 ? 2 : 3
     gridCols.value = w < 720 ? 1 : 2
+    sceneHeight.value = w < 640 ? 200 : 260
   }
   syncColumns()
   onMounted(() => window.addEventListener('resize', syncColumns))
