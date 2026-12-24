@@ -57,9 +57,12 @@
         <template v-else>
           <!-- 2026-12-25 补动画：探索场景接入（P28.2 横版卷轴）。
                纯表现层，不读不写结算：长岭乡远景 / 近景滚动 + 练气走路（walk-alpha.webm）；
+               参数全部沿用 #/animtest 调好的默认值（场景高 260 / 人物高 110 / 脚底离地 13% /
+               远景 18 px/s / 近景 60 px/s），**不再按屏宽改场景高**——只缩场景不缩人物会让
+               人物占比变大、地面滚动相对变快（2026-12-25 修复）。
                切页随组件销毁停，后台由 ExploreScene 自己暂停（不补播）；叙事弹窗弹出时停背景。 -->
           <n-card :bordered="false" class="scene-card">
-            <ExploreScene :scene-height="sceneHeight" :paused="!!narrative" />
+            <ExploreScene :paused="!!narrative" />
           </n-card>
 
           <n-card title="正在探索" :bordered="false">
@@ -206,13 +209,10 @@
    */
   const descColumns = ref(3)
   const gridCols = ref(2)
-  /** 探索场景高度（窄屏收矮一点，别让手机首屏全是场景） */
-  const sceneHeight = ref(260)
   const syncColumns = () => {
     const w = typeof window === 'undefined' ? 1200 : window.innerWidth
     descColumns.value = w < 640 ? 1 : w < 960 ? 2 : 3
     gridCols.value = w < 720 ? 1 : 2
-    sceneHeight.value = w < 640 ? 200 : 260
   }
   syncColumns()
   onMounted(() => window.addEventListener('resize', syncColumns))
