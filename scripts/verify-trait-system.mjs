@@ -98,6 +98,7 @@ import { formatFallText } from '../src/plugins/notice.js'
 import { spiritPerSecondOf } from '../src/plugins/harmony.js'
 import { ARTS, TUNING as ARTS_TUNING } from '../src/plugins/arts.js'
 import { createDayState, stepDay } from '../src/plugins/dayLoop.js'
+import { advanceEstateDay, createEstateState, ESTATE_TUNING, storageCapOf } from '../src/plugins/estate.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let failures = 0
@@ -1340,6 +1341,111 @@ check(
     /\(1 - artStaminaSave\)/.test(dayLoopPluginSrc4)
   ],
   [3, true, true, true, true, true]
+)
+
+// ================= 十e、M4 第 5 批：乡间 A + 桂冈自身 A 4 条（2026-12-24，R97）=================
+const M4_B5_IDS = ['u_estate_growth', 'u_estate_overflow', 'u_estate_storage', 'u_sleep_restore']
+check(
+  'M4-5·四通道元数据：全为 A 级 pct / gang / softCap（cap 0.5/0.5/1/1，m 0.01/0.01/0.02/0.02）',
+  [
+    M4_B5_IDS.every(id => {
+      const e = USEFUL_BY_ID[id]
+      return e && e.channel === id && e.target === 'gang' && e.cost === 'A' &&
+        e.unit === 'pct' && e.dir === 1 && e.softCap === true
+    }),
+    M4_B5_IDS.map(id => USEFUL_BY_ID[id].cap),
+    M4_B5_IDS.map(id => USEFUL_BY_ID[id].m)
+  ],
+  [true, [0.5, 0.5, 1, 1], [0.01, 0.01, 0.02, 0.02]]
+)
+const gangB5 = summarizeGangRobbedTraitsOf(
+  robRecs(M4_B5_IDS.map(id => [id, 20])),
+  { realmTier: 'qi' }
+).channels
+check(
+  'M4-5·桂冈侧软上限：20 条各自独立按自己 cap 收敛（16.5 / 16.5 / 33.0 / 33.0%）',
+  M4_B5_IDS.map(id => p1(gangB5[id].value)),
+  [16.5, 16.5, 33.0, 33.0]
+)
+check(
+  'M4-5·storageCapOf：缺省 500 / 2% → 510 / 5.82% → 529 / 超界夹 1000 / NaN 回落 500',
+  [storageCapOf(), storageCapOf(0.02), storageCapOf(0.0582), storageCapOf(9), storageCapOf(Number.NaN)],
+  [500, 510, 529, 1000, 500]
+)
+const DAY5 = 86400
+const estateBase5 = () => ({
+  ...createEstateState(),
+  buildings: { manor: 1, market: 1 },
+  storage: { grain: 520, herb: 0, ore: 0 },
+  villagers: 4000,
+  lastDay: -1
+})
+const sellBase5 = advanceEstateDay(estateBase5(), { midnight: DAY5, stones: 1e6 })
+const sellCap5 = advanceEstateDay(estateBase5(), { midnight: DAY5, stones: 1e6, estateStorageBonus: 0.02 })
+const sellPrice5 = advanceEstateDay(estateBase5(), { midnight: DAY5, stones: 1e6, estateOverflowBonus: 0.1 })
+check(
+  'M4-5·封地仓容：库存 520，cap 500 → 溢出 20；+2% 仓容 cap 510 → 仅溢出 10',
+  [sellBase5.state.storage.grain, sellBase5.overflowGains.grain, sellCap5.state.storage.grain, sellCap5.overflowGains.grain],
+  [500, 20, 510, 10]
+)
+check(
+  'M4-5·溢出回收价：base 20×0.9=18；+10% 回收价 20×0.99=19',
+  [sellBase5.gains.overflowStone1, sellPrice5.gains.overflowStone1],
+  [18, 19]
+)
+const growBase5 = advanceEstateDay(
+  { ...createEstateState(), buildings: { manor: 2 }, villagers: 4000, lastDay: -1 },
+  { midnight: DAY5, stones: 1e6 }
+)
+const growBonus5 = advanceEstateDay(
+  { ...createEstateState(), buildings: { manor: 2 }, villagers: 4000, lastDay: -1 },
+  { midnight: DAY5, stones: 1e6, estateGrowthBonus: 0.1 }
+)
+check(
+  'M4-5·村民增长：日增率按 (1 + bonus) 抬高（4000 人，+10% 词条 → 增量 ×1.1）',
+  r6((growBonus5.state.villagers - 4000) / (growBase5.state.villagers - 4000)),
+  1.1
+)
+const H5 = 3600
+const T05 = 3 * 24 * H5 + 20 * H5
+const sleepCtx5 = { stamina: 0, staminaMax: 145, idleWifeCount: 0 }
+const sleepBase5 = stepDay(createDayState({ nowSeconds: T05, patrolHours: 2 }), T05 + H5, sleepCtx5)
+const sleepBonus5 = stepDay(createDayState({ nowSeconds: T05, patrolHours: 2 }), T05 + H5, {
+  ...sleepCtx5,
+  sleepRestoreBonus: 0.1
+})
+const sleepCap5 = stepDay(createDayState({ nowSeconds: T05, patrolHours: 2 }), T05 + H5, {
+  ...sleepCtx5,
+  sleepRestoreBonus: 9
+})
+check(
+  'M4-5·stepDay 睡眠恢复：145/4 = 36.25/时；+10% → 39.875/时；超界夹 100% → 72.5/时',
+  [
+    sleepBase5.slices[0].kind,
+    r6(sleepBase5.slices[0].staminaDelta),
+    r6(sleepBonus5.slices[0].staminaDelta),
+    r6(sleepCap5.slices[0].staminaDelta)
+  ],
+  ['sleep', 36.25, 39.875, 72.5]
+)
+const estatePluginSrc5 = readFileSync(join(root, 'src/plugins/estate.js'), 'utf8')
+const estateStoreSrc5 = readFileSync(join(root, 'src/stores/modules/estate.js'), 'utf8')
+const dayLoopPluginSrc5 = readFileSync(join(root, 'src/plugins/dayLoop.js'), 'utf8')
+const dayLoopStoreSrc5 = readFileSync(join(root, 'src/stores/modules/dayLoop.js'), 'utf8')
+check(
+  'M4-5·接线：estate 三通道单日/离地块/面板同组 getter；dayLoop 睡眠恢复传参并乘 (1 + bonus)',
+  [
+    /export const storageCapOf/.test(estatePluginSrc5),
+    /\(1 \+ clamp\(num\(estateGrowthBonus\), 0, 1\)\)/.test(estatePluginSrc5),
+    /\(1 \+ clamp\(num\(estateOverflowBonus\), 0, 1\)\)/.test(estatePluginSrc5),
+    M4_B5_IDS.slice(0, 3).every(id => estateStoreSrc5.includes(`gangTraitBonusOf?.('${id}')`)),
+    /\.\.\.\(this\.estateTraitBonuses \|\| \{\}\)/.test(estateStoreSrc5),
+    /const traitBonuses = this\.estateTraitBonuses \|\| \{\}/.test(estateStoreSrc5),
+    /\.\.\.traitBonuses/.test(estateStoreSrc5),
+    /\(1 \+ sleepRestoreBonus\)/.test(dayLoopPluginSrc5),
+    /sleepRestoreBonus: this\.gangTraitBonusOf\?\.\('u_sleep_restore'\)/.test(dayLoopStoreSrc5)
+  ],
+  [true, true, true, true, true, true, true, true, true]
 )
 
 // ================= 十一、静态扫描 =================

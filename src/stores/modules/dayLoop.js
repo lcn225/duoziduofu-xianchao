@@ -270,7 +270,9 @@ export const actions = {
       idleWifeCount,
       // 词条 v2 · M4 第 4 批：桂冈抢来的百艺精力 / 体力节省（无词条恒 0，旧行为不变）
       artFocusSave: this.gangTraitBonusOf?.('u_art_focus') || 0,
-      artStaminaSave: this.gangTraitBonusOf?.('u_art_stamina') || 0
+      artStaminaSave: this.gangTraitBonusOf?.('u_art_stamina') || 0,
+      // 词条 v2 · M4 第 5 批：桂冈抢来的睡眠恢复加成（无词条恒 0，旧行为不变）
+      sleepRestoreBonus: this.gangTraitBonusOf?.('u_sleep_restore') || 0
     })
 
     this.dayLoop = r.state

@@ -674,6 +674,13 @@ export const villagerCapOf = manorLevel => {
   return num(levels[level], levels[5])
 }
 
+/**
+ * 中间产物仓上限（词条 v2 · M4 第 5 批：桂冈 `u_estate_storage` 按百分比抬高，cap 100%）。
+ * 向下取整保证面板与溢出日志都是整数；缺省 / 无词条时恒等于 `ESTATE_TUNING.storageCap`。
+ */
+export const storageCapOf = (bonus = 0) =>
+  Math.floor(ESTATE_TUNING.storageCap * (1 + clamp(num(bonus), 0, 1)))
+
 /** 总人口 = 村民 + 活着的子嗣（子嗣数由 store 传入） */
 export const totalPopulationOf = (state, offspringCount = 0) =>
   Math.max(num(state?.villagers, ESTATE_TUNING.villagers), 0) + Math.max(num(offspringCount), 0)
@@ -1194,13 +1201,16 @@ const finishBuilding = (state, id, job, building, settledDay, out) => {
  *
  * @param {object} state 封地状态（默认不改原对象；`clone:false` 时**原地改**）
  * @param {{midnight?:number, patrolHours?:number, stones?:number, offspringCount?:number,
- *          realmTier?:string, bagItems?:Array, autoRecipes?:object, clone?:boolean}} ctx
+ *          realmTier?:string, bagItems?:Array, autoRecipes?:object, clone?:boolean,
+ *          estateGrowthBonus?:number, estateOverflowBonus?:number, estateStorageBonus?:number}} ctx
  *   `patrolHours` = 那一天**实际巡视的小时数**（0 = 没巡视）；三处加速共用 `(24+S)/24`
  *   `stones` = 当前一阶灵石余额，只用来判断「今天付不付得起」
  *   `offspringCount` = 活着的子嗣数（总人口 / 徭役 / 税收的分母）
  *   `realmTier` = 当前大境界（`qi` / `foundation` / `core`），决定成品阶与市集单价
  *   `bagItems` = 背包快照（乡间符坊 / 阵堂按它扣料；纯函数**只读不扣**）
  *   `autoRecipes` = 四艺当前排班配方 `{ alchemy, talisman, array, forge }`（可为 null）
+ *   `estateGrowthBonus` / `estateOverflowBonus` / `estateStorageBonus` = 词条 v2 · M4 第 5 批
+ *     桂冈抢来的 `u_estate_growth` / `u_estate_overflow` / `u_estate_storage`（缺省 0 旧行为不变）
  *   `clone` = 默认 `true`（在线路径照旧）。**只有离线块化路径传 `false`**：
  *     调用方在块首已 `cloneEstate` 过一份纯对象，块内 180 天都在这同一份上改。
  *     ⚠ 传 `false` 等于「入参归调用方所有」，别在别处再传。
@@ -1219,7 +1229,11 @@ export const advanceEstateDay = (
     realmTier = 'qi',
     bagItems = [],
     autoRecipes = {},
-    clone = true
+    clone = true,
+    // 词条 v2 · M4 第 5 批：桂冈抢来的乡间 A 级三条（缺省 0 旧行为不变）
+    estateGrowthBonus = 0,
+    estateOverflowBonus = 0,
+    estateStorageBonus = 0
   } = {}
 ) => {
   const s = clone ? cloneEstate(state) : state
@@ -1323,26 +1337,29 @@ export const advanceEstateDay = (
   //    · 市集未建 ⇒ 照旧弃置（不破「市集是唯一出口」的硬口径）
   //    单件价不足 1 一阶，按天按种累计后向下取整 —— 零头舍去是预期行为。
   const overflowMarketReady = marketLevel >= ESTATE_TUNING.market.minLevel
+  const storageCapNow = storageCapOf(estateStorageBonus)
   for (const key of STORAGE_KEYS) {
-    const cap = ESTATE_TUNING.storageCap
     const stock = Math.max(num(s.storage[key]), 0)
-    if (stock <= cap) continue
-    const excess = stock - cap
-    s.storage[key] = cap
+    if (stock <= storageCapNow) continue
+    const excess = stock - storageCapNow
+    s.storage[key] = storageCapNow
     const label = STORAGE_LABELS[key] || key
     if (!overflowMarketReady) {
       // 文案保持稳定（不带当天件数）：`pushLog` 只去重连续同句 ⇒ 持续溢出只留一条，
       // 不会把流水刷满、挤掉完工 / 征收。
-      pushLog(s, settledDay, `${label}仓满（${cap}），超出部分弃置（未建市集）`, 'stall')
+      pushLog(s, settledDay, `${label}仓满（${storageCapNow}），超出部分弃置（未建市集）`, 'stall')
       continue
     }
+    // 词条 v2 · M4 第 5 批：桂冈 `u_estate_overflow` 按百分比抬高溢出回收价
     const unitPrice =
-      num(ESTATE_TUNING.storageOverflow.basePrice[key], 0) * num(ESTATE_TUNING.storageOverflow.sellRate, 0)
+      num(ESTATE_TUNING.storageOverflow.basePrice[key], 0) *
+      num(ESTATE_TUNING.storageOverflow.sellRate, 0) *
+      (1 + clamp(num(estateOverflowBonus), 0, 1))
     const income = Math.floor(excess * unitPrice)
     out.overflowGains[key] += excess
     out.gains.overflowStone1 += income
     out.gains.spiritual += income
-    pushLog(s, settledDay, `${label}仓满（${cap}），超出部分按 30% 自动卖出`, 'sell')
+    pushLog(s, settledDay, `${label}仓满（${storageCapNow}），超出部分按 30% 自动卖出`, 'sell')
   }
 
   // ⑤ 建设：进度与付款同速 ⇒ 总付款恒等于总成本（§10.5）
@@ -1464,7 +1481,10 @@ export const advanceEstateDay = (
   }
 
   // ⑦ 村民自然增长（2.5%/年，按天复利；封顶按**日初**乡侯府等级）
-  const dailyRate = Math.pow(1 + ESTATE_TUNING.villagerGrowthPerYear, 1 / 365) - 1
+  //    词条 v2 · M4 第 5 批：桂冈 `u_estate_growth` 按百分比抬高日增长率
+  const dailyRate =
+    (Math.pow(1 + ESTATE_TUNING.villagerGrowthPerYear, 1 / 365) - 1) *
+    (1 + clamp(num(estateGrowthBonus), 0, 1))
   const cap = villagerCapOf(manorLevel)
   s.villagers = Math.min(cap, Math.max(num(s.villagers, ESTATE_TUNING.villagers) * (1 + dailyRate), 0))
 

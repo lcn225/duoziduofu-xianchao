@@ -467,7 +467,7 @@ const rollToNewDay = (s, t) => {
 
 // ---------- 切片 ----------
 
-const makeSlice = (s, from, to, staminaMax, artStaminaSave = 0) => {
+const makeSlice = (s, from, to, staminaMax, artStaminaSave = 0, sleepRestoreBonus = 0) => {
   const gameSeconds = to - from
   const h = gameSeconds / HOUR
   const kind = s.taskKind
@@ -496,7 +496,8 @@ const makeSlice = (s, from, to, staminaMax, artStaminaSave = 0) => {
       sl.staminaDelta = -TUNING.body.staminaPerHour * h
       break
     case 'sleep':
-      sl.staminaDelta = (staminaMax / COURT.energy.sleepRestoreDivisor) * h
+      // 词条 v2 · M4 第 5 批：桂冈 `u_sleep_restore` 按百分比抬高睡眠体力回补，缺省 0 旧行为不变
+      sl.staminaDelta = (staminaMax / COURT.energy.sleepRestoreDivisor) * (1 + sleepRestoreBonus) * h
       sl.focusDelta = TUNING.sleep.focusPerHour * h
       break
     default:
@@ -650,6 +651,8 @@ export const stepDay = (state, toSeconds, ctx = {}) => {
   // 词条 v2 · M4 第 4 批：桂冈抢来的百艺精力 / 体力节省（cap 50%，缺省 0 旧行为不变）
   const artFocusSave = clamp(num(ctx.artFocusSave), 0, 0.9)
   const artStaminaSave = clamp(num(ctx.artStaminaSave), 0, 0.9)
+  // 词条 v2 · M4 第 5 批：桂冈抢来的睡眠恢复加成（cap 100%，缺省 0 旧行为不变）
+  const sleepRestoreBonus = clamp(num(ctx.sleepRestoreBonus), 0, 1)
   // 本次 step 内的**模型**体力：起点来自 store 的真实值，随切片增减。
   // 每 tick 结束由 store 用真实值反写对齐（见 dayLoop store 的注释）。
   let stam = clamp(num(ctx.stamina), 0, staminaMax)
@@ -660,7 +663,7 @@ export const stepDay = (state, toSeconds, ctx = {}) => {
     const sliceTo = Math.min(to, taskEnd)
 
     if (sliceTo > cursor) {
-      const sl = makeSlice(s, cursor, sliceTo, staminaMax, artStaminaSave)
+      const sl = makeSlice(s, cursor, sliceTo, staminaMax, artStaminaSave, sleepRestoreBonus)
       // 给 store 用：同 `taskStart` 的切片属于同一个任务；`taskDone` 表示这条把任务跑完了。
       // 流水账按**任务**记（一条带结算结果），不按切片记 —— 否则一个练功小时会被 tick
       // 切成 4 条「练功 0.25 小时」，一天刷 40 条。

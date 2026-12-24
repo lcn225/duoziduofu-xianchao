@@ -35,6 +35,7 @@ import {
   planStorageWithdraw,
   productionOf,
   productTierOf,
+  storageCapOf,
   taxMonthlyStone1Of,
   totalPopulationOf,
   tutorialStepOf,
@@ -90,10 +91,23 @@ export const getters = {
     return (this.offspring?.list || []).filter(isAliveOffspringOf).length
   },
 
+  /**
+   * 词条 v2 · M4 第 5 批：桂冈抢来的乡间 A 级三条加成（无 `robbedTraits` / mock 恒 0）。
+   * 面板视图与日结 / 离地块共用同一组值，避免「面板显示 500、实际按 550 溢出」。
+   */
+  estateTraitBonuses() {
+    return {
+      estateGrowthBonus: Number(this.gangTraitBonusOf?.('u_estate_growth')) || 0,
+      estateOverflowBonus: Number(this.gangTraitBonusOf?.('u_estate_overflow')) || 0,
+      estateStorageBonus: Number(this.gangTraitBonusOf?.('u_estate_storage')) || 0
+    }
+  },
+
   /** UI 汇总：概况 + 每个建筑 + 征收 + 教程 */
   estateView() {
     const e = this.estateSafe
     const offspringCount = this.estateOffspringCount
+    const { estateOverflowBonus, estateStorageBonus } = this.estateTraitBonuses || {}
     const population = totalPopulationOf(e, offspringCount)
     const laborTotal = laborTotalOf(e, offspringCount)
     const satisfaction = laborSatisfactionOf(e, laborTotal)
@@ -148,7 +162,7 @@ export const getters = {
       /** 中间产物独立仓（不占背包） */
       storage: { ...e.storage },
       storageKeys: STORAGE_KEYS,
-      storageCap: ESTATE_TUNING.storageCap,
+      storageCap: storageCapOf(estateStorageBonus),
       /** 取回入口（2026-11-11 路线 4）：只有灵植有背包形态，粮/矿石留在封地内消耗 */
       storageWithdraw: {
         keys: withdrawableStorageKeys(),
@@ -167,7 +181,8 @@ export const getters = {
           STORAGE_KEYS.map(key => [
             key,
             Number(ESTATE_TUNING.storageOverflow.basePrice[key]) *
-              Number(ESTATE_TUNING.storageOverflow.sellRate)
+              Number(ESTATE_TUNING.storageOverflow.sellRate) *
+              (1 + Math.min(Math.max(Number(estateOverflowBonus) || 0, 0), 1))
           ])
         )
       },
@@ -306,7 +321,9 @@ export const actions = {
       offspringCount: this.estateOffspringCount,
       realmTier: this.realmTier,
       bagItems: this.items || [],
-      autoRecipes
+      autoRecipes,
+      // 词条 v2 · M4 第 5 批：桂冈抢来的乡间 A 级三条（无词条恒 0）
+      ...(this.estateTraitBonuses || {})
     })
     if (!result.settled) return result
 
@@ -405,6 +422,8 @@ export const actions = {
     if (typeof this.activeRecipeOf === 'function') {
       for (const line of AUTO_ART_LINES) autoRecipes[line.art] = this.activeRecipeOf(line.art)
     }
+    // 词条 v2 · M4 第 5 批：乡间 A 级三条块首算一次，块内逐日同口径
+    const traitBonuses = this.estateTraitBonuses || {}
     let midnight = (Math.floor((Number(from) || 0) / GAME_SECONDS_PER_DAY) + 1) * GAME_SECONDS_PER_DAY
     for (let i = 0; i < span; i += 1) {
       /** B14-c #7：传功阁落成判定（0 → ≥1 的那一天给子嗣发功法，幂等靠 `libraryArtSettled`） */
@@ -428,6 +447,7 @@ export const actions = {
         realmTier: this.realmTier,
         bagItems: this.items || [],
         autoRecipes,
+        ...traitBonuses,
         // 块内直接改块首复印的那份（入参归本 action 所有）
         clone: false
       })
