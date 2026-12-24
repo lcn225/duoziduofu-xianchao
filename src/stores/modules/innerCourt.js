@@ -587,7 +587,9 @@ export const getters = {
       if (!wifeHasRoomOf(wife, this.clockGameTime)) return 0
       return pregnancyChanceOf({
         rank: wife?.rank,
-        ageYears: wifeAgeYearsOf(wife, this.clockGameTime)
+        ageYears: wifeAgeYearsOf(wife, this.clockGameTime),
+        // 词条新制 M4 第 10 批 C：桂冈 u_fertility 受孕率（cap +30%，缺省 0 = 旧值）
+        fertilityBonus: this.gangTraitBonusOf?.('u_fertility')
       })
     }
   },
@@ -1436,7 +1438,9 @@ export const actions = {
     for (const wife of picked) {
       const chance = pregnancyChanceOf({
         rank: wife.rank,
-        ageYears: wifeAgeYearsOf(wife, now)
+        ageYears: wifeAgeYearsOf(wife, now),
+        // 词条新制 M4 第 10 批 C：与 `wifePregnancyChance` 预览同口径
+        fertilityBonus: this.gangTraitBonusOf?.('u_fertility')
       })
       // 保底已废除（2026-10-17 决议 / 2026-10-18 落地）
       const hit = rollPregnancy({ chance })
@@ -2149,8 +2153,10 @@ export const actions = {
           rankLifespanOf(child.spouse.rank)
         )
       )
+      // 词条新制 M4 第 10 批 C：桂冈 u_fertility 同时抬「侍妾」与「子嗣夫妻」两条受孕线
+      const fertilityBonus = this.gangTraitBonusOf?.('u_fertility') || 0
       const dailyChance = Math.min(
-        Math.max(spouseChanceOf(child.spouse, { fatherTier }) * ageCoef, 0),
+        Math.max(spouseChanceOf(child.spouse, { fatherTier, fertilityBonus }) * ageCoef, 0),
         1
       )
       const chance = breedDays > 1 ? 1 - Math.pow(1 - dailyChance, breedDays) : dailyChance

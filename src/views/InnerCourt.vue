@@ -1171,8 +1171,15 @@
         const retired = idle && pastFertility
         const stage = age == null ? null : wifeLifeStageOf(age, life)
         // 受孕概率由公式算出（2026-11-12 起只看位阶 + 育龄系数）
+        // 词条新制 M4 第 10 批 C：与 store `wifePregnancyChance` 同口径（桂冈 u_fertility）
         const chance =
-          idle && !pastFertility ? pregnancyChanceOf({ rank: w.rank, ageYears: age }) : 0
+          idle && !pastFertility
+            ? pregnancyChanceOf({
+                rank: w.rank,
+                ageYears: age,
+                fertilityBonus: playerStore.gangTraitBonusOf?.('u_fertility') || 0
+              })
+            : 0
         // 剩余天：孕 / 休养共用 statusEndTime
         const remain = idle ? null : remainingDays(w.statusEndTime, now)
         // 年龄的第二行：剩余育龄 / 休养剩余（零散 #3 用户要求）

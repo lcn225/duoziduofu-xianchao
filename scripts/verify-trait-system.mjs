@@ -68,20 +68,28 @@ import {
   validateRobTraitOf
 } from '../src/plugins/traitRoll.js'
 import {
+  GAME_SECONDS_PER_DAY,
   assignFamilyJobsOf,
   familyJobBonusOf,
   familyJobExpectedBonusOf,
   offspringBonusOf,
+  offspringGrowSaveOf,
+  offspringGrowthBoundsOf,
+  offspringGrowthOf,
+  offspringLifespanOf,
+  offspringMarryReadySecondsOf,
   offspringSpecialtyCoefOf,
   offspringTraitChannelValueOf,
   offspringTraitChannelsOf,
   offspringTraitBonusOf,
   offspringTraitRealmTierOf,
   preferredFamilyJobIdOf,
+  pregnancyChanceOf,
   rollOffspring,
   rollTraitList,
   rollWashedProfileOf,
-  specialtyCoefForType
+  specialtyCoefForType,
+  spouseChanceOf
 } from '../src/plugins/innerCourt.js'
 import { routePracticeSecondsOf, maxPracticeSecondsOf } from '../src/plugins/practicePace.js'
 import { QI_ART_MAP } from '../src/plugins/cultivationData.js'
@@ -2828,6 +2836,127 @@ check(
     /ratioBonus: this\.gangTraitBonusOf\?\.\('u_heal_pill_ratio'\)/.test(factionStoreSrc10b)
   ],
   [true, true, true, true, true, true, true, true, true, true]
+)
+
+// ================= 十k、M4 第 10 批 C：家族 / 子嗣 B 4 条（2026-12-24，R106）=================
+const FAMILY_B10C = ['u_fertility', 'u_child_lifespan', 'u_child_grow', 'u_pet_xp']
+check(
+  'M4-10C·四通道元数据：B 级 pct softCap；target gang/child/child/gang；cap 0.3/0.2/0.2/1.0；m 0.005/0.005/0.003/0.02；child_grow 减向',
+  [
+    FAMILY_B10C.every(id => {
+      const e = USEFUL_BY_ID[id]
+      return !!e && e.channel === id && e.cost === 'B' && e.unit === 'pct' && e.softCap === true
+    }),
+    FAMILY_B10C.map(id => USEFUL_BY_ID[id].target),
+    FAMILY_B10C.map(id => USEFUL_BY_ID[id].cap),
+    FAMILY_B10C.map(id => USEFUL_BY_ID[id].m),
+    USEFUL_BY_ID['u_child_grow'].dir
+  ],
+  [true, ['gang', 'child', 'child', 'gang'], [0.3, 0.2, 0.2, 1], [0.005, 0.005, 0.003, 0.02], -1]
+)
+const gang10c = summarizeGangRobbedTraitsOf(
+  robRecs([['u_fertility', 20], ['u_pet_xp', 20], ['u_child_lifespan', 5], ['u_child_grow', 5]]),
+  { realmTier: 'qi' }
+).channels
+check(
+  'M4-10C·桂冈侧软上限：20 条 fertility 8.5% / pet_xp 33.0%；子嗣专用两条（child）不进桂冈通道',
+  [p1(gang10c.u_fertility?.value), p1(gang10c.u_pet_xp?.value), gang10c.u_child_lifespan, gang10c.u_child_grow],
+  [8.5, 33.0, undefined, undefined]
+)
+const mkTraitChild10c = secs => ({
+  id: 'c10c',
+  name: '甲',
+  realmLevel: 1,
+  traitSet: { v: 2, secondaries: secs }
+})
+const growChild1 = mkTraitChild10c([{ id: 'u_child_grow', kind: 'useful' }])
+const growChild20 = mkTraitChild10c(Array.from({ length: 20 }, () => ({ id: 'u_child_grow', kind: 'useful' })))
+const growChildRob = mkTraitChild10c([{ id: 'u_child_grow', kind: 'useful', robbed: true }])
+check(
+  'M4-10C·子嗣侧通道：1 条 u_child_grow −0.298%（减向）/ 被夺走归 0；1 条 u_child_lifespan +0.498%；老档无 traitSet 归 0',
+  [
+    r6(offspringTraitChannelValueOf(growChild1, 'u_child_grow')),
+    r6(offspringTraitChannelValueOf(growChildRob, 'u_child_grow')),
+    r6(offspringTraitChannelValueOf({ traitSet: null }, 'u_child_grow')),
+    r6(offspringTraitChannelValueOf(
+      mkTraitChild10c([{ id: 'u_child_lifespan', kind: 'useful' }]),
+      'u_child_lifespan'
+    ))
+  ],
+  [-0.002978, 0, 0, 0.004938]
+)
+check(
+  'M4-10C·成年提前边界：无词条 / 被夺走边界原样；1 条 save 0.298% → 婚配 5110→5095、成年 6570→6550；20 条 save 5.18% → 4845 / 6229；上工与中年边界不动',
+  [
+    offspringGrowSaveOf({ traitSet: null }),
+    offspringGrowthBoundsOf({ traitSet: null }),
+    r6(offspringGrowSaveOf(growChild1)),
+    offspringGrowthBoundsOf(growChild1),
+    r4(offspringGrowSaveOf(growChild20)),
+    offspringGrowthBoundsOf(growChild20),
+    offspringGrowSaveOf(growChildRob),
+    offspringGrowthBoundsOf(growChildRob)
+  ],
+  [0, [0, 3650, 5110, 6570, 10950], 0.002978, [0, 3650, 5095, 6550, 10950], 0.0518, [0, 3650, 4845, 6229, 10950], 0, [0, 3650, 5110, 6570, 10950]]
+)
+const growthDays10c = 6241 // 17.1 岁：无词条 junior（14~18），20 条成年提前后已过 6229 → adult
+check(
+  'M4-10C·offspringGrowthOf：17.1 岁无词条 junior / 20 条成年提前 adult；婚配时刻 5110 天 → 1 条 5095 天',
+  [
+    offspringGrowthOf({ birthTime: 0, traitSet: null }, growthDays10c * GAME_SECONDS_PER_DAY).stageKey,
+    offspringGrowthOf({ birthTime: 0, ...growChild20 }, growthDays10c * GAME_SECONDS_PER_DAY).stageKey,
+    offspringMarryReadySecondsOf({ birthTime: 0, traitSet: null }) / GAME_SECONDS_PER_DAY,
+    offspringMarryReadySecondsOf({ birthTime: 0, ...growChild1 }) / GAME_SECONDS_PER_DAY
+  ],
+  ['junior', 'adult', 5110, 5095]
+)
+const lifeChild10c = { id: 'life10c', name: '甲', realmLevel: 0, traitSet: null }
+const lifeBase10c = offspringLifespanOf(lifeChild10c)
+const lifeBonus10c = offspringLifespanOf({
+  ...lifeChild10c,
+  traitSet: { secondaries: [{ id: 'u_child_lifespan', kind: 'useful' }] }
+})
+const lifeRob10c = offspringLifespanOf({
+  ...lifeChild10c,
+  traitSet: { secondaries: [{ id: 'u_child_lifespan', kind: 'useful', robbed: true }] }
+})
+check(
+  'M4-10C·子嗣寿元：凡人基准 80.014093（含 ±5% 抖动）；1 条 +0.494% 比值 1.004938；被夺走回落基准',
+  [r6(lifeBase10c), r6(lifeBonus10c / lifeBase10c), r6(lifeRob10c)],
+  [80.014093, 1.004938, 80.014093]
+)
+check(
+  'M4-10C·受孕率：凡人 20 岁 0.3 → +10% 0.33；超界 5 夹 30% → 0.39；负值不变；子嗣夫妻同口径（0.3 → 0.39）',
+  [
+    r6(pregnancyChanceOf({ rank: 1, ageYears: 20 })),
+    r6(pregnancyChanceOf({ rank: 1, ageYears: 20, fertilityBonus: 0.1 })),
+    r6(pregnancyChanceOf({ rank: 1, ageYears: 20, fertilityBonus: 5 })),
+    r6(pregnancyChanceOf({ rank: 1, ageYears: 20, fertilityBonus: -0.5 })),
+    r6(spouseChanceOf(null, { fatherTier: 'mortal' })),
+    r6(spouseChanceOf(null, { fatherTier: 'mortal', fertilityBonus: 0.3 })),
+    r6(spouseChanceOf(null, { fatherTier: 'qi', fertilityBonus: 0.3 }))
+  ],
+  [0.3, 0.33, 0.39, 0.3, 0.3, 0.39, 0.0897]
+)
+const innerCourtPluginSrc10c = readFileSync(join(root, 'src/plugins/innerCourt.js'), 'utf8')
+const innerCourtStoreSrc10c = readFileSync(join(root, 'src/stores/modules/innerCourt.js'), 'utf8')
+const innerCourtViewSrc10c = readFileSync(join(root, 'src/views/InnerCourt.vue'), 'utf8')
+const petsStoreSrc10c = readFileSync(join(root, 'src/stores/modules/pets.js'), 'utf8')
+check(
+  'M4-10C·接线：子嗣侧寿元 / 成长边界 / 婚配时刻同源；桂冈受孕率（侍妾预览 + 互动 + 子嗣夫妻）与灵宠经验（同修 + 兽苑）全读通道',
+  [
+    /offspringTraitChannelValueOf\(child, 'u_child_lifespan'\)/.test(innerCourtPluginSrc10c),
+    /offspringTraitChannelValueOf\(child, 'u_child_grow'\)/.test(innerCourtPluginSrc10c),
+    (innerCourtPluginSrc10c.match(/offspringGrowthBoundsOf\(child, tuning\)/g) || []).length >= 3,
+    /pregnancyChanceOf\(\{ rank: 1, ageYears, fertilityBonus = 0 \} = \{\}\)/.test(innerCourtPluginSrc10c) ||
+      /fertilityBonus = 0/.test(innerCourtPluginSrc10c),
+    (innerCourtStoreSrc10c.match(/fertilityBonus: this\.gangTraitBonusOf\?\.\('u_fertility'\)/g) || []).length >= 2,
+    /spouseChanceOf\(child\.spouse, \{ fatherTier, fertilityBonus \}\)/.test(innerCourtStoreSrc10c),
+    /fertilityBonus: playerStore\.gangTraitBonusOf\?\.\('u_fertility'\)/.test(innerCourtViewSrc10c),
+    (petsStoreSrc10c.match(/petXpTraitFactorOf\(this\)/g) || []).length >= 2 &&
+      /gangTraitBonusOf\?\.\('u_pet_xp'\)/.test(petsStoreSrc10c)
+  ],
+  [true, true, true, true, true, true, true, true]
 )
 
 // ================= 十一、静态扫描 =================

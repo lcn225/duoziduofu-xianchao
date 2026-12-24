@@ -90,6 +90,14 @@ export const getters = {
   }
 }
 
+/**
+ * 桂冈抢夺词条「灵宠经验」（`u_pet_xp`，M4 第 10 批 C，2026-12-24，cap +100%）：
+ * 同修（出战）与兽苑（未出战）两份经验统一乘 `(1 + bonus)`；
+ * 无词条 / 轻量 mock 没有该 getter → 倍率 1（旧行为逐位一致）。
+ */
+const petXpTraitFactorOf = store =>
+  1 + Math.max(Number(store?.gangTraitBonusOf?.('u_pet_xp')) || 0, 0)
+
 export const actions = {
   /** 同修经验入账（只给**出战**的那只；它才是随桂冈打坐的灵兽） */
   gainPetCultivation(amount) {
@@ -99,7 +107,7 @@ export const actions = {
     const pet = this.activePet
     if (!pet || !(Number(amount) > 0)) return null
     const before = pet.level || 1
-    const result = growPet(pet, amount, {
+    const result = growPet(pet, amount * petXpTraitFactorOf(this), {
       playerLevel: this.level,
       sameSeries: petSameSeriesOf(pet, this.playerFateSeries)
     })
@@ -125,8 +133,10 @@ export const actions = {
     const rows = gardenCandidatesOf(this)
     if (!rows.length) return null
     const fateSeries = this.playerFateSeries || []
+    // 词条新制 M4 第 10 批 C：与出战同修同一乘区（`u_pet_xp`）
+    const xpPerPet = amount * petXpTraitFactorOf(this)
     for (const { pet, cap } of rows) {
-      const result = growPet(pet, amount, {
+      const result = growPet(pet, xpPerPet, {
         playerLevel: this.level,
         sameSeries: petSameSeriesOf(pet, fateSeries)
       })
@@ -134,7 +144,7 @@ export const actions = {
       pet.xp = result.xp
     }
     this.saveData()
-    return { count: rows.length, xpPerPet: amount }
+    return { count: rows.length, xpPerPet }
   },
 
   /**

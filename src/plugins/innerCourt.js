@@ -1156,11 +1156,15 @@ export const recoveryDaysOf = (tier = 'mortal') => {
  * ⚠ **好感、手动/自动、奖励期都不再参与** —— 奖励期只压孕期，不改受孕率。
  * ⚠ **疲劳 −10% 已废除**（2026-10-18）：体力低于 30 不再影响受孕率。
  * `ageYears` 不传 = 1.0（兼容旧断言与没有年龄字段的老档）。
+ *
+ * 词条新制 M4 第 10 批 C（2026-12-24）：桂冈侧 `u_fertility`（受孕率，cap +30%）
+ * 经可选参数 `fertilityBonus` 乘进最后一步；缺省 / 0 = 旧行为逐位一致。
  */
-export const pregnancyChanceOf = ({ rank = 1, ageYears } = {}) => {
+export const pregnancyChanceOf = ({ rank = 1, ageYears, fertilityBonus = 0 } = {}) => {
   const tier = fertilityTierOfRank(rank)
   const window = fertilityWindowOf(tier, rankLifespanOf(rank))
-  return clamp01(naturalChanceOf(tier) * fertilityCoefOf(ageYears, window))
+  const bonus = Math.min(Math.max(Number(fertilityBonus) || 0, 0), 0.3)
+  return clamp01(naturalChanceOf(tier) * fertilityCoefOf(ageYears, window) * (1 + bonus))
 }
 
 /**
@@ -2433,6 +2437,29 @@ export const formatOffspringAge = (birthTime, nowGameSeconds) => {
 export const growthTrackOf = child => (child?.hasRoot ? 'immortal' : 'mortal')
 
 /**
+ * 子嗣自身词条「成年提前」（`u_child_grow`，M4 第 10 批 C，2026-12-24）：
+ * 减向通道的通道值取绝对值当「提前比例」（0~cap 20%）；无词条 / 被桂冈夺走（`robbed`）= 0。
+ */
+export const offspringGrowSaveOf = child => {
+  const raw = Number(offspringTraitChannelValueOf(child, 'u_child_grow')) || 0
+  return Math.min(Math.max(-raw, 0), 0.2)
+}
+
+/**
+ * 子嗣成长边界（天）—— 与 `TUNING.growth.boundaries[track]` 同形；
+ * 只把「婚配（`junior` 起点 = 下标 2）」与「成年（`adult` 起点 = 下标 3）」两条边界
+ * 按 `offspringGrowSaveOf` 等比提前（取整），上工（10 岁）/ 中年（30 岁）边界不动。
+ * 无该词条（老档 / 未抽到 / 被夺走）时原样返回 `boundaries`。
+ */
+export const offspringGrowthBoundsOf = (child, tuning = TUNING) => {
+  const base = tuning.growth.boundaries?.[growthTrackOf(child)] || []
+  const save = offspringGrowSaveOf(child)
+  if (!(save > 0)) return base
+  // 下标对齐 OFFSPRING_STAGES：2 = youth 结束（junior 婚配开始）、3 = junior 结束（adult 成年开始）
+  return base.map((b, i) => (i === 2 || i === 3 ? Math.round(b * (1 - save)) : b))
+}
+
+/**
  * 子嗣成长快照。
  *
  * @returns {{
@@ -2450,7 +2477,8 @@ export const growthTrackOf = child => (child?.hasRoot ? 'immortal' : 'mortal')
 export const offspringGrowthOf = (child, nowGameSeconds, tuning = TUNING) => {
   const G = tuning.growth
   const track = growthTrackOf(child)
-  const bounds = G.boundaries[track]
+  // 词条新制 M4 第 10 批 C：子嗣「成年提前」可把婚配 / 成年两条边界提前（无词条时与 boundaries 逐位相同）
+  const bounds = offspringGrowthBoundsOf(child, tuning)
   const perAge = G.daysPerAge[track]
   const elapsed = Math.max((Number(nowGameSeconds) || 0) - (Number(child?.birthTime) || 0), 0)
   const totalDays = Math.floor(elapsed / GAME_SECONDS_PER_DAY)
@@ -2509,7 +2537,9 @@ export const offspringLifespanOf = (child, tuning = TUNING) => {
   const level = Math.floor(Number(child?.realmLevel) || 0)
   const tier = level > 0 ? realmTierOf(level) : 'mortal'
   const base = Number(table[tier]) || Number(table.mortal) || Number(L.mortalLifespan) || 80
-  return base * (1 + lifespanJitterOf(child?.id, child?.name, tuning))
+  // 词条新制 M4 第 10 批 C：子嗣自身「子嗣寿元」（`u_child_lifespan`，cap +20%；被桂冈夺走即归零）
+  const lifespanBonus = Math.max(Number(offspringTraitChannelValueOf(child, 'u_child_lifespan')) || 0, 0)
+  return base * (1 + lifespanJitterOf(child?.id, child?.name, tuning)) * (1 + lifespanBonus)
 }
 
 /** 寿元是否已进入预告线（90%，且还没死）—— 第 1 档红点 + 流水一行 */
@@ -2970,7 +3000,7 @@ export const legacyCultivationLevelOf = (child, nowGameSeconds, tuning = TUNING)
   const growth = offspringGrowthOf(child, nowGameSeconds, tuning)
   if (!stageAtLeast(growth, C.startStage)) return 0
 
-  const bounds = tuning.growth.boundaries[growth.track] || []
+  const bounds = offspringGrowthBoundsOf(child, tuning)
   const awakenStart = bounds[0] || 0
   const days = Math.max(growth.totalDays - awakenStart, 0)
   const rootCount = Math.min(Math.max(Math.floor(Number(child.rootCount) || 1), 1), 5)
@@ -3218,7 +3248,8 @@ export const offspringMarryReadySecondsOf = (child, tuning = TUNING) => {
   const birth = Number(child?.birthTime)
   if (!Number.isFinite(birth)) return null
   const idx = OFFSPRING_STAGES.findIndex(stage => stage.key === tuning.growth.marryStage)
-  const bounds = tuning.growth.boundaries?.[growthTrackOf(child)] || []
+  // 词条新制 M4 第 10 批 C：与 `offspringGrowthOf` 共用同一份「成年提前」边界
+  const bounds = offspringGrowthBoundsOf(child, tuning)
   const boundary = Number(bounds[Math.max(idx - 1, 0)]) || 0
   return birth + boundary * GAME_SECONDS_PER_DAY
 }
@@ -3507,8 +3538,10 @@ export const legacySpouseRootCount = child => {
  * **按男方（子嗣本人）的境界段取自然 p** —— 凡人 0.138% / 练气 0.0317% /
  * 筑基 0.0165% / 金丹 0.0039%。年龄衰减由调用方乘 `fertilityCoefOf`（配偶的窗口）。
  */
-export const spouseChanceOf = (spouse, { fatherTier = 'mortal' } = {}) =>
-  clamp01(naturalChanceOf(fatherTier))
+export const spouseChanceOf = (spouse, { fatherTier = 'mortal', fertilityBonus = 0 } = {}) => {
+  const bonus = Math.min(Math.max(Number(fertilityBonus) || 0, 0), 0.3)
+  return clamp01(naturalChanceOf(fatherTier) * (1 + bonus))
+}
 
 /**
  * 掷一次受孕。纯一句 `rng() < chance`，**不设保底**。
