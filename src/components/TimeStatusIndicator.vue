@@ -54,12 +54,7 @@
   import { usePlayerStore } from '../stores/player'
   // 日期/时刻的换算只此一份 —— 主界面「桂冈的一天」也读它（见 plugins/dayDate.js）
   import { formatGameDate } from '../plugins/dayDate'
-  import {
-    onRavenLetter,
-    onRavenReadChange,
-    openRavenArchiveModal,
-    unreadRavenCount
-  } from '../plugins/ravenPost.js'
+  import { openRavenArchiveModal } from '../plugins/ravenPost.js'
 
   const route = useRoute()
   const router = useRouter()
@@ -98,26 +93,12 @@
     if (route.path !== path) router.push(path)
   }
 
-  /** 鸦书入口：建起迅风鸦巢舍后出现，未读数量随 ravenPost 总线同步 */
+  /** 鸦书入口（2026-12-24 落盘邮箱）：建起迅风鸦巢舍后出现，未读数直接读 store（刷新后仍在） */
   const hasRookery = computed(() => Number(playerStore.estate?.buildings?.rookery) > 0)
-  const ravenUnread = ref(unreadRavenCount())
+  const ravenUnread = computed(() => playerStore.ravenUnreadCount)
   const ravenTooltip = computed(() =>
     ravenUnread.value > 0 ? `鸦书 · ${ravenUnread.value} 封未读` : '鸦书 · 查看信件清单'
   )
-  let offRaven = null
-  let offRavenRead = null
-  const syncRavenUnread = () => {
-    ravenUnread.value = unreadRavenCount()
-  }
-  onMounted(() => {
-    offRaven = onRavenLetter(syncRavenUnread)
-    offRavenRead = onRavenReadChange(syncRavenUnread)
-    syncRavenUnread()
-  })
-  onBeforeUnmount(() => {
-    if (offRaven) offRaven()
-    if (offRavenRead) offRavenRead()
-  })
 </script>
 
 <style scoped>

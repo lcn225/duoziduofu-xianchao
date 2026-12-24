@@ -1,31 +1,38 @@
-// 【迅风鸦传书 · 鸦报】—— 第 3 档居中弹窗 + 可回看鸦报的统一出口（2026-12-23）
+// 【迅风鸦传书 · 鸦报】—— 第 3 档居中弹窗 + 鸦书邮箱（落盘）的总线 / 文案层
 //
-// 口径：
-//   · 启用条件：迅风鸦巢舍已建 + 未筑基（筑基后 24× 时钟下「飞鹰门月」约 2 分钟，
-//     继续弹会刷屏）；飞鹰阁上新另需飞鹰阁已解锁。
-//   · 事件来源：`stores/modules/faction.js` 的 `advanceFactionReal`（自动月刷上新）
-//     与 `settleBroker`（老九到货）、`stores/modules/salary.js` 的 `paySalaryUpTo`（月度俸禄簿）。
-//   · 不暂停时钟、遮罩 / ESC 可关；弹窗队列与鸦报归档都留在模块闭包，不进存档。
-//
-// 这里不 import Vue / Pinia —— 保持 plugins 层能被 node 直接加载。
+// 口径（2026-12-24 C 定案）：
+//   · **鸦书邮箱落盘**：最近 10 封（含已读未读）存在 store 的 `raven.letters`，
+//     真源在 `stores/modules/raven.js`（pushRavenLetter / markRavenLetterRead /
+//     normalizeRavenOnLoad）。本文件只留纯函数、事件总线与「该不该发」判定，
+//     不持有归档、不 import Vue / Pinia —— 保持 plugins 层能被 node 直接加载。
+//   · 弹窗队列仍留在组件里（不进存档）；`notifyRavenLetter(letter, { silent: true })`
+//     的静默信只进邮箱清单、亮角标，不弹第 3 档（筑基及以上到货走这条）。
+//   · 上新 / 月俸簿启用条件：迅风鸦巢舍已建 + 未筑基（筑基后 24× 时钟下「飞鹰门月」
+//     约 2 分钟，继续弹会刷屏）；飞鹰阁上新另需飞鹰阁已解锁。
+//   · 到货短笺（2026-12-24 扩）：迅风鸦巢舍已建即发（全境界）；筑基及以上静默入邮箱。
+//     未建鸦巢仍走第 2 档红点横幅（`notice.js` 的 `kind: 'broker'`）。
+//   · 事件来源：`stores/modules/faction.js` 的 `advanceFactionReal`（自动月刷上新 /
+//     `settleBroker` 老九到货）、`stores/modules/salary.js` 的 `paySalaryUpTo`（月度俸禄簿）。
+//   · 不暂停时钟、遮罩 / ESC 可关。
 
 import { isAscendedLevelOf } from './realm.js'
 
-/** 鸦报归档上限（2026-12-24 用户定案：10 封，含已读未读） */
+/** 鸦书邮箱上限（2026-12-24 用户定案：10 封，含已读未读；落盘在同名 store 模块） */
 export const RAVEN_ARCHIVE_LIMIT = 10
 const listeners = new Set()
 const archiveOpenListeners = new Set()
 const readChangeListeners = new Set()
-/** 鸦报归档（新到在前；刷新页面即清空，不进存档） */
-let archive = []
-/** 每封鸦书的单调 id，供逐封标已读 */
-let nextLetterId = 1
 
-/** 订阅鸦书事件；返回退订函数 */
+/** 订阅鸦书事件：`fn(letter, { silent })`；返回退订函数 */
 export const onRavenLetter = fn => {
   if (typeof fn !== 'function') return () => {}
   listeners.add(fn)
   return () => listeners.delete(fn)
+}
+
+/** 广播一封新鸦书（由 `stores/modules/raven.js` 的 pushRavenLetter 在写入邮箱后调用） */
+export const notifyRavenLetter = (letter, meta = {}) => {
+  for (const fn of [...listeners]) fn(letter, meta)
 }
 
 /** 订阅「打开鸦书清单」请求（顶栏鸦书图标 / 建设蓝图鸦巢 共用）；返回退订函数 */
@@ -40,12 +47,6 @@ export const openRavenArchiveModal = () => {
   for (const fn of [...archiveOpenListeners]) fn()
 }
 
-/** 鸦报列表（只读快照，含已读 / 未读） */
-export const ravenArchive = () => archive.map(letter => ({ ...letter }))
-
-/** 未读封数 = 归档中未读的封数（旧封被挤出归档时其未读状态一并消失） */
-export const unreadRavenCount = () => archive.filter(letter => !letter.read).length
-
 /** 订阅已读状态变化（顶栏红点 / 建设蓝图角标同步） */
 export const onRavenReadChange = fn => {
   if (typeof fn !== 'function') return () => {}
@@ -53,39 +54,20 @@ export const onRavenReadChange = fn => {
   return () => readChangeListeners.delete(fn)
 }
 
-/** 标已读：传 id 只标一封，不传则全标（兼容旧调用） */
-export const markRavenRead = letterId => {
-  let changed = false
-  if (letterId == null) {
-    for (const letter of archive) {
-      if (!letter.read) {
-        letter.read = true
-        changed = true
-      }
-    }
-  } else {
-    const letter = archive.find(item => item.id === letterId)
-    if (letter && !letter.read) {
-      letter.read = true
-      changed = true
-    }
-  }
-  if (changed) {
-    for (const fn of [...readChangeListeners]) fn()
-  }
+/** 广播已读状态变化（由 `stores/modules/raven.js` 的 markRavenLetterRead 在改动后调用） */
+export const notifyRavenReadChange = () => {
+  for (const fn of [...readChangeListeners]) fn()
 }
 
-/** 测试 / 重置用 */
+/** 测试 / 重置用：只清监听者（邮箱数据在 store state 里，由测试自行重置） */
 export const clearRavenLetterListeners = () => {
   listeners.clear()
   archiveOpenListeners.clear()
   readChangeListeners.clear()
-  archive = []
-  nextLetterId = 1
 }
 
 /**
- * 是否满足「迅风鸦传书」条件。
+ * 是否满足「迅风鸦传书」条件（上新 / 月俸簿）：鸦巢已建 + 飞鹰阁已解锁 + 未筑基。
  * @param {object} o
  * @param {number} o.rookeryLevel 鸦巢舍等级（> 0 = 已建）
  * @param {number} o.level 主角内功层数
@@ -96,6 +78,14 @@ export const shouldSendRavenLetterOf = ({
   level = 1,
   vaultUnlocked = true
 } = {}) => Number(rookeryLevel) > 0 && !!vaultUnlocked && !isAscendedLevelOf(level)
+
+/**
+ * 老九到货短笺是否发鸦书（2026-12-24 C：全境界）。
+ * 鸦巢已建即发；到货本身意味着飞鹰阁早已解锁、且玩家下过单。
+ * 筑基及以上由调用方传 `{ silent: true }`（只进邮箱、不弹窗）。
+ */
+export const shouldSendDeliveryRavenLetterOf = ({ rookeryLevel = 0 } = {}) =>
+  Number(rookeryLevel) > 0
 
 /** 补 / 退点数尾注 */
 const gapTailOf = gap => {
@@ -139,27 +129,11 @@ export const ravenLetterOf = (kind, payload = {}) => {
   }
 }
 
-/** 发一封鸦书：弹窗队列消费 + 记入鸦报归档（新到在前，最多 10 封，初始未读） */
-export const sendRavenLetter = (kind, payload = {}) => {
-  const letter = {
-    id: nextLetterId++,
-    kind,
-    at: Date.now(),
-    read: false,
-    ...ravenLetterOf(kind, payload)
-  }
-  archive = [letter, ...archive].slice(0, RAVEN_ARCHIVE_LIMIT)
-  for (const fn of [...listeners]) fn(letter)
-  return letter
-}
-
 // —— 兼容旧「飞鹰阁上新」命名（断言与旧调用入口）——
 export const onVaultRestock = fn =>
   onRavenLetter(letter => {
     if (letter?.kind === 'restock') fn(letter)
   })
-
-export const emitVaultRestock = () => sendRavenLetter('restock')
 
 export const shouldNotifyVaultRestockOf = ({
   rookeryLevel = 0,

@@ -30,6 +30,8 @@ import * as debug from './debug'
 import * as estate from './estate'
 import * as bath from './bath'
 import * as faction from './faction'
+// 2026-12-24：鸦书邮箱（落盘，最近 10 封含已读未读）
+import * as raven from './raven'
 // 2026-12-23：金丹周引擎（B17-b W2b，尚未接运行时）
 import * as weekLoop from './weekLoop'
 
@@ -57,6 +59,7 @@ const modules = {
   estate,
   bath,
   faction,
+  raven,
   weekLoop
 }
 

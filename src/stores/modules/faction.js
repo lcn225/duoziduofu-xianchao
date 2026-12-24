@@ -48,13 +48,11 @@ import {
 } from '../../plugins/faction.js'
 import { isAliveOffspringOf } from '../../plugins/innerCourt.js'
 import { emitNotice } from '../../plugins/notice.js'
-import { getRealmName } from '../../plugins/realm.js'
+import { getRealmName, isAscendedLevelOf } from '../../plugins/realm.js'
 import { takeUnits, unitsOf } from '../../plugins/stacks.js'
 import {
-  emitVaultRestock,
-  sendRavenLetter,
   shouldNotifyVaultRestockOf,
-  shouldSendRavenLetterOf
+  shouldSendDeliveryRavenLetterOf
 } from '../../plugins/ravenPost.js'
 import {
   buildEnemy,
@@ -861,7 +859,7 @@ export const actions = {
         vaultUnlocked: this.vaultUnlocked
       })
     ) {
-      emitVaultRestock()
+      this.pushRavenLetter('restock')
     }
     // 老九到点带货（离线重放传 silent，只进日志不弹横幅）
     const brokerArrived = this.settleBroker({ rng, silent })
@@ -1138,15 +1136,21 @@ export const actions = {
     }
     const tail = gap > 0 ? `，补 ${gap} 点` : gap < 0 ? `，退 ${-gap} 点` : ''
     this.pushFactionLog(`老九带货归来：「${base.name}」，去飞鹰阁收货（${broker.price} 点${tail}）`)
-    // 鸦巢已建 + 未筑基：改由迅风鸦送「老九带货归来」短笺；否则仍走第 2 档横幅
+    // 2026-12-24 C 定案：老九到货入落盘鸦书邮箱（全境界）。
+    //   · 鸦巢已建：发「老九带货归来」短笺；筑基及以上只进邮箱清单 / 亮角标，不弹窗（silent）。
+    //   · 未建鸦巢：仍走第 2 档红点横幅。
+    // 挂件（BrokerCountdown）已撤；在途 / 补款进度看飞鹰阁页顶部「老九订货」区。
     if (!silent) {
       if (
-        shouldSendRavenLetterOf({
-          rookeryLevel: this.estate?.buildings?.rookery,
-          level: this.level
+        shouldSendDeliveryRavenLetterOf({
+          rookeryLevel: this.estate?.buildings?.rookery
         })
       ) {
-        sendRavenLetter('delivery', { name: base.name, price: broker.price, gap })
+        this.pushRavenLetter(
+          'delivery',
+          { name: base.name, price: broker.price, gap },
+          { silent: isAscendedLevelOf(this.level) }
+        )
       } else {
         emitNotice({ kind: 'broker', name: base.name, price: broker.price, gap })
       }

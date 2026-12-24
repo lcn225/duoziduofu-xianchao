@@ -78,20 +78,22 @@ import { PLAYER_FATES, QI_ARTS, QI_ART_MAP, SPIRIT_LAND_MAP } from '../src/plugi
 import { isTierAtLeast } from '../src/plugins/tiers.js'
 import {
   clearRavenLetterListeners,
-  markRavenRead,
   onRavenArchiveOpen,
   onRavenLetter,
   onRavenReadChange,
   onVaultRestock,
   openRavenArchiveModal,
-  ravenArchive,
   ravenLetterOf,
-  sendRavenLetter,
   shouldNotifyVaultRestockOf,
+  shouldSendDeliveryRavenLetterOf,
   shouldSendRavenLetterOf,
-  unreadRavenCount,
   vaultRestockMessageOf
 } from '../src/plugins/ravenPost.js'
+import {
+  actions as ravenActions,
+  getters as ravenGetters,
+  state as ravenState
+} from '../src/stores/modules/raven.js'
 
 let passed = 0
 let failed = 0
@@ -280,6 +282,25 @@ check('灵兽 = 同阶法器价', goodPriceOf({ tier: 3, category: '灵兽' }), 
 check('灵器 = 同阶法器价', goodPriceOf({ tier: 4, category: '灵器' }), 4680)
 
 // ================= 六、store：接取 / 结算 / 放弃 =================
+// 2026-12-24（C 定案）：鸦书邮箱落盘在 store（`raven.letters`）。mock 只需挂上同一份
+// state / actions / getters，即可在裸对象上跑 `pushRavenLetter` / `markRavenLetterRead` /
+// `normalizeRavenOnLoad`（真正存档读写由 `persistSnapshot` / `initializePlayer` 负责）。
+const bindRaven = mock => {
+  mock.raven = ravenState().raven
+  for (const [key, fn] of Object.entries(ravenActions)) {
+    if (typeof fn === 'function') mock[key] = fn
+  }
+  for (const [key, fn] of Object.entries(ravenGetters)) {
+    Object.defineProperty(mock, key, {
+      get() {
+        return fn.call(this)
+      },
+      configurable: true
+    })
+  }
+  return mock
+}
+const makeRavenMock = () => bindRaven({ saveCount: 0, saveData() { this.saveCount += 1 } })
 const makeMock = (overrides = {}) => {
   const mock = {
     faction: defaultFactionState(),
@@ -311,6 +332,7 @@ const makeMock = (overrides = {}) => {
       configurable: true
     })
   }
+  bindRaven(mock)
   return mock
 }
 
@@ -990,10 +1012,18 @@ restockMock.estate.buildings.rookery = 0
 restockStep()
 check('上新：拆了鸦巢不弹', restockEvents, 1)
 
-// —— 老九到货：鸦巢已建 + 未筑基走迅风鸦短笺；否则仍走第 2 档横幅 ——
-check('到货鸦书：无鸦巢不启用', shouldSendRavenLetterOf({ rookeryLevel: 0, level: 8 }), false)
-check('到货鸦书：筑基后不启用', shouldSendRavenLetterOf({ rookeryLevel: 1, level: 21 }), false)
-check('到货鸦书：鸦巢已建 + 未筑基启用', shouldSendRavenLetterOf({ rookeryLevel: 1, level: 8 }), true)
+// —— 老九到货（2026-12-24 C 定案）：鸦巢已建即入落盘鸦书邮箱（全境界）；
+//    练气弹第 3 档，筑基及以上静默入邮箱不弹窗；未建鸦巢仍走第 2 档横幅 ——
+check('传书条件：无鸦巢不启用', shouldSendRavenLetterOf({ rookeryLevel: 0, level: 8 }), false)
+check('传书条件：筑基后停用（上新 / 月俸簿）', shouldSendRavenLetterOf({ rookeryLevel: 1, level: 21 }), false)
+check('传书条件：鸦巢已建 + 未筑基启用', shouldSendRavenLetterOf({ rookeryLevel: 1, level: 8 }), true)
+check('到货鸦书：无鸦巢不启用', shouldSendDeliveryRavenLetterOf({ rookeryLevel: 0 }), false)
+check('到货鸦书：鸦巢已建 + 练气启用', shouldSendDeliveryRavenLetterOf({ rookeryLevel: 1 }), true)
+check(
+  '到货鸦书：鸦巢已建 + 筑基后仍启用（全境界）',
+  shouldSendDeliveryRavenLetterOf({ rookeryLevel: 1, level: 21 }),
+  true
+)
 const deliveryLetter = ravenLetterOf('delivery', { name: '青玉符', price: 694, gap: 194 })
 check(
   '到货鸦书：文案含迅风鸦 / 货名 / 补款 / 飞鹰阁',
@@ -1005,8 +1035,12 @@ check(
 )
 
 const deliveryLetters = []
-const offDeliveryLetter = onRavenLetter(letter => {
-  if (letter.kind === 'delivery') deliveryLetters.push(letter)
+const deliveryMetas = []
+const offDeliveryLetter = onRavenLetter((letter, meta) => {
+  if (letter.kind === 'delivery') {
+    deliveryLetters.push(letter)
+    deliveryMetas.push(meta)
+  }
 })
 let brokerBanners = 0
 const offBrokerBanner = onDing(payload => {
@@ -1033,8 +1067,9 @@ const letterMock = makeDeliveryMock(1, 8)
 check('到货：鸦巢已建照常交货', letterMock.settleBroker({ rng: zero }), true)
 check('到货：鸦巢已建发鸦书 1 封', deliveryLetters.length, 1)
 check('到货：鸦巢已建不再发横幅', brokerBanners, 1)
-check('到货：鸦书进归档', ravenArchive().some(l => l.kind === 'delivery'), true)
-check('到货：鸦书未读计数增加', unreadRavenCount() > 0, true)
+check('到货：练气段到货弹窗（非静默）', deliveryMetas[0]?.silent, false)
+check('到货：鸦书进落盘邮箱', letterMock.raven.letters.some(l => l.kind === 'delivery'), true)
+check('到货：鸦书未读计数增加', letterMock.ravenUnreadCount > 0, true)
 
 const silentMock = makeDeliveryMock(1, 8)
 silentMock.settleBroker({ rng: zero, silent: true })
@@ -1042,8 +1077,11 @@ check('到货：离线静默不发鸦书', deliveryLetters.length, 1)
 
 const ascMock = makeDeliveryMock(1, 21)
 ascMock.settleBroker({ rng: zero })
-check('到货：筑基后不发鸦书', deliveryLetters.length, 1)
-check('到货：筑基后改回横幅', brokerBanners, 2)
+check('到货：筑基后仍发鸦书（进邮箱）', deliveryLetters.length, 2)
+check('到货：筑基后静默不弹窗', deliveryMetas[1]?.silent, true)
+check('到货：筑基后不再发横幅', brokerBanners, 1)
+const ascStored = ascMock.raven.letters.find(l => l.kind === 'delivery')
+check('到货：筑基后鸦书落进邮箱 state 且未读', !!ascStored && ascStored.read === false, true)
 offDeliveryLetter()
 offBrokerBanner()
 offRestock()
@@ -1288,6 +1326,7 @@ const makeSalaryMock = () => {
       configurable: true
     })
   }
+  bindRaven(mock)
   return mock
 }
 
@@ -1369,24 +1408,56 @@ check(
   true
 )
 clearRavenLetterListeners()
-check('鸦报：重置后归档为空', ravenArchive().length, 0)
+const ravenMock = makeRavenMock()
+check('鸦报：重置后邮箱为空', ravenMock.raven.letters.length, 0)
 let archiveOpened = 0
 let readChanged = 0
 const offOpen = onRavenArchiveOpen(() => { archiveOpened += 1 })
 const offRead = onRavenReadChange(() => { readChanged += 1 })
-for (let i = 0; i < 35; i += 1) sendRavenLetter('restock')
-check('鸦报：归档上限 10 封', ravenArchive().length, 10)
-check('鸦报：未读随归档上限封顶 10 封', unreadRavenCount(), 10)
-check('鸦报：新到在前且逐封带 id / read', ravenArchive()[0].id > ravenArchive()[9].id && ravenArchive().every(l => l.read === false), true)
+for (let i = 0; i < 35; i += 1) ravenMock.pushRavenLetter('restock')
+check('鸦报：邮箱上限 10 封', ravenMock.raven.letters.length, 10)
+check('鸦报：未读随邮箱上限封顶 10 封', ravenMock.ravenUnreadCount, 10)
+check('鸦报：新到在前且逐封带 id / read', ravenMock.raven.letters[0].id > ravenMock.raven.letters[9].id && ravenMock.raven.letters.every(l => l.read === false), true)
+check('鸦报：逐封带 kind / at / 文案 / 跳转', ravenMock.raven.letters.every(l => l.kind === 'restock' && Number.isFinite(l.at) && l.title && l.message && l.buttonText && l.subTab === 'vault'), true)
 openRavenArchiveModal()
 check('鸦报：顶栏与蓝图共用打开事件', archiveOpened, 1)
-markRavenRead(ravenArchive()[0].id)
-check('鸦报：逐封标已读后未读 9 封', unreadRavenCount(), 9)
-check('鸦报：已读未读并存于清单', ravenArchive().some(l => l.read) && ravenArchive().some(l => !l.read), true)
+ravenMock.markRavenLetterRead(ravenMock.raven.letters[0].id)
+check('鸦报：逐封标已读后未读 9 封', ravenMock.ravenUnreadCount, 9)
+check('鸦报：已读未读并存于清单', ravenMock.raven.letters.some(l => l.read) && ravenMock.raven.letters.some(l => !l.read), true)
 check('鸦报：已读变化广播一次', readChanged, 1)
-markRavenRead()
-check('鸦报：全部标已读后未读清零', unreadRavenCount(), 0)
+ravenMock.markRavenLetterRead()
+check('鸦报：全部标已读后未读清零', ravenMock.ravenUnreadCount, 0)
 check('鸦报：已读变化广播两次', readChanged, 2)
+
+// —— 落盘邮箱归一化（老档空表 / 脏条目 / 超上限截断；读写落盘由 persistence 负责）——
+const ravenNorm = makeRavenMock()
+check('鸦书邮箱：老档默认空表归一化无改动', ravenNorm.normalizeRavenOnLoad(), false)
+ravenNorm.raven = { letters: [null, { id: 'x', kind: 3, read: 'yes' }, { id: 2, at: 'bad' }] }
+check('鸦书邮箱：脏条目归一化返回有改动', ravenNorm.normalizeRavenOnLoad(), true)
+check(
+  '鸦书邮箱：脏条目被清理并补齐 id / kind / read',
+  ravenNorm.raven.letters.length === 2 &&
+    ravenNorm.raven.letters.every(
+      l => Number.isFinite(l.id) && l.id > 0 && typeof l.kind === 'string' && typeof l.read === 'boolean' && typeof l.title === 'string'
+    ),
+  true
+)
+check('鸦书邮箱：补齐 id 不与已有 id 重复', new Set(ravenNorm.raven.letters.map(l => l.id)).size, 2)
+const ravenOver = makeRavenMock()
+ravenOver.raven = {
+  letters: Array.from({ length: 15 }, (_, i) => ({
+    id: i + 1,
+    kind: 'restock',
+    at: i,
+    read: false,
+    title: 't',
+    message: 'm',
+    buttonText: 'b',
+    subTab: 'vault'
+  }))
+}
+ravenOver.normalizeRavenOnLoad()
+check('鸦书邮箱：超过 10 封归一化截断', ravenOver.raven.letters.length, 10)
 offOpen()
 offRead()
 

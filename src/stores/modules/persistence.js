@@ -300,6 +300,10 @@ export const actions = {
     // 词条 v2 · M3（2026-12-23）：读档归一化 `practice.robbedTraits`（老档缺字段 → []；
     // 脏档收敛非数组 / 非法条目 / 重复 uid）。不升 SAVE_VERSION。
     const robbedTraitsMigrated = this.normalizeRobbedTraitsOnLoad()
+    // 2026-12-24（C 定案）：鸦书邮箱落盘归一化。老档没有 `raven` 字段时 deepMerge 保留
+    // 默认空表（无需迁移）；这里只收敛脏结构 / 非法条目。必须在离线结算之前
+    // （离线块不产鸦书，但读档恢复的邮箱要能稳定带上未读角标）。
+    const ravenMigrated = this.normalizeRavenOnLoad()
     if (
       qiArtsMigrated ||
       qiArtPaceMigrated ||
@@ -324,6 +328,7 @@ export const actions = {
       artsV3Migrated ||
       artsV4Migrated ||
       artsV5Migrated ||
+      ravenMigrated ||
       weekLoopMigrated ||
       robbedTraitsMigrated
     ) {

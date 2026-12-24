@@ -2,7 +2,8 @@
   <!--
     「迅风鸦传书」—— 第 3 档居中弹窗。
     ⚠ **不暂停时钟**（不进 clock.js 的 PAUSE_ROUTES）；遮罩 / ESC 都可以关。
-    ⚠ 队列留在组件里，不进存档；已发的鸦书另由 ravenPost 归档供鸦报回看。
+    ⚠ 队列留在组件里，不进存档；已发的鸦书另入落盘邮箱（`stores/modules/raven.js`）供鸦书清单回看。
+    ⚠ `meta.silent` = 只进邮箱清单、不弹本窗（筑基及以上到货）。
   -->
   <n-modal
     :show="!!current"
@@ -41,7 +42,8 @@
   let off = null
 
   onMounted(() => {
-    off = onRavenLetter(letter => {
+    off = onRavenLetter((letter, meta) => {
+      if (meta?.silent) return
       queue.value = [...queue.value, letter]
     })
   })

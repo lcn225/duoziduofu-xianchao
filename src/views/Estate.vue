@@ -2,8 +2,9 @@
   <n-layout>
     <n-layout-content>
       <div class="page-stack">
-        <!-- P50 ②（2026-11-10）：老九倒计时常驻挂件（有在途订单才占位） -->
-        <BrokerCountdown />
+        <!-- 2026-12-24 C 定案：老九带货常驻挂件（BrokerCountdown）已撤；
+             到货 / 在途看落盘鸦书邮箱（顶栏鸦书图标 / 蓝图上「鸦书 · N 未读」角标）
+             与飞鹰阁页顶部「老九订货」区。 -->
         <!-- 2026-12-05：建设页拆四段二级页签（概况 / 建设 / 经营 / 记录）。
              页签已上移到导航第二行（MainNav），页内这条只负责切面板，nav 藏掉。 -->
         <n-tabs v-model:value="tab" type="line" class="estate-tabs">
@@ -703,7 +704,7 @@
 </template>
 
 <script setup>
-  import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
+  import { computed, ref, onBeforeUnmount, watch } from 'vue'
   import { useMessage } from 'naive-ui'
   import { usePlayerStore } from '../stores/player'
   import { useUiStore } from '../stores/ui'
@@ -720,13 +721,7 @@
   import { emitResourceShortage } from '../plugins/notice.js'
   import { ART_LABELS } from '../plugins/arts.js'
   import { BATH_ELEMENTS, BATH_ELEMENT_LABELS } from '../plugins/bath.js'
-  import {
-    onRavenLetter,
-    onRavenReadChange,
-    openRavenArchiveModal,
-    unreadRavenCount
-  } from '../plugins/ravenPost.js'
-  import BrokerCountdown from '../components/BrokerCountdown.vue'
+  import { openRavenArchiveModal } from '../plugins/ravenPost.js'
 
   const playerStore = usePlayerStore()
   const uiStore = useUiStore()
@@ -834,18 +829,9 @@
     'plot-clickable': b.unlocked
   })
 
-  /** 2026-12-24：鸦巢舍建成后点蓝图鸦巢 → 打开鸦书清单（与顶栏鸦书图标同一入口） */
-  const ravenUnread = ref(unreadRavenCount())
-  let offRaven = null
-  let offRavenRead = null
-  const syncRavenUnread = () => {
-    ravenUnread.value = unreadRavenCount()
-  }
-  onMounted(() => {
-    offRaven = onRavenLetter(syncRavenUnread)
-    offRavenRead = onRavenReadChange(syncRavenUnread)
-    syncRavenUnread()
-  })
+  /** 2026-12-24：鸦巢舍建成后点蓝图鸦巢 → 打开落盘鸦书邮箱（与顶栏鸦书图标同一入口）；
+   *  未读数直接读 store（响应式），刷新后仍在 */
+  const ravenUnread = computed(() => playerStore.ravenUnreadCount)
 
   /** 点地块 → 滚到下方「建筑与进度」对应行并高亮（徭役 / 生产链都在那层） */
   const focusId = ref('')
@@ -866,8 +852,6 @@
   }
   onBeforeUnmount(() => {
     window.clearTimeout(focusTimer)
-    if (offRaven) offRaven()
-    if (offRavenRead) offRavenRead()
   })
   /** B14-c #7 传功阁汇总（已收录 / 已学弟子 / 平均加成） */
   const libraryView = computed(() => playerStore.libraryView)

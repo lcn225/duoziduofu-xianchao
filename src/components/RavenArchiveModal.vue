@@ -1,8 +1,8 @@
 <template>
   <!--
-    「迅风鸦 · 鸦报」—— 回看已送达的鸦书（第 3 档居中弹窗，不暂停时钟）。
-    队列弹窗错过也没关系：飞鹰阁上新 / 老九到货 / 月度俸禄簿都留在这里可回看。
-    归档留在 ravenPost 模块闭包，最多 10 封（含已读未读），不进存档。
+    「迅风鸦 · 鸦书邮箱」—— 回看/翻查最近 10 封鸦书（含已读未读）。
+    队列弹窗错过也没关系：飞鹰阁上新 / 老九到货 / 月度俸禄簿都留在落盘邮箱里可回看
+    （存档内 `raven.letters`，刷新 / 关页后仍在；见 `stores/modules/raven.js`）。
   -->
   <n-modal
     :show="show"
@@ -48,33 +48,25 @@
 </template>
 
 <script setup>
-  import { computed, ref, watch } from 'vue'
+  import { computed } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
+  import { usePlayerStore } from '../stores/player'
   import { useUiStore } from '../stores/ui'
-  import { markRavenRead, ravenArchive } from '../plugins/ravenPost.js'
 
-  const props = defineProps({ show: { type: Boolean, default: false } })
+  defineProps({ show: { type: Boolean, default: false } })
   const emit = defineEmits(['update:show'])
 
   const router = useRouter()
   const route = useRoute()
   const uiStore = useUiStore()
-  const letters = ref([])
-  const unreadCount = computed(() => letters.value.filter(letter => !letter.read).length)
-
-  watch(
-    () => props.show,
-    open => {
-      if (!open) return
-      letters.value = ravenArchive()
-    },
-    { immediate: true }
-  )
+  const playerStore = usePlayerStore()
+  /** 落盘邮箱：最近 10 封（新到在前），响应式随 store 更新 */
+  const letters = computed(() => playerStore.ravenLetters)
+  const unreadCount = computed(() => playerStore.ravenUnreadCount)
 
   const markRead = letter => {
     if (!letter || letter.read) return
-    markRavenRead(letter.id)
-    letters.value = ravenArchive()
+    playerStore.markRavenLetterRead(letter.id)
   }
 
   const timeOf = at => {
