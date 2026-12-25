@@ -1057,10 +1057,12 @@ const healthPctOf = unit => {
  *   · 走同一条承伤公式（防御减伤 / `combatBoost` / `finalDamageReduce`）
  *   · **不吃暴击 / 连击 / 闪避**（可读条、可控）
  */
-const tribulationMoveDamageOf = (boss, target, mult) => {
+const tribulationMoveDamageOf = (boss, target, mult, lordDamageMult = 1) => {
   let damage = Math.abs(num(boss?.stats?.damage) * num(mult, 0))
   damage *= 100 / (100 + num(target?.stats?.defense) * (1 + num(target?.stats?.combatBoost)))
   damage *= 1 - clamp(num(target?.stats?.finalDamageReduce), 0, 1)
+  // 天劫单体招式对桂冈加成：只放大主角承伤，子嗣 / 灵兽伤害完全不变（索敌也不动）
+  if (target?.source === 'player') damage *= Math.max(num(lordDamageMult, 1), 1)
   return Math.max(1, damage)
 }
 
@@ -1161,6 +1163,7 @@ const retreatEligible = unit => unit?.side === 'ally' && unit.source !== 'pet'
  *
  * `bossPattern`（可选，**默认 null ⇒ 旧路径逐字节不变**）：渡劫天劫 Boss 的招式表（段 1 标定起）。
  *   `{ moves:['sky','earth','human'], sky:{mult}, earth:{mult}, human:{mult,count,stunChance}, bolt:{mult},
+ *      lordDamageMult,
  *      healPills:{ stock:[{remaining,effect,...}], thresholdPct, ratioBonus, spent:[] } }`
  *   · Boss（敌方第一个存活单位）不再普攻，改为按其回合走三式轮转（天：全体；地：战力最高 1 人；
  *     人：随机 `count` 人 + `stunChance` 眩晕 1 回合，受我方 `stunResist` 减免）
@@ -1234,7 +1237,9 @@ export const simulateBattle = (
         const pool = allies.filter(u => u.alive)
         if (!pool.length) break
         const hitAlly = (target, mult, withStun = false) => {
-          const damage = tribulationMoveDamageOf(actor, target, mult)
+          // 天式是全体 AOE，对桂冈与子嗣一视同仁；只有单体招式（地 / 人）吃桂冈加成
+          const lordMult = move === 'sky' ? 1 : pattern.lordDamageMult
+          const damage = tribulationMoveDamageOf(actor, target, mult, lordMult)
           target.currentHealth = Math.max(target.currentHealth - damage, 0)
           if (target.currentHealth <= 0) {
             target.alive = false
@@ -1354,7 +1359,7 @@ export const simulateBattle = (
       if (num(pattern.bolt?.mult, 0) > 0) {
         const pool = allies.filter(u => u.alive && !u.withdrawn)
         const target = pool[Math.min(Math.floor(num(rng(), 0) * pool.length), pool.length - 1)]
-        const damage = tribulationMoveDamageOf(boss, target, pattern.bolt.mult)
+        const damage = tribulationMoveDamageOf(boss, target, pattern.bolt.mult, pattern.lordDamageMult)
         target.currentHealth = Math.max(target.currentHealth - damage, 0)
         if (target.currentHealth <= 0) {
           target.alive = false

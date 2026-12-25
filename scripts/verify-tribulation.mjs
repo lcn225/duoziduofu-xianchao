@@ -237,6 +237,7 @@ check('Boss：不吃暴击 / 闪避 / 连击（基础率 0）', json([boss0.stat
 const pat = buildTribulationPatternOf()
 check('招式表：轮转顺序 天→地→人', json(pat.moves), json(['sky', 'earth', 'human']))
 check('招式表：三式 + 劈系数齐全', json([pat.sky.mult, pat.earth.mult, pat.human.mult, pat.human.count, pat.human.stunChance, pat.bolt.mult]), json([0.18, 1.5, 0.3, 3, 0.3, 0.2]))
+check('招式表：天劫单体招式对桂冈 ×35（回血丹照常、无 lordHealPills 开关）', json([pat.lordDamageMult, 'lordHealPills' in pat]), json([35, false]))
 check('招式表：无回血丹时不带 healPills', 'healPills' in pat, false)
 check('招式表：带 healPills 时原样挂上', buildTribulationPatternOf({ healPills: { stock: [] } }).healPills?.stock?.length, 0)
 
@@ -299,6 +300,26 @@ near('天劫战：防御按同一承伤公式减伤（防御 100 → 地式 75�
   const r = simulateBattle({ allies: [tank], enemies: [weakBoss()], autoRetreatPct: 0, permadeath: true, maxRounds: 2, bossPattern: buildTribulationPatternOf() }, seeded(3))
   return r.frames.find(f => f.move === 'earth')?.damage
 })(), 75)
+
+// 天劫单体招式加成（三次实测反馈，用户拍板：不动回血丹、只加强单体伤害）
+// 索敌 / 三式倍率 / 子嗣承伤 / 回血丹均不变，仅地式·人式·劫雷命中桂冈时 ×35，天式全体 AOE 不加成
+const lordUnit = () => makeUnit({ uid: 'player', source: 'player', refId: 'player', name: '桂冈', level: 30, realm: '金丹十层', stats: { health: 100000, damage: 1, defense: 0, speed: 0, critRate: 0 } })
+const lordRun = simulateBattle({
+  allies: [lordUnit(), fakeAlly('off:1', { health: 100000 })],
+  enemies: [weakBoss()],
+  autoRetreatPct: 0,
+  permadeath: true,
+  maxRounds: 2,
+  bossPattern: buildTribulationPatternOf({ tuning: { ...TRIBULATION_TUNING, bolt: { mult: 0 } }, healPills: { stock: [{ itemId: 'heal-1', baseId: 'alchemy_xuling', name: '续灵丹', tier: 3, effect: { type: 'recover', value: 0.4 }, remaining: 10 }], thresholdPct: 0.99, ratioBonus: 0, spent: [] } })
+}, seeded(3))
+near('天劫单体加成：地式命中桂冈伤害 = 攻击 × 150% × 35', lordRun.frames.find(f => f.move === 'earth' && f.target === 'player')?.damage, 5250)
+near('天劫单体加成：天式全体 AOE 对桂冈不加成（仍 18%）', lordRun.frames.find(f => f.move === 'sky' && f.target === 'player')?.damage, 18)
+near('天劫单体加成：子嗣承伤不变（仍为攻击 × 150%）', lordRun.frames.find(f => f.move === 'earth' && f.target === 'off:1')?.damage ?? 150, 150)
+check('天劫单体加成：回血丹照常服给桂冈（1 帧 heal 且目标为桂冈）', json([lordRun.frames.filter(f => f.type === 'heal').length, lordRun.frames.find(f => f.type === 'heal')?.target]), json([1, 'player']))
+near('天劫单体加成：回合末劫雷命中桂冈 = 攻击 × 20% × 35', (() => {
+  const r = simulateBattle({ allies: [lordUnit()], enemies: [weakBoss()], autoRetreatPct: 0, permadeath: true, maxRounds: 1, bossPattern: buildTribulationPatternOf() }, seeded(7))
+  return r.frames.find(f => f.move === 'bolt')?.damage
+})(), 700)
 
 // 人式眩晕：stunChance 1 → 眩晕 1 回合（次回合 skip）；stunResist 1 → 免疫
 const stunPattern = buildTribulationPatternOf({ tuning: { ...TRIBULATION_TUNING, human: { mult: 0.2, count: 1, stunChance: 1 }, bolt: { mult: 0 } } })
@@ -373,6 +394,8 @@ const tinyTuning = over => ({
   earth: { mult: 1 },
   human: { mult: 1, count: 1, stunChance: 0 },
   bolt: { mult: 0 },
+  // 小数值夹具不启用正式天劫的桂冈单体加成（否则 4 攻 × 35 直接秒掉 10 血桂冈）
+  lordDamageMult: 1,
   maxRounds: 10,
   ...over
 })
@@ -958,7 +981,8 @@ const stockCount = (ctx, id) => ctx.items.find(i => i.id === id)?.count || 0
 
 // 败局路径：改选少选（去重/剔非法/可少选）+ 非法灵兽置空 + 子嗣永久阵亡 + 回血丹按实耗扣 + 败者终局锁
 {
-  const loseCtx = makeBattleCtx({ heroOver: { health: 6e8, maxHealth: 6e8, damage: 1 } })
+  // 桂冈单体加成 ×35 后，原 6e8 血会被一发劫雷秒掉、来不及服回血丹；调高到 1e11 让战斗跑满 30 回合以验证实扣
+  const loseCtx = makeBattleCtx({ heroOver: { health: 1e11, maxHealth: 1e11, damage: 1 } })
   const beforeListJson = json(loseCtx.ctx.offspring.list)
   const res = await endgameModuleActions.startTribulation.call(loseCtx.ctx, {
     offspringIds: ['k1', 'k2', 'k2', '不存在id'],

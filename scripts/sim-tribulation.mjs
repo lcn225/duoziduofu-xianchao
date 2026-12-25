@@ -47,7 +47,8 @@ export const BOSS_TUNING = Object.freeze({
   sky: TRIBULATION_TUNING.sky,
   earth: TRIBULATION_TUNING.earth,
   human: TRIBULATION_TUNING.human,
-  bolt: TRIBULATION_TUNING.bolt
+  bolt: TRIBULATION_TUNING.bolt,
+  lordDamageMult: TRIBULATION_TUNING.lordDamageMult
 })
 
 /** 顶配补给与回血丹阈值（顶配词条：u_heal_pill_threshold 0.149 → 0.849 / u_heal_pill_ratio 0.149） */

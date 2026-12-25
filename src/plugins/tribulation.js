@@ -77,7 +77,15 @@ export const TRIBULATION_TUNING = Object.freeze({
   earth: Object.freeze({ mult: 1.5 }),
   human: Object.freeze({ mult: 0.3, count: 3, stunChance: 0.3 }),
   /** 回合末随机劈 1 名我方（20%）；与三式同回合末结算 */
-  bolt: Object.freeze({ mult: 0.2 })
+  bolt: Object.freeze({ mult: 0.2 }),
+  /**
+   * 天劫单体招式加成（2026-12-25 三次实测反馈，用户拍板：不动回血丹、只加强单体伤害）：
+   *   · 索敌 / 三式倍率 / 子嗣承伤 / 回血丹完全不动（保住 8 档曲线与子嗣阵亡节奏）；
+   *   · 地式 / 人式 / 回合末劫雷等单体招式命中桂冈（`source === 'player'`）时，伤害乘 `lordDamageMult`；
+   *   · 天式是全体 AOE，对桂冈与子嗣一视同仁、不吃加成；桂冈照常服回血丹，靠伤害压出血线。
+   * 数值在 `sim-tribulation` 8 档曲线下标定，改前重跑 `node scripts/sim-tribulation.mjs`。
+   */
+  lordDamageMult: 35
 })
 
 /** 带足回血丹的评分系数（段 1 标定：顶配无回血丹 ≈ 80% 档 → ÷1.25 ≈ 0.80） */
@@ -307,6 +315,7 @@ export const buildTribulationPatternOf = ({ tuning = TRIBULATION_TUNING, healPil
       stunChance: clamp(num(t.human?.stunChance, TRIBULATION_TUNING.human.stunChance), 0, 1)
     },
     bolt: { mult: num(t.bolt?.mult, TRIBULATION_TUNING.bolt.mult) },
+    lordDamageMult: num(t.lordDamageMult, TRIBULATION_TUNING.lordDamageMult),
     ...(healPills ? { healPills } : {})
   }
 }

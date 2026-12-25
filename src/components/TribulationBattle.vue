@@ -217,11 +217,12 @@
   const pctText = value => `${Math.round(Number(value) * 100)}%`
   const MOVE_DESC = computed(() => {
     const t = TRIBULATION_TUNING
+    const lordNote = `天劫单体招式（地 / 人 / 劫雷）命中桂冈时伤害 × ${t.lordDamageMult}；天式全体 AOE 不加成，回血丹照常可服。`
     return {
-      sky: `天 → 地 → 人轮转的第 1 式：对我方全体造成 Boss 攻击 × ${pctText(t.sky.mult)} 的伤害。`,
-      earth: `轮转的第 2 式：集中打击战力最高的 1 名我方，造成 Boss 攻击 × ${pctText(t.earth.mult)} 的伤害。`,
-      human: `轮转的第 3 式：随机打 ${t.human.count} 名我方，每人 Boss 攻击 × ${pctText(t.human.mult)}，并有 ${pctText(t.human.stunChance)} 概率眩晕 1 回合。`,
-      bolt: `每回合末随机劈 1 名我方，造成 Boss 攻击 × ${pctText(t.bolt.mult)} 的伤害；与三式同回合结算。`
+      sky: `天 → 地 → 人轮转的第 1 式：对我方全体造成 Boss 攻击 × ${pctText(t.sky.mult)} 的伤害。${lordNote}`,
+      earth: `轮转的第 2 式：集中打击战力最高的 1 名我方，造成 Boss 攻击 × ${pctText(t.earth.mult)} 的伤害。${lordNote}`,
+      human: `轮转的第 3 式：随机打 ${t.human.count} 名我方，每人 Boss 攻击 × ${pctText(t.human.mult)}，并有 ${pctText(t.human.stunChance)} 概率眩晕 1 回合。${lordNote}`,
+      bolt: `每回合末随机劈 1 名我方，造成 Boss 攻击 × ${pctText(t.bolt.mult)} 的伤害；与三式同回合结算。${lordNote}`
     }
   })
 
