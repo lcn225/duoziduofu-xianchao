@@ -827,6 +827,302 @@ check('契约·段4：Day.vue 顶部「渡劫」卡资格判定 = 非终局锁 �
 check('契约·段4：Day.vue 卡片根节点 v-if=showTribulationCard，按钮有「整备渡劫 / 已渡劫」与 disabled 态，本段不直接调 startTribulation', /<section v-if="showTribulationCard" class="zone tribulation-zone">/.test(dayViewSrc) && dayViewSrc.includes("'整备渡劫'") && dayViewSrc.includes("'已渡劫'") && /:disabled="isTribulationDone"/.test(dayViewSrc) && !dayViewSrc.includes('startTribulation('), true)
 check('契约·段4：Day.vue 渡劫卡位于 page-stack 最顶部（开局红包与修行状态之前）', dayViewSrc.indexOf('class="zone tribulation-zone"') < dayViewSrc.indexOf('title="开局红包"') && dayViewSrc.indexOf('class="zone tribulation-zone"') > dayViewSrc.indexOf('class="page-stack"'), true)
 
+// ================= 十五、段 5 整备 + 回放 + 战报（2026-12-25） =================
+const prepModalSrc = readSrc('src/components/TribulationPrepModal.vue')
+const battleViewSrc = readSrc('src/components/TribulationBattle.vue')
+const battleCleanSrc = battleViewSrc
+  .replace(/<!--[\s\S]*?-->/g, '')
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/\/\/.*$/gm, '')
+
+// 15.1 startTribulation 事务行为（最小 mock this，直接跑真实 action）
+const makeBattleCtx = ({ heroOver = {}, items = null, ...rest } = {}) => {
+  const calls = { saves: [], deathBatches: [] }
+  const stock =
+    items ||
+    [
+      itemOf('arr-s5', 'array_dajuling', '大聚灵阵', 3, '阵法', { type: 'attack', value: 0.3, scope: 'run' }, 3),
+      itemOf('tal-s5', 'talisman_potian', '破天符', 3, '符箓', { type: 'attack', value: 0.35, scope: 'floor' }, 3),
+      itemOf('pot-s5', 'alchemy_jiuzhuan', '九转丹', 3, '丹药', { type: 'attack', value: 0.3, scope: 'segment' }, 3),
+      itemOf('heal-s5', 'alchemy_xuling', '续灵丹', 3, '丹药', { type: 'recover', value: 0.4, scope: 'floor' }, 50)
+    ]
+  const ctx = {
+    endgame: emptyEndgameStateOf(),
+    tribulationEligible: true,
+    clockGameTime: 0,
+    offspring: { list: kids15.map(k => ({ ...k })) },
+    petCandidates: [petOf('pet-tiger', { series: 'tiger' }), petOf('pet-boar', { tier: 3, level: 10, series: 'boar' })],
+    playerFateSeries: ['boar'],
+    items: stock.map(it => ({ ...it })),
+    buildPlayerSnapshot: () => heroSnap({ health: 5e9, maxHealth: 5e9, damage: 5e8, ...heroOver }),
+    gangTraitBonusOf: () => 0,
+    recordSecretRealmDeaths: (deaths, ret, extra) => calls.deathBatches.push({ deaths, ret, extra }),
+    saveData: async opts => {
+      calls.saves.push(opts)
+      return true
+    },
+    ...rest
+  }
+  return { ctx, calls, initialItems: stock }
+}
+const stockCount = (ctx, id) => ctx.items.find(i => i.id === id)?.count || 0
+
+// 拒绝路径：无资格 / 已终局 → 不扣库存、不落盘、不写 result
+{
+  const noQual = makeBattleCtx({ tribulationEligible: false })
+  const r1 = await endgameModuleActions.startTribulation.call(noQual.ctx, { rng: seeded(5) })
+  check(
+    '段5·事务拒绝：未满足资格 → ok:false（未满足渡劫资格），不扣库存 / 不写结局 / 不落盘',
+    r1.ok === false &&
+      r1.reason === '未满足渡劫资格' &&
+      noQual.ctx.endgame.result === null &&
+      json(noQual.ctx.items) === json(noQual.initialItems) &&
+      noQual.calls.saves.length === 0 &&
+      noQual.calls.deathBatches.length === 0,
+    true
+  )
+  const already = makeBattleCtx({ endgame: { ...emptyEndgameStateOf(), result: 'victory' } })
+  const r2 = await endgameModuleActions.startTribulation.call(already.ctx, { rng: seeded(5) })
+  check(
+    '段5·事务拒绝：已终局 → ok:false（已终局），库存不变且不重复落盘',
+    r2.ok === false &&
+      r2.reason === '已终局' &&
+      json(already.ctx.items) === json(already.initialItems) &&
+      already.calls.saves.length === 0,
+    true
+  )
+}
+
+// 胜利路径：默认前 13 + 本命同源宠物；并发双击只结算一次；不耗回血丹；落盘 report / partySnapshot 含 maxHp
+{
+  const winCtx = makeBattleCtx()
+  const p1 = endgameModuleActions.startTribulation.call(winCtx.ctx, { rng: seeded(11), nowRealMs: 123456 })
+  // 不 await 立即发起第二次（模拟连点）：startTribulation 在首个 await 前已写好 endgame.result
+  const r2 = await endgameModuleActions.startTribulation.call(winCtx.ctx, { rng: seeded(11) })
+  const r1 = await p1
+  const spentMap = Object.fromEntries(r1.spent.map(e => [e.kind, e.count]))
+  const compact = compactFramesOf(r1.frames)
+  const norm = normalizeEndgameStateOf(winCtx.ctx.endgame)
+  check('段5·胜利事务：ok / result=victory / 战报与返回 report 同一份', r1.ok === true && r1.result === 'victory' && json(r1.report) === json(winCtx.ctx.endgame.report), true)
+  check(
+    '段5·胜利阵容：默认 13 子嗣 + 本命同源猪（弱但同源的 pet-boar 优先于高阶虎）+ 桂冈 = 15 单位快照',
+    json(winCtx.ctx.endgame.party.offspringIds) === json(expectedRank) &&
+      winCtx.ctx.endgame.party.petId === 'pet-boar' &&
+      winCtx.ctx.endgame.partySnapshot.length === 15 &&
+      winCtx.ctx.endgame.partySnapshot[0].kind === 'gang' &&
+      winCtx.ctx.endgame.partySnapshot.every(u => u.maxHp > 0),
+    true
+  )
+  check(
+    '段5·胜利补给：阵/符/丹各扣 1、秒杀不耗回血丹，库存减少量与 spent 台账一致',
+    spentMap.array === 1 &&
+      spentMap.potion === 1 &&
+      spentMap.talisman === 1 &&
+      !spentMap.heal &&
+      stockCount(winCtx.ctx, 'arr-s5') === 2 &&
+      stockCount(winCtx.ctx, 'tal-s5') === 2 &&
+      stockCount(winCtx.ctx, 'pot-s5') === 2 &&
+      stockCount(winCtx.ctx, 'heal-s5') === 50,
+    true
+  )
+  check(
+    '段5·胜利战报与防连点：无永久阵亡、force 落盘恰好 1 次、并发第二次被拒「已终局」',
+    winCtx.ctx.endgame.deaths.length === 0 &&
+      r1.report.deaths.length === 0 &&
+      winCtx.calls.saves.length === 1 &&
+      json(winCtx.calls.saves[0]) === json({ force: true }) &&
+      r2.ok === false &&
+      r2.reason === '已终局' &&
+      winCtx.calls.deathBatches.length === 0,
+    true
+  )
+  check(
+    '段5·胜利回放帧：frames 不进 state，compact 摘要帧 ≤61 且 420ms/帧 ≤60s、末帧 victory',
+    !('frames' in winCtx.ctx.endgame) &&
+      compact.length > 0 &&
+      compact.length <= 61 &&
+      compact.length * 420 <= 60_000 &&
+      compact[compact.length - 1].type === 'victory',
+    true
+  )
+  check(
+    '段5·胜利归一化往返：report / party / partySnapshot（含 maxHp）经 normalizeEndgameStateOf 保留',
+    norm.result === 'victory' &&
+      json(norm.report) === json(r1.report) &&
+      json(norm.party) === json(winCtx.ctx.endgame.party) &&
+      json(norm.partySnapshot.map(e => e.maxHp)) === json(winCtx.ctx.endgame.partySnapshot.map(e => e.maxHp)),
+    true
+  )
+}
+
+// 败局路径：改选少选（去重/剔非法/可少选）+ 非法灵兽置空 + 子嗣永久阵亡 + 回血丹按实耗扣 + 败者终局锁
+{
+  const loseCtx = makeBattleCtx({ heroOver: { health: 6e8, maxHealth: 6e8, damage: 1 } })
+  const beforeListJson = json(loseCtx.ctx.offspring.list)
+  const res = await endgameModuleActions.startTribulation.call(loseCtx.ctx, {
+    offspringIds: ['k1', 'k2', 'k2', '不存在id'],
+    petId: '不存在灵兽',
+    rng: seeded(7),
+    nowRealMs: 999
+  })
+  const spentHeal = res.spent.find(e => e.kind === 'heal')?.count || 0
+  const compact = compactFramesOf(res.frames)
+  const deathIds = res.report.deaths.map(d => d.refId)
+  check('段5·败局结果：outcome=defeat、Boss 剩血 >0、endgameLocked 为 true', res.ok === true && res.result === 'defeat' && res.report.outcome === 'defeat' && res.report.bossRemainingHp > 0 && endgameModuleGetters.endgameLocked.call(loseCtx.ctx) === true, true)
+  check(
+    '段5·败局改选：传 [k1,k2,k2,非法] 收敛为 [k1,k2]（可少选）；未选子嗣不替他人挡死（mock 名单本身不被战斗直接改写）',
+    json(loseCtx.ctx.endgame.party.offspringIds) === json(['k1', 'k2']) &&
+      loseCtx.ctx.endgame.party.petId === null &&
+      loseCtx.ctx.endgame.partySnapshot.every(u => u.kind !== 'pet' || u.refId !== '') &&
+      json(loseCtx.ctx.offspring.list) === beforeListJson,
+    true
+  )
+  check(
+    '段5·败局阵亡：deaths 只含本次所选子嗣且凶手为「天劫」，原样交给 recordSecretRealmDeaths（source: tribulation）',
+    res.report.deaths.length >= 1 &&
+      res.report.deaths.every(d => ['k1', 'k2'].includes(d.refId) && d.killerName === '天劫') &&
+      loseCtx.calls.deathBatches.length === 1 &&
+      json(loseCtx.calls.deathBatches[0].deaths) === json(res.report.deaths) &&
+      loseCtx.calls.deathBatches[0].extra?.source === 'tribulation' &&
+      json(loseCtx.ctx.endgame.deaths) === json(res.report.deaths) &&
+      json(deathIds) === json([...new Set(deathIds)]),
+    true
+  )
+  check(
+    '段5·败局补给：回血丹按实际用量实扣（0 < spentHeal < 50），背包余量 = 50 - spentHeal，其余三类各扣 1',
+    spentHeal > 0 &&
+      spentHeal < 50 &&
+      stockCount(loseCtx.ctx, 'heal-s5') === 50 - spentHeal &&
+      stockCount(loseCtx.ctx, 'arr-s5') === 2 &&
+      stockCount(loseCtx.ctx, 'tal-s5') === 2 &&
+      stockCount(loseCtx.ctx, 'pot-s5') === 2,
+    true
+  )
+  check(
+    '段5·败局帧与落盘：compact 帧 ≤61 且 ≤60s、末帧 defeat，promptSeen=true 且 force 落盘一次',
+    compact.length > 0 &&
+      compact.length <= 61 &&
+      compact.length * 420 <= 60_000 &&
+      compact[compact.length - 1].type === 'defeat' &&
+      loseCtx.ctx.endgame.promptSeen === true &&
+      loseCtx.ctx.endgame.endedAtRealMs === 999 &&
+      loseCtx.calls.saves.length === 1,
+    true
+  )
+}
+
+// 15.2 静态契约：整备弹窗 / 回放舞台 / Day 接线
+check(
+  '契约·段5：整备弹窗读默认阵容与补给预览，复用 offspringColumns 四列与 OffspringDetail 详情卡',
+  prepModalSrc.includes('playerStore.tribulationPartyDefaults') &&
+    prepModalSrc.includes('playerStore.tribulationSupplyPreview') &&
+    prepModalSrc.includes('createOffspringColumns') &&
+    prepModalSrc.includes("['name', 'birthTime', 'realmLevel', 'rootCount']") &&
+    prepModalSrc.includes('<OffspringDetail') &&
+    prepModalSrc.includes(':pagination="pagination"'),
+  true
+)
+check(
+  '契约·段5：整备弹窗排序三档（战力/境界/灵根）+ 默认前 13 + 可少选 + 满 13 勾选拦截提示不生效',
+  prepModalSrc.includes("value: 'power'") &&
+    prepModalSrc.includes("value: 'realm'") &&
+    prepModalSrc.includes("value: 'roots'") &&
+    prepModalSrc.includes('恢复默认前 13') &&
+    prepModalSrc.includes('next.length > maxOffspring') &&
+    /next\.length > maxOffspring[\s\S]{0,160}message\.warning[\s\S]{0,120}return/.test(prepModalSrc),
+  true
+)
+check(
+  '契约·段5：三才幡阵纯叙事分组（桂冈阵眼 + 三幡、无数值加成），本命猪自动选取不可更换',
+  prepModalSrc.includes('三才幡阵') &&
+    prepModalSrc.includes('桂冈 · 阵眼') &&
+    prepModalSrc.includes('幡 1 · 天幡') &&
+    prepModalSrc.includes('无数值加成') &&
+    prepModalSrc.includes('自动选取，不可更换'),
+  true
+)
+// 精确校验：petIdSnapshot 只在 resetDraft（打开弹窗时）被赋值，不可被 UI 修改
+{
+  const assignMatches = prepModalSrc.match(/petIdSnapshot\.value\s*=/g) || []
+  check('契约·段5：本命猪快照 petIdSnapshot 仅在打开重置时赋值一次（UI 不可改选）', assignMatches.length, 1)
+}
+check(
+  '契约·段5：补给预览「将使用：阵法…/符箓…/丹药…/回血丹…粒」展示口径齐全',
+  prepModalSrc.includes('将使用：') &&
+    prepModalSrc.includes('阵法 ') &&
+    prepModalSrc.includes('符箓 ') &&
+    prepModalSrc.includes('丹药 ') &&
+    prepModalSrc.includes('回血丹 ') &&
+    prepModalSrc.includes('粒'),
+  true
+)
+check(
+  '契约·段5：二次确认文案 + 手动导出备份（不自动备份），startTribulation 只在 confirmStartTribulation 内调用',
+  prepModalSrc.includes('texts.confirmText') &&
+    prepModalSrc.includes('texts.confirmOk') &&
+    prepModalSrc.includes('texts.confirmCancel') &&
+    prepModalSrc.includes('playerStore.exportData()') &&
+    prepModalSrc.includes('saveAs(') &&
+    (prepModalSrc.match(/playerStore\.startTribulation\(/g) || []).length === 1 &&
+    prepModalSrc.indexOf('const confirmStartTribulation = async') < prepModalSrc.indexOf('playerStore.startTribulation('),
+  true
+)
+check(
+  '契约·段5：回放舞台禁跳过 / 禁倍速 / 禁中途关闭（无 playback.skip、无 setSpeed，closable 全 false）',
+  !battleCleanSrc.includes('playback.skip') &&
+    !battleCleanSrc.includes('setSpeed') &&
+    battleViewSrc.includes(':closable="false"') &&
+    battleViewSrc.includes(':mask-closable="false"') &&
+    battleViewSrc.includes(':close-on-esc="false"') &&
+    !battleViewSrc.includes('跳过回放'),
+  true
+)
+check(
+  '契约·段5：回放舞台结构齐全（Boss 血条 + 我方总血条 + 头像行 + 当前帧文本 + 回合数 + 合击摘要帧）',
+  battleViewSrc.includes('useRealmPlayback') &&
+    battleViewSrc.includes('compactFramesOf(props.payload?.frames || [])') &&
+    battleViewSrc.includes(':percentage="bossPct"') &&
+    battleViewSrc.includes(':percentage="allyTotalPct"') &&
+    battleViewSrc.includes('avatar-grid') &&
+    battleViewSrc.includes('playback.currentFrame.value?.text') &&
+    battleViewSrc.includes('第 {{ currentRound }} / {{ maxRounds }} 回合'),
+  true
+)
+check(
+  '契约·段5：回放时钟口径（播放 pauseClockForEvent(tribulation)、胜恢复、败 stopClock 保持暂停并 replace /endgame）',
+  battleViewSrc.includes("playerStore.pauseClockForEvent('tribulation')") &&
+    battleViewSrc.includes("playerStore.resumeClockFromEvent('tribulation')") &&
+    battleViewSrc.includes('playerStore.stopClock()') &&
+    battleViewSrc.includes("router.replace('/endgame')") &&
+    !battleViewSrc.includes('saveData('),
+  true
+)
+check(
+  '契约·段5：战报概要五要素齐全（总回合 / 总伤害 / 永久阵亡与倒地名单 / 结果 / Boss 剩血与上限）',
+  battleViewSrc.includes('report.rounds') &&
+    battleViewSrc.includes('report.totalDamageDealt') &&
+    battleViewSrc.includes('report.deaths') &&
+    battleViewSrc.includes('report.bossRemainingHp') &&
+    battleViewSrc.includes('report.bossMaxHp') &&
+    battleViewSrc.includes('koNames') &&
+    battleViewSrc.includes('texts.victoryBody') &&
+    battleViewSrc.includes('texts.defeatBody'),
+  true
+)
+check(
+  '契约·段5：endgame.js 快照含 maxHp 供血条与段 6 回看；Day.vue 挂载两弹窗且仍不直接调 startTribulation(',
+  /const partySnapshotEntryOf[\s\S]{0,400}maxHp:/.test(endgameSrc) &&
+    dayViewSrc.includes("import TribulationPrepModal from '../components/TribulationPrepModal.vue'") &&
+    dayViewSrc.includes("import TribulationBattle from '../components/TribulationBattle.vue'") &&
+    dayViewSrc.includes('<tribulation-prep-modal') &&
+    dayViewSrc.includes('<tribulation-battle') &&
+    dayViewSrc.includes('@click="onOpenTribulationPrep"') &&
+    dayViewSrc.includes('tribulationPrepShow.value = true') &&
+    !dayViewSrc.includes('startTribulation(') &&
+    !dayViewSrc.includes('整备界面将在段 5 开放'),
+  true
+)
+
 // ================= 汇总 =================
 console.log('')
 if (LIST) {

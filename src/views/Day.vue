@@ -690,6 +690,14 @@
           </template>
       </div>
     </n-layout-content>
+
+    <!-- 渡劫整备与不可跳过回放（批次 26 · 段 5）：整备弹窗确认后回调 started，再进回放舞台 -->
+    <tribulation-prep-modal v-model:show="tribulationPrepShow" @started="onTribulationStarted" />
+    <tribulation-battle
+      :show="tribulationBattleShow"
+      :payload="tribulationBattlePayload"
+      @close="onTribulationBattleClose"
+    />
   </n-layout>
 </template>
 
@@ -717,6 +725,8 @@
   // P43 灵兽同修：首页要显示当前出战灵兽的等级与本级经验进度
   import { petLevelCapOf, petSameSeriesOf, petTierOf, petXpRequirementOf } from '../plugins/petUnit'
   import DayAnimation from '../components/DayAnimation.vue'
+  import TribulationPrepModal from '../components/TribulationPrepModal.vue'
+  import TribulationBattle from '../components/TribulationBattle.vue'
   import { TRIBULATION_TEXTS } from '../plugins/tribulation'
 
   const playerStore = usePlayerStore()
@@ -909,10 +919,29 @@
   const tribulationEntryHint = computed(() =>
     isTribulationDone.value ? '已渡劫' : '金丹圆满 · 此战无论胜负，此档终局'
   )
-  // 段 5 接 `TribulationPrepModal.vue`（含二次确认后才调 `startTribulation`）；本段不直接开战。
+  // 段 5：打开整备弹窗（改选 / 补给预览 / 二次确认在 TribulationPrepModal 内完成，Day 不直接开战）
+  const tribulationPrepShow = ref(false)
+  const tribulationBattleShow = ref(false)
+  const tribulationBattlePayload = ref(null)
   const onOpenTribulationPrep = () => {
-    if (isTribulationDone.value) return
-    message.info('渡劫资格已就绪：整备界面（子嗣改选 / 补给确认）将在下一阶段开放。')
+    if (isTribulationDone.value || playerStore.endgame?.result) return
+    tribulationPrepShow.value = true
+  }
+  const onTribulationStarted = result => {
+    if (!result?.ok) return
+    tribulationBattlePayload.value = {
+      frames: Array.isArray(result.frames) ? result.frames : [],
+      report: result.report || playerStore.endgame?.report || {},
+      spent: Array.isArray(result.spent) ? result.spent : [],
+      partySnapshot: Array.isArray(playerStore.endgame?.partySnapshot)
+        ? playerStore.endgame.partySnapshot
+        : []
+    }
+    tribulationBattleShow.value = true
+  }
+  const onTribulationBattleClose = () => {
+    tribulationBattleShow.value = false
+    tribulationBattlePayload.value = null
   }
   const bodyCultivationPct = computed(() =>
     playerStore.maxBodyCultivation

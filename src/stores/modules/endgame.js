@@ -85,7 +85,9 @@ const partySnapshotEntryOf = (unit, kind) => ({
   refId: String(unit?.refId ?? ''),
   name: String(unit?.name ?? ''),
   kind,
-  power: Math.round(Math.max(Number(combatPowerOf(unit)) || 0, 0))
+  power: Math.round(Math.max(Number(combatPowerOf(unit)) || 0, 0)),
+  // 段 5 回放舞台 / 段 6 阵容回看用血条上限（只读快照字段，normalizeEndgameStateOf 按对象展开保留）
+  maxHp: Math.round(Math.max(Number(unit?.stats?.maxHealth) || Number(unit?.currentHealth) || 0, 0))
 })
 
 export const actions = {
