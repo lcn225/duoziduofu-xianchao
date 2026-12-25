@@ -1001,5 +1001,20 @@ export const actions = {
       console.error('清除存档失败:', error)
       throw error
     }
+  },
+
+  /**
+   * 结局页「重开新档」：复用 GM 页 `resetPlayerData` 那套（`$reset()` + `debugResetAll()` +
+   * 清库 + `initializePlayer()`），并额外清掉事件/手动暂停，确保刷新不回档。
+   * 不直接整页跳转，由调用方（Endgame.vue）在成功后 `startClock()` + `router.replace('/')`。
+   */
+  async restartFreshSave() {
+    this.$reset()
+    this.debugResetAll?.()
+    clearEventPauses()
+    clearManualPause()
+    await this.clearData()
+    await this.initializePlayer()
+    await this.saveData({ force: true })
   }
 }

@@ -91,16 +91,34 @@ export const TRIBULATION_TEXTS = Object.freeze({
   noticeBody:
     '金丹圆满，气机再无寸进。苍穹之上劫云低垂，隐约可见天威轮廓——往前一步，或褪凡入圣，或身死道消。',
   noticeAction: '前往主界面',
-  promptTitle: '渡劫',
-  promptBody: '三才幡阵已备，本命灵兽相随。此战无论胜负，此档终局。',
-  confirmText: '此战无论胜负，此档终局；可先导出存档备份。',
+  noticeHint: '「渡劫」将常驻主界面顶部，可随时整备；从容备妥，再叩天门。',
+  promptTitle: '三才幡阵 · 叩问天门',
+  promptBody: '三才幡阵已列，静候天门一开。',
+  promptExtra: '正在探索或秘境挂机也可直接渡劫；回放期间仙途时间暂停。',
+  confirmText: '此战一战定局，确认后即时结算并落盘；可先导出存档备份。',
   confirmOk: '叩问天门',
   confirmCancel: '再作准备',
   victoryTitle: '渡劫成功',
   victoryBody: '劫雷散尽，紫气东来。元婴初成，仙途自此开阔。',
+  victorySummaryNote: '元婴初成，仙途仍可继续；此战已定，不可再叩天门。',
   defeatTitle: '身死道消',
-  defeatBody: '天威难测，此身已尽。家族仍在，香火未绝。',
-  reportTitle: '渡劫战报'
+  defeatBody: '天威难测，此身已尽。仙途止此，唯余旧卷供后人凭吊。',
+  defeatNotice:
+    '此档已封卷，仅可回看总结、族谱与子嗣名录；如需再开仙途，请重开新档或导入存档。',
+  reportTitle: '渡劫战报',
+  summaryTitle: '此生纪要',
+  summaryTimeHint: '以下仙龄与修道天数均为游戏内时间',
+  milestonesTitle: '人生里程碑',
+  readonlyLineageTitle: '只读族谱',
+  readonlyOffspringTitle: '只读子嗣名录',
+  readonlyHint: '仅作回看，不可操作',
+  restartButton: '重开新档',
+  restartConfirm: '重开将清空当前存档并回到初始，确定继续？',
+  importButton: '导入存档',
+  backHome: '回主界面',
+  viewSummary: '查看结局总结',
+  permadeathLabel: '阵亡子嗣（不可复生）',
+  koLabel: '倒地未陨（桂冈 / 灵兽）'
 })
 
 // ======================= 资格 =======================

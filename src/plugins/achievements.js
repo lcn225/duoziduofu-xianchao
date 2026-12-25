@@ -387,6 +387,13 @@ export const achievements = {
       description: '达成金丹十层（金丹圆满）',
       condition: player => player.level >= 30,
     },
+    // 批次 26 段 6：只记录、不发奖励（成就系统全局已无奖励）；用独立 id 避免走 breakthrough_ 进度口径
+    {
+      id: 'tribulation_victory',
+      name: '渡劫成功',
+      description: '渡过天劫，元婴初成',
+      condition: player => player.endgame?.result === 'victory',
+    },
     // 以下五条对应化神/返虚/大乘/仙人/大罗，境界表压缩后已不可达。
     // 标记为 deprecated 而非删除，便于后续需要时恢复（视图侧统一过滤不显示）。
     {

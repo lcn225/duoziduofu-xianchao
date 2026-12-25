@@ -917,7 +917,7 @@
     isTribulationDone.value ? TRIBULATION_TEXTS.victoryBody : TRIBULATION_TEXTS.noticeBody
   )
   const tribulationEntryHint = computed(() =>
-    isTribulationDone.value ? '已渡劫' : '金丹圆满 · 此战无论胜负，此档终局'
+    isTribulationDone.value ? '元婴已成 · 不可再战' : '金丹圆满 · 此战一战定局'
   )
   // 段 5：打开整备弹窗（改选 / 补给预览 / 二次确认在 TribulationPrepModal 内完成，Day 不直接开战）
   const tribulationPrepShow = ref(false)

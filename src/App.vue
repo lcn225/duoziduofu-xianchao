@@ -70,7 +70,7 @@
                       <span class="k">道号</span><span class="v">{{ playerStore.name }}</span>
                     </span>
                     <span class="status-item is-main">
-                      <span class="k">境界</span><span class="v">{{ getRealmName(playerStore.level).name }}</span>
+                      <span class="k">境界</span><span class="v">{{ playerStore.realmDisplayName }}</span>
                     </span>
                     <span class="status-item is-main">
                       <span class="k">外功</span><span class="v">{{ playerStore.bodyRealm }}</span>
@@ -281,7 +281,6 @@
   import { computed, ref } from 'vue'
   import { darkTheme } from 'naive-ui'
   import { Moon, Sunny } from '@vicons/ionicons5'
-  import { getRealmName } from './plugins/realm'
   import { formatCountdown } from './plugins/dayDate'
   import { formatSecular, formatSpiritual } from './plugins/currency'
   import { unitsOf } from './plugins/stacks'

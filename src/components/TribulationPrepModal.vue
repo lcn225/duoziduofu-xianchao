@@ -18,7 +18,8 @@
   >
     <div class="prep-body">
       <n-alert type="warning" show-icon :bordered="false">
-        {{ texts.promptBody }} 正在探索或秘境挂机也可直接渡劫；回放期间仙途时间暂停。
+        <div>{{ texts.promptBody }}</div>
+        <div class="prep-extra">{{ texts.promptExtra }}</div>
       </n-alert>
 
       <!-- 三才幡阵：纯叙事 / UI 分组（桂冈阵眼 + 三幡位），不参与任何数值计算 -->
@@ -45,7 +46,7 @@
         <!-- 本命猪：自动选取，不可改选 -->
         <section class="prep-card">
           <div class="card-head">
-            <span class="card-title">本命灵兽 · 自动相随</span>
+            <span class="card-title">本命灵兽 · 相随（自动）</span>
             <n-tag v-if="petRow" size="small" :type="petSameSeries ? 'success' : 'default'" :bordered="false">
               {{ petSameSeries ? '本命同源' : '非同源最强' }}
             </n-tag>
@@ -145,7 +146,7 @@
           </n-descriptions-item>
           <n-descriptions-item label="补给消耗">将使用：{{ supplySummaryText }}（确认即实扣）</n-descriptions-item>
           <n-descriptions-item label="后果">
-            子嗣陨落不可复生，不入撤退保护；胜利入「元婴」，失败则此档永久终局锁定。
+            子嗣陨落不可复生，不入撤退保护；胜则顶「元婴」继续仙途、不可重打，败则此档永久封卷。
           </n-descriptions-item>
         </n-descriptions>
         <n-text depth="3" style="font-size: 12px">
@@ -486,6 +487,12 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
+  }
+
+  .prep-extra {
+    margin-top: 4px;
+    font-size: 12px;
+    opacity: 0.82;
   }
 
   .prep-card {

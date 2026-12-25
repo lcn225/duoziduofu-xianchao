@@ -131,7 +131,7 @@
             {{ formatAmount(report.bossRemainingHp) }} / {{ formatAmount(report.bossMaxHp) }}
             <n-text depth="3" style="font-size: 12px">（剩 {{ bossRemainingPct.toFixed(1) }}%）</n-text>
           </n-descriptions-item>
-          <n-descriptions-item label="永久阵亡（子嗣）" :span="2">
+          <n-descriptions-item :label="texts.permadeathLabel" :span="2">
             <span v-if="!report.deaths.length">无</span>
             <div v-else class="name-chips">
               <n-tag
@@ -145,7 +145,7 @@
               </n-tag>
             </div>
           </n-descriptions-item>
-          <n-descriptions-item label="倒地名单（不永久死亡）" :span="2">
+          <n-descriptions-item :label="texts.koLabel" :span="2">
             <span v-if="!koNames.length">无（全员站立）</span>
             <div v-else class="name-chips">
               <n-tag v-for="name in koNames" :key="name" size="small" type="warning" :bordered="false">
@@ -167,7 +167,9 @@
           天劫之战不可中途退出、不可跳过（回放约 {{ estimatedSeconds }} 秒）
         </n-text>
         <div class="footer-right">
-          <n-button v-if="finished && isVictory" type="primary" @click="leaveBattle">回主界面</n-button>
+          <n-button v-if="finished && isVictory" type="primary" @click="leaveBattle">
+            {{ texts.viewSummary }}
+          </n-button>
           <n-button v-if="finished && !isVictory" type="primary" @click="leaveBattle">前往结局页</n-button>
         </div>
       </div>
@@ -406,16 +408,13 @@
   const leaveBattle = () => {
     if (!finished.value) return
     if (isVictory.value) {
+      // 段 6 方案 A：胜者也进完整结局页（顶「元婴」继续仙途，可随时「回主界面」）
       playerStore.resumeClockFromEvent('tribulation')
     } else {
       holdDefeatClock()
     }
     emit('close')
-    if (!isVictory.value) {
-      router.replace('/endgame')
-    } else if (router.currentRoute.value.path !== '/') {
-      router.push('/')
-    }
+    router.replace('/endgame')
   }
 
   onUnmounted(() => {

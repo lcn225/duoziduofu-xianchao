@@ -140,13 +140,14 @@ const router = createRouter({
 // 2026-12-24：不再按路由自动暂停时钟（原 router.afterEach 的 syncClockPause 已删）。
 // 时间在所有页面持续走；玩家需要时点顶栏小标签手动暂停。
 
-// 2026-12-25（批次 26 段 3）：败者终局锁 —— 整档只放行 `/endgame`；未终局不展示结局页。
+// 2026-12-25（批次 26 段 3 / 段 6）：败者终局锁 —— 整档只放行 `/endgame`；
+// 胜者（`endgame.result === 'victory'`，不锁档）也允许进 `/endgame` 回看完整结局总结；未终局不展示结局页。
 // 读档完成前（`sessionHydrated` 为假）一律放行，由 `App.vue` 读档回调统一 `replace('/endgame')`。
 router.beforeEach((to, from, next) => {
   const playerStore = usePlayerStore()
   if (!playerStore.sessionHydrated) return next()
   if (playerStore.endgameLocked) return to.path === '/endgame' ? next() : next('/endgame')
-  if (to.path === '/endgame') return next('/')
+  if (to.path === '/endgame') return playerStore.endgame?.result === 'victory' ? next() : next('/')
   next()
 })
 

@@ -19,7 +19,7 @@
   >
     <div class="tribulation-notice-body">
       <p class="lead">{{ texts.noticeBody }}</p>
-      <p class="hint">「渡劫」入口将常驻主界面顶部，可随时整备。此战无论胜负，此档终局。</p>
+      <p class="hint">{{ texts.noticeHint }}</p>
     </div>
     <template #footer>
       <div class="tribulation-notice-footer">

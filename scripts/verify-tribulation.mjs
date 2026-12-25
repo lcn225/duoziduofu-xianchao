@@ -1123,6 +1123,142 @@ check(
   true
 )
 
+// ================= 十六、段 6 结局页 + 胜后表现 + 成就 + 重开（2026-12-25） =================
+const achievementsSrc = readSrc('src/plugins/achievements.js')
+const persistenceSrc = readSrc('src/stores/modules/persistence.js')
+const endgameCleanSrc = endgameViewSrc.replace(/<!--[\s\S]*?-->/g, '')
+
+check(
+  '文案·段6：原 13 键齐全且新增键全非空，胜后写「元婴」、全表不写「已渡劫」',
+  ['noticeTitle', 'noticeBody', 'noticeAction', 'promptTitle', 'promptBody', 'confirmText', 'confirmOk',
+    'confirmCancel', 'victoryTitle', 'victoryBody', 'defeatTitle', 'defeatBody', 'reportTitle',
+    'noticeHint', 'promptExtra', 'victorySummaryNote', 'defeatNotice', 'summaryTitle', 'summaryTimeHint',
+    'milestonesTitle', 'readonlyLineageTitle', 'readonlyOffspringTitle', 'readonlyHint', 'restartButton',
+    'restartConfirm', 'importButton', 'backHome', 'viewSummary', 'permadeathLabel', 'koLabel'
+  ].every(k => typeof TRIBULATION_TEXTS[k] === 'string' && TRIBULATION_TEXTS[k].trim().length > 0) &&
+    TRIBULATION_TEXTS.victoryBody.includes('元婴') &&
+    !Object.values(TRIBULATION_TEXTS).some(t => t.includes('已渡劫')),
+  true
+)
+check(
+  '文案·段6：败局不再写「家族仍在/香火未绝」，「此战无论胜负，此档终局」四重复句已统一收敛',
+  !TRIBULATION_TEXTS.defeatBody.includes('家族仍在') &&
+    !TRIBULATION_TEXTS.defeatBody.includes('香火未绝') &&
+    !Object.values(TRIBULATION_TEXTS).some(t => t.includes('此战无论胜负，此档终局')) &&
+    TRIBULATION_TEXTS.confirmText.includes('一战定局') &&
+    TRIBULATION_TEXTS.defeatNotice.includes('封卷') &&
+    TRIBULATION_TEXTS.victorySummaryNote.includes('不可再叩天门'),
+  true
+)
+check(
+  '文案·段6：整备提示拆段展示，灵兽空位不再与「本命灵兽相随」矛盾',
+  prepModalSrc.includes('{{ texts.promptBody }}') &&
+    prepModalSrc.includes('{{ texts.promptExtra }}') &&
+    !prepModalSrc.includes('本命灵兽相随') &&
+    prepModalSrc.includes('本命灵兽 · 相随（自动）') &&
+    prepModalSrc.includes('胜则顶「元婴」继续仙途、不可重打，败则此档永久封卷'),
+  true
+)
+check(
+  '文案·段6：首次弹窗与 Day 卡片读统一文案，胜态 hint 与按钮「已渡劫」不重复',
+  noticeViewSrc.includes('texts.noticeHint') &&
+    dayViewSrc.includes("'元婴已成 · 不可再战'") &&
+    dayViewSrc.includes("'金丹圆满 · 此战一战定局'") &&
+    dayViewSrc.includes("'整备渡劫'") &&
+    dayViewSrc.includes("'已渡劫'"),
+  true
+)
+check(
+  '契约·段6：结局页两结局共用，读 TRIBULATION_TEXTS 标题/结语/新文案',
+  endgameViewSrc.includes('playerStore.endgame?.result === \'victory\'') &&
+    endgameViewSrc.includes('texts[isVictory ? \'victoryTitle\' : \'defeatTitle\']') &&
+    endgameViewSrc.includes('texts[isVictory ? \'victoryBody\' : \'defeatBody\']') &&
+    endgameViewSrc.includes('texts[isVictory ? \'victorySummaryNote\' : \'defeatNotice\']') &&
+    endgameViewSrc.includes('texts.summaryTitle') &&
+    endgameViewSrc.includes('texts.summaryTimeHint'),
+  true
+)
+check(
+  '契约·段6：总结块字段齐全（仙龄/修道天数/境界/修为/子嗣/金丹/家业/成就/阵容/阵亡/里程碑），只用游戏内时间',
+  endgameViewSrc.includes('formatGameDate(') &&
+    endgameViewSrc.includes('GAME_SECONDS_PER_DAY') &&
+    endgameViewSrc.includes('playerStore.realmDisplayName') &&
+    endgameViewSrc.includes('offspringTotal') &&
+    endgameViewSrc.includes('offspringAlive') &&
+    endgameViewSrc.includes('offspringCore') &&
+    endgameViewSrc.includes('manorLevel') &&
+    endgameViewSrc.includes('achievementDone') &&
+    endgameViewSrc.includes('achievementTotal') &&
+    endgameViewSrc.includes('partySnapshot') &&
+    endgameViewSrc.includes('deaths') &&
+    endgameViewSrc.includes('milestonesOf(playerStore)') &&
+    !endgameCleanSrc.includes('现实游玩时长'),
+  true
+)
+check(
+  '契约·段6：完整战报回看含 Boss 剩血 + 只读族谱/子嗣名录弹层（不做全局只读）',
+  endgameViewSrc.includes('texts.reportTitle') &&
+    endgameViewSrc.includes('reportShow') &&
+    endgameViewSrc.includes('report.bossRemainingHp') &&
+    endgameViewSrc.includes('report.bossMaxHp') &&
+    endgameViewSrc.includes('family-tree :tree="familyTree"') &&
+    endgameViewSrc.includes('texts.readonlyLineageTitle') &&
+    endgameViewSrc.includes('texts.readonlyOffspringTitle') &&
+    endgameViewSrc.includes('texts.readonlyHint') &&
+    !endgameCleanSrc.includes('@open-detail'),
+  true
+)
+check(
+  '契约·段6：胜后仅「回主界面」；败后「重开新档 / 导入存档」走 store 封装与原生导入',
+  endgameViewSrc.includes('texts.backHome') &&
+    endgameViewSrc.includes('router.replace(\'/\')') &&
+    endgameViewSrc.includes('texts.restartButton') &&
+    endgameViewSrc.includes('texts.importButton') &&
+    endgameViewSrc.includes('playerStore.restartFreshSave()') &&
+    endgameViewSrc.includes('playerStore.importData(') &&
+    endgameViewSrc.includes('dialog.warning('),
+  true
+)
+check(
+  '契约·段6：路由守卫放行胜者进 /endgame，败者仍锁 /endgame，未终局仍弹回 /',
+  routerSrc.includes("if (playerStore.endgameLocked) return to.path === '/endgame' ? next() : next('/endgame')") &&
+    routerSrc.includes("if (to.path === '/endgame') return playerStore.endgame?.result === 'victory' ? next() : next('/')"),
+  true
+)
+check(
+  '契约·段6：App.vue 顶栏境界改走 realmDisplayName（胜后「元婴」，不写「已渡劫」）',
+  appSrc.includes('{{ playerStore.realmDisplayName }}') && !appSrc.includes('getRealmName('),
+  true
+)
+check(
+  '契约·段6：回放结束胜/败两路都进 /endgame，胜后按钮读 texts.viewSummary',
+  battleViewSrc.includes('{{ texts.viewSummary }}') &&
+    (battleViewSrc.match(/router\.replace\('\/endgame'\)/g) || []).length === 1 &&
+    !battleViewSrc.includes("router.push('/')"),
+  true
+)
+check(
+  '契约·段6：成就「渡劫成功」入境界组，条件读 endgame.result 且无奖励（全局已不发奖）',
+  /id:\s*'tribulation_victory'[\s\S]{0,160}name:\s*'渡劫成功'[\s\S]{0,160}description:\s*'渡过天劫，元婴初成'[\s\S]{0,120}condition:\s*player\s*=>\s*player\.endgame\?\.result\s*===\s*'victory'/.test(achievementsSrc) &&
+    !/id:\s*'tribulation_victory'[\s\S]{0,260}reward/.test(achievementsSrc),
+  true
+)
+check(
+  '契约·段6：restartFreshSave 复用清库 + $reset + debugResetAll + initializePlayer + force 落盘，并清事件/手动暂停',
+  /async restartFreshSave\(\) \{[\s\S]{0,420}this\.\$reset\(\)[\s\S]{0,420}this\.debugResetAll\?\.\(\)[\s\S]{0,420}clearEventPauses\(\)[\s\S]{0,120}clearManualPause\(\)[\s\S]{0,120}await this\.clearData\(\)[\s\S]{0,120}await this\.initializePlayer\(\)[\s\S]{0,120}await this\.saveData\(\{ force: true \}\)/.test(persistenceSrc),
+  true
+)
+check(
+  '行为·段6：胜后里程碑只读汇总不受 endgame.result 影响',
+  json(milestonesOf({
+    level: 30,
+    endgame: { result: 'victory' },
+    offspring: { list: [{ id: 'c1', name: '长女', birthTime: 100, hasRoot: true }] },
+    faction: { contributionTotal: 20000 }
+  }).map(m => m.key)),
+  json(['first_child', 'first_root_child', 'realm_foundation', 'realm_core', 'realm_core_peak', 'faction_rank'])
+)
+
 // ================= 汇总 =================
 console.log('')
 if (LIST) {
