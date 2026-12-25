@@ -17,6 +17,7 @@
         <n-card title="场景" :bordered="false">
           <div ref="stageBox" class="stage">
             <ExploreScene
+              :skin="skin"
               :scene-height="shown.scene"
               :far-speed="shown.far"
               :near-speed="shown.near"
@@ -96,6 +97,16 @@
               <div class="field">
                 <span class="label">近景放大 <b>{{ nearScale.toFixed(2) }}</b> ×</span>
                 <n-slider v-model:value="nearScale" :min="1" :max="2.2" :step="0.02" />
+              </div>
+            </n-grid-item>
+
+            <n-grid-item>
+              <div class="field toggles">
+                <span class="label">人物皮肤（探索页按境界自动切：练气走路 / 筑基骑猪）</span>
+                <n-radio-group v-model:value="skin" size="small">
+                  <n-radio-button value="walk">练气 · 走路</n-radio-button>
+                  <n-radio-button value="pig">筑基 · 骑黑猪</n-radio-button>
+                </n-radio-group>
               </div>
             </n-grid-item>
 
@@ -195,6 +206,8 @@
   const checker = ref(pickFlag('checker'))
   const farMirror = ref(pickFlag('farMirror'))
   const heroFlip = ref(pickFlag('heroFlip'))
+  // 人物皮肤：URL ?skin=pig 可直达，默认走路
+  const skin = ref((q.skin === 'pig' || saved.skin === 'pig') && q.skin !== 'walk' ? 'pig' : 'walk')
 
   /**
    * 2026-12-25：等比缩放（与探索页 `Exploration.vue` 同一套公式）。
@@ -258,7 +271,8 @@
           checker: checker.value,
           farMirror: farMirror.value,
           heroFlip: heroFlip.value,
-          autoScale: autoScale.value
+          autoScale: autoScale.value,
+          skin: skin.value
         })
       )
     } catch {
@@ -279,7 +293,8 @@
       checker,
       farMirror,
       heroFlip,
-      autoScale
+      autoScale,
+      skin
     ],
     persist
   )

@@ -26,7 +26,8 @@
     <div class="hero-wrap" :class="{ flip: heroFlip }">
       <video
         ref="heroEl"
-        :src="assets.walkAlpha"
+        :src="heroAsset.src"
+        :poster="heroAsset.poster"
         class="hero"
         autoplay
         loop
@@ -42,8 +43,8 @@
 </template>
 
 <script setup>
-  import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-  import assets, { FAR_RATIO, NEAR_RATIO } from '../assets/anim/explore/manifest.js'
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+  import assets, { FAR_RATIO, NEAR_RATIO, HERO_SKINS } from '../assets/anim/explore/manifest.js'
 
   /**
    * 探索场景（P28.2 横版卷轴）—— 纯展示，不读 store、不调度结算。
@@ -54,6 +55,8 @@
    * - 切页随组件销毁自然停；后台 visibilitychange 暂停、回来重置，**不补播**。
    */
   const props = defineProps({
+    /** 人物皮肤：walk 练气步行 / pig 筑基骑黑猪（由调用方按境界给；未知名回落 walk） */
+    skin: { type: String, default: 'walk' },
     /** 场景高度 px（2026-12-25 用户重新调好：360） */
     sceneHeight: { type: Number, default: 360 },
     /** 远景速度 px/s（慢） */
@@ -87,6 +90,9 @@
   const hidden = ref(false)
   const reduced = ref(false)
 
+  // 皮肤未知名（比如以后传了还没做的 float）一律回落 walk，别把 <video> 弄成空 src
+  const heroAsset = computed(() => HERO_SKINS[props.skin] || HERO_SKINS.walk)
+
   const pausedEffective = computed(() => props.paused || hidden.value || reduced.value)
 
   const styleVars = computed(() => {
@@ -117,6 +123,19 @@
     }
   }
   watch(pausedEffective, applyPlayState)
+
+  // 换皮肤（境界突破 / 调参页切素材）：重新装载并按当前暂停态起播，别停在旧帧
+  watch(
+    () => heroAsset.value.src,
+    () => {
+      nextTick(() => {
+        const v = heroEl.value
+        if (!v) return
+        v.load()
+        applyPlayState()
+      })
+    }
+  )
 
   const onVisibility = () => {
     hidden.value = document.hidden
