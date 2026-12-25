@@ -129,10 +129,10 @@ check('Boss：攻击 = 900,000,000', TRIBULATION_TUNING.boss.damage, 900000000)
 check('Boss：防御 = 0', TRIBULATION_TUNING.boss.defense, 0)
 check('Boss：速度 = 20', TRIBULATION_TUNING.boss.speed, 20)
 check('Boss：控制抗性 = 0', TRIBULATION_TUNING.boss.stunResist, 0)
-check('三式：天式 30%', TRIBULATION_TUNING.sky.mult, 0.3)
+check('三式：天式 18%（2026-12-25 实测降首回合 AOE）', TRIBULATION_TUNING.sky.mult, 0.18)
 check('三式：地式 150%', TRIBULATION_TUNING.earth.mult, 1.5)
-check('三式：人式 20% × 3 人 + 30% 眩晕', json([TRIBULATION_TUNING.human.mult, TRIBULATION_TUNING.human.count, TRIBULATION_TUNING.human.stunChance]), json([0.2, 3, 0.3]))
-check('回合末劈：10%', TRIBULATION_TUNING.bolt.mult, 0.1)
+check('三式：人式 30% × 3 人 + 30% 眩晕', json([TRIBULATION_TUNING.human.mult, TRIBULATION_TUNING.human.count, TRIBULATION_TUNING.human.stunChance]), json([0.3, 3, 0.3]))
+check('回合末劈：20%', TRIBULATION_TUNING.bolt.mult, 0.2)
 check('准备度曲线：8 档锁定', json(Object.entries(TRIBULATION_TUNING.prepTarget).map(([k, v]) => [Number(k), v])), json([[1, 1], [0.95, 1], [0.9, 1], [0.85, 0.8], [0.8, 0.5], [0.75, 0.2], [0.7, 0.05], [0.65, 0]]))
 check('文案表：关键键齐全且非空', ['noticeTitle', 'noticeBody', 'noticeAction', 'promptTitle', 'promptBody', 'confirmText', 'confirmOk', 'confirmCancel', 'victoryTitle', 'victoryBody', 'defeatTitle', 'defeatBody', 'reportTitle'].every(k => typeof TRIBULATION_TEXTS[k] === 'string' && TRIBULATION_TEXTS[k].trim().length > 0), true)
 check('文案表：胜后境界写「元婴」、不写「已渡劫」', TRIBULATION_TEXTS.victoryBody.includes('元婴') && !Object.values(TRIBULATION_TEXTS).some(t => t.includes('已渡劫')), true)
@@ -236,7 +236,7 @@ check('Boss：不吃暴击 / 闪避 / 连击（基础率 0）', json([boss0.stat
 
 const pat = buildTribulationPatternOf()
 check('招式表：轮转顺序 天→地→人', json(pat.moves), json(['sky', 'earth', 'human']))
-check('招式表：三式 + 劈系数齐全', json([pat.sky.mult, pat.earth.mult, pat.human.mult, pat.human.count, pat.human.stunChance, pat.bolt.mult]), json([0.3, 1.5, 0.2, 3, 0.3, 0.1]))
+check('招式表：三式 + 劈系数齐全', json([pat.sky.mult, pat.earth.mult, pat.human.mult, pat.human.count, pat.human.stunChance, pat.bolt.mult]), json([0.18, 1.5, 0.3, 3, 0.3, 0.2]))
 check('招式表：无回血丹时不带 healPills', 'healPills' in pat, false)
 check('招式表：带 healPills 时原样挂上', buildTribulationPatternOf({ healPills: { stock: [] } }).healPills?.stock?.length, 0)
 
@@ -283,14 +283,14 @@ const rot = simulateBattle(
 )
 const moveFrames = (r, mv) => rot.frames.filter(f => f.type === 'attack' && f.round === r && f.move === mv)
 check('天劫战：第 1 回合天式打全体（4 人 4 帧）', moveFrames(1, 'sky').length, 4)
-near('天劫战：天式伤害 = 攻击 × 30%（防御 0）', moveFrames(1, 'sky')[0]?.damage, 30)
+near('天劫战：天式伤害 = 攻击 × 18%（防御 0）', moveFrames(1, 'sky')[0]?.damage, 18)
 check('天劫战：第 2 回合地式只打 1 人', moveFrames(2, 'earth').length, 1)
 check('天劫战：地式目标 = 战力最高单位', moveFrames(2, 'earth')[0]?.target, 'b')
 near('天劫战：地式伤害 = 攻击 × 150%', moveFrames(2, 'earth')[0]?.damage, 150)
 check('天劫战：第 3 回合人式打 3 人（互不重复）', json([moveFrames(3, 'human').length, new Set(moveFrames(3, 'human').map(f => f.target)).size]), json([3, 3]))
-near('天劫战：人式伤害 = 攻击 × 20%', moveFrames(3, 'human')[0]?.damage, 20)
+near('天劫战：人式伤害 = 攻击 × 30%', moveFrames(3, 'human')[0]?.damage, 30)
 check('天劫战：每回合末恰有 1 道劈（且双方存活时）', json([1, 2, 3].map(r => rot.frames.filter(f => f.type === 'attack' && f.round === r && f.move === 'bolt').length)), json([1, 1, 1]))
-near('天劫战：回合末劈伤害 = 攻击 × 10%', rot.frames.find(f => f.move === 'bolt')?.damage, 10)
+near('天劫战：回合末劈伤害 = 攻击 × 20%', rot.frames.find(f => f.move === 'bolt')?.damage, 20)
 check('天劫战：三式 / 劈帧带 move 标记（供读条 / 文案）', ['sky', 'earth', 'human', 'bolt'].every(mv => rot.frames.some(f => f.move === mv)), true)
 check('天劫战：Boss 不再普攻（该场无无标记的敌方 attack 帧）', rot.frames.some(f => f.type === 'attack' && !f.move && f.attacker === 'tribulation:boss'), false)
 check('天劫战：3 回合未打完 → 超时判负', json([rot.outcome, rot.rounds]), json(['defeat', 3]))
@@ -312,17 +312,14 @@ check('人式眩晕：stunResist 1 → 免疫（不眩晕、不 skip）', json([
 // 回血丹：每回合末每位存活我方最多 1 粒、按阈值触发、就地扣库存、记 spent
 const healStockOf = n => [{ itemId: 'heal-1', baseId: 'alchemy_xuling', name: '续灵丹', tier: 3, effect: { type: 'recover', value: 0.4 }, remaining: n }]
 const healState = { stock: healStockOf(10), thresholdPct: 0.7, ratioBonus: 0, spent: [] }
-const healPattern = buildTribulationPatternOf({
-  tuning: { ...TRIBULATION_TUNING, bolt: { mult: 0.1 } },
-  healPills: healState
-})
+const healPattern = buildTribulationPatternOf({ healPills: healState })
 const healRun = simulateBattle({ allies: [fakeAlly('h1', { health: 100 })], enemies: [weakBoss()], autoRetreatPct: 0, permadeath: true, maxRounds: 1, bossPattern: healPattern }, seeded(7))
-// 天式 30 → 70；劈 10 → 60；≤ 70% → 服 1 粒回 40%（+40 → 100 封顶）
-check('回血丹：回合末低血触发（帧 type=heal / 回 40 / 回到上限）', json([healRun.frames.filter(f => f.type === 'heal').length, healRun.frames.find(f => f.type === 'heal')?.heal, healRun.frames.find(f => f.type === 'heal')?.hp]), json([1, 40, 100]))
+// 天式 18 → 82；劈 20 → 62；≤ 70% → 服 1 粒回 40%（+40 → 100 封顶）
+check('回血丹：回合末低血触发（帧 type=heal / 回 38 封顶 / 回到上限 100）', json([healRun.frames.filter(f => f.type === 'heal').length, healRun.frames.find(f => f.type === 'heal')?.heal, healRun.frames.find(f => f.type === 'heal')?.hp]), json([1, 38, 100]))
 check('回血丹：实扣库存 remaining 10 → 9', healState.stock[0].remaining, 9)
 check('回血丹：消耗台账记入 spent（kind=heal / count=1）', json(healState.spent.map(e => [e.kind, e.count])), json([['heal', 1]]))
-const healState2 = { stock: healStockOf(10), thresholdPct: 0.7, ratioBonus: 0, spent: [] }
-simulateBattle({ allies: [fakeAlly('h2', { health: 100 }), fakeAlly('h3', { health: 100 })], enemies: [weakBoss()], autoRetreatPct: 0, permadeath: true, maxRounds: 1, bossPattern: buildTribulationPatternOf({ healPills: healState2 }) }, seeded(7))
+const healState2 = { stock: healStockOf(10), thresholdPct: 0.9, ratioBonus: 0, spent: [] }
+simulateBattle({ allies: [fakeAlly('h2', { health: 100 }), fakeAlly('h3', { health: 100 })], enemies: [weakBoss()], autoRetreatPct: 0, permadeath: true, maxRounds: 1, bossPattern: buildTribulationPatternOf({ healPills: healState2, tuning: { ...TRIBULATION_TUNING, bolt: { mult: 0 } } }) }, seeded(7))
 check('回血丹：每位存活我方各 1 粒 / 每回合（2 人 → 2 帧）', healState2.spent.length, 2)
 // 阈值：血量 80/100 高于 70% → 不吃
 const healState3 = { stock: healStockOf(10), thresholdPct: 0.7, ratioBonus: 0, spent: [] }
@@ -614,12 +611,16 @@ const mile = milestonesOf({
     ]
   }
 })
-check('里程碑：首位子嗣按最早出生（长女）', json(mile.find(m => m.key === 'first_child')), json({ key: 'first_child', label: '首位子嗣', detail: '长女' }))
+check('里程碑：首位子嗣按最早出生（长女）并带出生日期', json(mile.find(m => m.key === 'first_child')), json({ key: 'first_child', label: '首位子嗣', detail: '长女', dateGameSeconds: 5, dateExact: true }))
 check('里程碑：首位灵根子嗣 = 最早的有灵根者（三子）', mile.find(m => m.key === 'first_root_child')?.detail, '三子')
 check('里程碑：突破门槛（筑基 / 金丹 / 金丹圆满）', json(mile.filter(m => m.key.startsWith('realm_')).map(m => m.key)), json(['realm_foundation', 'realm_core', 'realm_core_peak']))
-check('里程碑：门内职位（累计 2 万 → 中柱）', json(mile.find(m => m.key === 'faction_rank')), json({ key: 'faction_rank', label: '门内职位', detail: '中柱' }))
+check('里程碑：门内职位（累计 2 万 → 中柱，日期截至结局）', json(mile.find(m => m.key === 'faction_rank')), json({ key: 'faction_rank', label: '门内职位', detail: '中柱', dateGameSeconds: 0, dateExact: false }))
 const lowMile = milestonesOf({ level: 5, faction: { contributionTotal: 0 }, offspring: { list: [{ name: '甲', birthTime: 1, hasRoot: false }] } })
-check('里程碑：低境界 / 无灵根 → 只列已有项', json(lowMile), json([{ key: 'first_child', label: '首位子嗣', detail: '甲' }, { key: 'faction_rank', label: '门内职位', detail: '下柱' }]))
+check('里程碑：低境界 / 无灵根 → 只列已有项', json(lowMile), json([{ key: 'first_child', label: '首位子嗣', detail: '甲', dateGameSeconds: 1, dateExact: true }, { key: 'faction_rank', label: '门内职位', detail: '下柱', dateGameSeconds: 0, dateExact: false }]))
+check('里程碑：境界/门职日期取结局游戏内时刻（存档不记达成时刻）', (() => {
+  const nonExact = milestonesOf({ level: 30, clockGameTime: 9000, endgame: { endedAtGameSeconds: 12345 } }).filter(m => !m.dateExact)
+  return nonExact.length > 0 && nonExact.every(m => m.dateGameSeconds === 12345)
+})(), true)
 check('里程碑：空档不抛（无子嗣无门派）', json(milestonesOf({})), json([]))
 
 // ================= 十二、契约 =================
@@ -1033,10 +1034,11 @@ check(
   true
 )
 check(
-  '契约·段5：三才幡阵纯叙事分组（桂冈阵眼 + 三幡、无数值加成），本命猪自动选取不可更换',
+  '契约·段5：三才幡阵纯叙事十一岗（阵将/阵佐/天幡/地幡/人幡/大盾/游击，无数值加成），本命猪自动选取不可更换',
   prepModalSrc.includes('三才幡阵') &&
-    prepModalSrc.includes('桂冈 · 阵眼') &&
-    prepModalSrc.includes('幡 1 · 天幡') &&
+    ['阵将', '阵佐', '天幡将', '天幡佐', '地幡将', '地幡佐', '人幡将', '人幡佐', '大盾将', '大盾佐', '游击将'].every(
+      role => prepModalSrc.includes(`title: '${role}'`)
+    ) &&
     prepModalSrc.includes('无数值加成') &&
     prepModalSrc.includes('自动选取，不可更换'),
   true
@@ -1098,13 +1100,13 @@ check(
   true
 )
 check(
-  '契约·段5：战报概要五要素齐全（总回合 / 总伤害 / 永久阵亡与倒地名单 / 结果 / Boss 剩血与上限）',
+  '契约·段5：战报概要四要素齐全 + 成果卡（总回合 / 总伤害 / 永久阵亡 / 结果 / Boss 剩血与上限）',
   battleViewSrc.includes('report.rounds') &&
     battleViewSrc.includes('report.totalDamageDealt') &&
     battleViewSrc.includes('report.deaths') &&
     battleViewSrc.includes('report.bossRemainingHp') &&
     battleViewSrc.includes('report.bossMaxHp') &&
-    battleViewSrc.includes('koNames') &&
+    battleViewSrc.includes('result-card') &&
     battleViewSrc.includes('texts.victoryBody') &&
     battleViewSrc.includes('texts.defeatBody'),
   true
@@ -1134,7 +1136,7 @@ check(
     'confirmCancel', 'victoryTitle', 'victoryBody', 'defeatTitle', 'defeatBody', 'reportTitle',
     'noticeHint', 'promptExtra', 'victorySummaryNote', 'defeatNotice', 'summaryTitle', 'summaryTimeHint',
     'milestonesTitle', 'readonlyLineageTitle', 'readonlyOffspringTitle', 'readonlyHint', 'restartButton',
-    'restartConfirm', 'importButton', 'backHome', 'viewSummary', 'permadeathLabel', 'koLabel'
+    'restartConfirm', 'importButton', 'backHome', 'viewSummary', 'permadeathLabel'
   ].every(k => typeof TRIBULATION_TEXTS[k] === 'string' && TRIBULATION_TEXTS[k].trim().length > 0) &&
     TRIBULATION_TEXTS.victoryBody.includes('元婴') &&
     !Object.values(TRIBULATION_TEXTS).some(t => t.includes('已渡劫')),
@@ -1145,7 +1147,7 @@ check(
   !TRIBULATION_TEXTS.defeatBody.includes('家族仍在') &&
     !TRIBULATION_TEXTS.defeatBody.includes('香火未绝') &&
     !Object.values(TRIBULATION_TEXTS).some(t => t.includes('此战无论胜负，此档终局')) &&
-    TRIBULATION_TEXTS.confirmText.includes('一战定局') &&
+    TRIBULATION_TEXTS.confirmText.includes('打完就定了') &&
     TRIBULATION_TEXTS.defeatNotice.includes('封卷') &&
     TRIBULATION_TEXTS.victorySummaryNote.includes('不可再叩天门'),
   true
@@ -1156,7 +1158,7 @@ check(
     prepModalSrc.includes('{{ texts.promptExtra }}') &&
     !prepModalSrc.includes('本命灵兽相随') &&
     prepModalSrc.includes('本命灵兽 · 相随（自动）') &&
-    prepModalSrc.includes('胜则顶「元婴」继续仙途、不可重打，败则此档永久封卷'),
+    prepModalSrc.includes('此战无撤退保护，子嗣陨落不可复生；胜则仙途再续，败则仙途断绝。'),
   true
 )
 check(
@@ -1257,6 +1259,91 @@ check(
     faction: { contributionTotal: 20000 }
   }).map(m => m.key)),
   json(['first_child', 'first_root_child', 'realm_foundation', 'realm_core', 'realm_core_peak', 'faction_rank'])
+)
+
+// ================= 十七、实测反馈修正（2026-12-25 用户实测 11 条） =================
+check(
+  '实测·三才幡阵十一岗按战力分岗（阵将桂冈 / 阵佐最强 / 天地人将第2~4强 / 大盾将第5强 / 佐位6~9强 / 游击10~13强）',
+  prepModalSrc.includes('rankedSelectedIds') &&
+    prepModalSrc.includes('ids.slice(9)') &&
+    [0, 1, 2, 3, 4, 5, 6, 7, 8].every(i => prepModalSrc.includes(`rank: ${i}`)) &&
+    prepModalSrc.includes("rank: 'gang'") &&
+    prepModalSrc.includes("rank: 'rest'"),
+  true
+)
+check(
+  '实测·补给预览补「默认全用最优补给」说明，二次确认标签与后果行口语化',
+  prepModalSrc.includes('默认全用最优补给') &&
+    prepModalSrc.includes('label="阵容"') &&
+    prepModalSrc.includes('label="补给"') &&
+    prepModalSrc.includes('此战无撤退保护，子嗣陨落不可复生；胜则仙途再续，败则仙途断绝。') &&
+    TRIBULATION_TEXTS.confirmText.includes('打完就定了'),
+  true
+)
+check(
+  '实测·战报概要删倒地行与「倒地未陨」解释，标签统一「我方总伤 / 补给消耗」',
+  !battleViewSrc.includes('koNames') &&
+    !battleViewSrc.includes('倒地未陨') &&
+    !battleViewSrc.includes('不进英烈祠') &&
+    battleViewSrc.includes('我方总伤') &&
+    battleViewSrc.includes('label="补给消耗"') &&
+    !battleViewSrc.includes('我方总伤害') &&
+    !battleViewSrc.includes('补给实扣'),
+  true
+)
+check(
+  '实测·「我方总伤」成果卡插在天劫与我方之间（突出成果，一目了然）',
+  (() => {
+    const bossAt = battleViewSrc.indexOf('class="stage-card boss-card"')
+    const resultAt = battleViewSrc.indexOf('class="stage-card result-card"')
+    const allyAt = battleViewSrc.indexOf('ally-total-head')
+    return bossAt > 0 && resultAt > bossAt && allyAt > resultAt
+  })(),
+  true
+)
+check(
+  '实测·天劫四招式 hover / 触屏点击浮动显示机制说明（数值读 TRIBULATION_TUNING）',
+  battleViewSrc.includes('n-popover') &&
+    battleViewSrc.includes('trigger="manual"') &&
+    battleViewSrc.includes('@pointerenter') &&
+    battleViewSrc.includes('@click="activeMoveTip') &&
+    battleViewSrc.includes('MOVE_DESC') &&
+    battleViewSrc.includes('pctText(t.sky.mult)'),
+  true
+)
+check(
+  '实测·人生里程碑每条带游戏内日期（子嗣准确出生日 / 境界门职截至结局）且说明存档未记达成时刻',
+  endgameViewSrc.includes('m.dateGameSeconds') &&
+    endgameViewSrc.includes('m.dateExact') &&
+    endgameViewSrc.includes('formatGameDate(m.dateGameSeconds)') &&
+    endgameViewSrc.includes('存档未单独记录达成时刻') &&
+    milestonesOf({ level: 30, clockGameTime: 5, endgame: { endedAtGameSeconds: 12345 }, offspring: { list: [{ name: '甲', birthTime: 77, hasRoot: true }] } })
+      .every(m => m.dateGameSeconds > 0 && typeof m.dateExact === 'boolean'),
+  true
+)
+check(
+  '实测·胜后离场导航加异常兜底，避免 payload 提前清空导致全局错误弹窗',
+  battleViewSrc.includes("router.replace('/endgame').catch(") &&
+    battleViewSrc.includes(".finally(() => emit('close'))") &&
+    /try \{[\s\S]{0,480}router\.replace\('\/endgame'\)/.test(battleViewSrc),
+  true
+)
+check(
+  '实测·天式首回合 AOE 降 40%（0.30→0.18）并以人式/劫雷补偿（0.20→0.30 / 0.10→0.20）',
+  json([TRIBULATION_TUNING.sky.mult, TRIBULATION_TUNING.human.mult, TRIBULATION_TUNING.bolt.mult]),
+  json([0.18, 0.3, 0.2])
+)
+check(
+  '实测·sim buildBoss 尊重自定义 Boss 攻/血（修静态扫描 tuning 不生效的坑）',
+  simSrc.includes('buildTribulationBossOf(t?.boss || t)'),
+  true
+)
+check(
+  '实测·文案表已无「倒地未陨」「已渡劫」，败局结语与封卷口径不变',
+  !Object.values(TRIBULATION_TEXTS).some(t => t.includes('倒地未陨') || t.includes('已渡劫')) &&
+    TRIBULATION_TEXTS.defeatBody.includes('仙途止此') &&
+    TRIBULATION_TEXTS.defeatNotice.includes('封卷'),
+  true
 )
 
 // ================= 汇总 =================

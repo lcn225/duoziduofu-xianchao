@@ -81,8 +81,14 @@
             <li v-for="m in milestones" :key="m.key">
               <strong>{{ m.label }}</strong>
               <span>{{ m.detail }}</span>
+              <span class="milestone-date">
+                {{ m.dateGameSeconds ? formatGameDate(m.dateGameSeconds) : '—' }}{{ m.dateExact ? '' : ' · 截至结局' }}
+              </span>
             </li>
           </ul>
+          <p class="milestone-note">
+            子嗣日期为出生时刻；境界与门内职位的日期为结局时的游戏内时间（存档未单独记录达成时刻）。
+          </p>
         </section>
 
         <!-- 完整战报（含 Boss 剩血） -->
@@ -92,7 +98,7 @@
             <n-button size="small" secondary @click="reportShow = true">查看完整战报</n-button>
           </div>
           <n-text depth="3" style="font-size: 13px">
-            {{ report.rounds }} 回合 · 我方总伤害 {{ formatAmount(report.totalDamageDealt) }} ·
+            {{ report.rounds }} 回合 · 我方总伤 {{ formatAmount(report.totalDamageDealt) }} ·
             Boss 剩血 {{ formatAmount(report.bossRemainingHp) }} / {{ formatAmount(report.bossMaxHp) }}
             （剩 {{ bossRemainingPct.toFixed(1) }}%）
           </n-text>
@@ -133,7 +139,7 @@
       <n-descriptions :column="2" size="small" bordered label-placement="left" style="margin-top: 12px">
         <n-descriptions-item label="结果">{{ texts[isVictory ? 'victoryTitle' : 'defeatTitle'] }}</n-descriptions-item>
         <n-descriptions-item label="总回合数">{{ report.rounds }} 回合</n-descriptions-item>
-        <n-descriptions-item label="我方总伤害">{{ formatAmount(report.totalDamageDealt) }}</n-descriptions-item>
+        <n-descriptions-item label="我方总伤">{{ formatAmount(report.totalDamageDealt) }}</n-descriptions-item>
         <n-descriptions-item label="Boss 剩血">
           {{ formatAmount(report.bossRemainingHp) }} / {{ formatAmount(report.bossMaxHp) }}
           （剩 {{ bossRemainingPct.toFixed(1) }}%）
@@ -387,6 +393,19 @@
     font-size: 13px;
     line-height: 1.9;
     color: var(--ui-ink-sub);
+  }
+
+  .milestone-date {
+    margin-left: 10px;
+    font-size: 12px;
+    color: var(--ui-gold);
+  }
+
+  .milestone-note {
+    margin: 8px 0 0;
+    font-size: 12px;
+    color: var(--ui-ink-sub);
+    opacity: 0.82;
   }
 
   .readonly-entry {

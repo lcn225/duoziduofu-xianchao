@@ -39,15 +39,38 @@
           气血 {{ bossHpText }} / {{ bossMaxText }}（{{ bossPct.toFixed(1) }}%）
         </div>
         <div class="move-strip">
-          <span
+          <n-popover
             v-for="m in MOVE_PILLS"
             :key="m.key"
-            class="move-pill"
-            :class="{ active: currentMove === m.key }"
+            trigger="manual"
+            :show="activeMoveTip === m.key"
+            placement="bottom"
           >
-            {{ m.label }}
-          </span>
-          <span class="move-pill" :class="{ active: !!currentBolt }">回合末 · 劫雷劈落</span>
+            <template #trigger>
+              <span
+                class="move-pill"
+                :class="{ active: m.key === 'bolt' ? !!currentBolt : currentMove === m.key }"
+                @pointerenter="e => { if (e.pointerType === 'mouse') activeMoveTip = m.key }"
+                @pointerleave="e => { if (e.pointerType === 'mouse' && activeMoveTip === m.key) activeMoveTip = null }"
+                @click="activeMoveTip = activeMoveTip === m.key ? null : m.key"
+              >
+                {{ m.label }}
+              </span>
+            </template>
+            <div class="move-tip">{{ MOVE_DESC[m.key] }}</div>
+          </n-popover>
+        </div>
+      </section>
+
+      <!-- 结束后成果条：插在天劫与我方之间，突出本次战果 -->
+      <section v-if="finished" class="stage-card result-card">
+        <div class="result-main">
+          <span class="result-label">我方总伤</span>
+          <span class="result-value">{{ formatAmount(report.totalDamageDealt) }}</span>
+        </div>
+        <div class="result-sub">
+          {{ report.rounds }} 回合 · Boss 剩血 {{ formatAmount(report.bossRemainingHp) }} /
+          {{ formatAmount(report.bossMaxHp) }}（剩 {{ bossRemainingPct.toFixed(1) }}%）
         </div>
       </section>
 
@@ -126,7 +149,6 @@
             </n-text>
           </n-descriptions-item>
           <n-descriptions-item label="总回合数">{{ report.rounds }} 回合</n-descriptions-item>
-          <n-descriptions-item label="我方总伤害">{{ formatAmount(report.totalDamageDealt) }}</n-descriptions-item>
           <n-descriptions-item label="Boss 剩血">
             {{ formatAmount(report.bossRemainingHp) }} / {{ formatAmount(report.bossMaxHp) }}
             <n-text depth="3" style="font-size: 12px">（剩 {{ bossRemainingPct.toFixed(1) }}%）</n-text>
@@ -145,16 +167,7 @@
               </n-tag>
             </div>
           </n-descriptions-item>
-          <n-descriptions-item :label="texts.koLabel" :span="2">
-            <span v-if="!koNames.length">无（全员站立）</span>
-            <div v-else class="name-chips">
-              <n-tag v-for="name in koNames" :key="name" size="small" type="warning" :bordered="false">
-                {{ name }}
-              </n-tag>
-              <n-text depth="3" style="font-size: 12px">（桂冈 / 灵兽倒地仅按 ko 处理，不进英烈祠）</n-text>
-            </div>
-          </n-descriptions-item>
-          <n-descriptions-item label="补给实扣" :span="2">
+          <n-descriptions-item label="补给消耗" :span="2">
             {{ spentText }}
           </n-descriptions-item>
         </n-descriptions>
@@ -201,8 +214,20 @@
   const MOVE_PILLS = [
     { key: 'sky', label: '天式 · 雷云覆顶' },
     { key: 'earth', label: '地式 · 劫火灼身' },
-    { key: 'human', label: '人式 · 心魔乱神' }
+    { key: 'human', label: '人式 · 心魔乱神' },
+    { key: 'bolt', label: '回合末 · 劫雷劈落' }
   ]
+  const activeMoveTip = ref(null)
+  const pctText = value => `${Math.round(Number(value) * 100)}%`
+  const MOVE_DESC = computed(() => {
+    const t = TRIBULATION_TUNING
+    return {
+      sky: `天 → 地 → 人轮转的第 1 式：对我方全体造成 Boss 攻击 × ${pctText(t.sky.mult)} 的伤害。`,
+      earth: `轮转的第 2 式：集中打击战力最高的 1 名我方，造成 Boss 攻击 × ${pctText(t.earth.mult)} 的伤害。`,
+      human: `轮转的第 3 式：随机打 ${t.human.count} 名我方，每人 Boss 攻击 × ${pctText(t.human.mult)}，并有 ${pctText(t.human.stunChance)} 概率眩晕 1 回合。`,
+      bolt: `每回合末随机劈 1 名我方，造成 Boss 攻击 × ${pctText(t.bolt.mult)} 的伤害；与三式同回合结算。`
+    }
+  })
 
   const report = computed(() => props.payload?.report || {})
   const isVictory = computed(() => report.value.outcome === 'victory')
@@ -355,19 +380,6 @@
       .reverse()
   })
 
-  // 倒地（非永久阵亡）名单：桂冈与灵兽血量归零者也列上；子嗣已在 report.deaths 永久阵亡名单里
-  const koNames = computed(() => {
-    const finalHp = computeStateAt(compact.value.length).hpMap
-    return roster.value
-      .filter(unit => {
-        const hp = Number(finalHp[unit.uid] ?? unit.maxHp)
-        const refId = uidToRefId.value.get(unit.uid)
-        const permadead = unit.kind === 'offspring' && (deathRefIds.value.has(refId) || hp <= 0)
-        return hp <= 0 && !permadead
-      })
-      .map(unit => unit.name)
-  })
-
   const spentText = computed(() => {
     const spent = Array.isArray(props.payload?.spent) ? props.payload.spent : []
     if (!spent.length) return '无消耗'
@@ -407,14 +419,20 @@
 
   const leaveBattle = () => {
     if (!finished.value) return
-    if (isVictory.value) {
-      // 段 6 方案 A：胜者也进完整结局页（顶「元婴」继续仙途，可随时「回主界面」）
-      playerStore.resumeClockFromEvent('tribulation')
-    } else {
-      holdDefeatClock()
+    try {
+      if (isVictory.value) {
+        // 段 6 方案 A：胜者也进完整结局页（顶「元婴」继续仙途，可随时「回主界面」）
+        playerStore.resumeClockFromEvent('tribulation')
+      } else {
+        holdDefeatClock()
+      }
+      // 导航完成后再清空 payload，避免结局页挂载期间 props.payload 提前变 null
+      router.replace('/endgame').catch(error => console.error('[tribulation] 结局页跳转失败', error))
+        .finally(() => emit('close'))
+    } catch (error) {
+      console.error('[tribulation] 离场异常', error)
+      emit('close')
     }
-    emit('close')
-    router.replace('/endgame')
   }
 
   onUnmounted(() => {
@@ -478,6 +496,8 @@
     border: 1px solid var(--ui-line);
     font-size: 12px;
     color: var(--ui-ink-sub);
+    cursor: help;
+    user-select: none;
   }
 
   .move-pill.active {
@@ -485,6 +505,47 @@
     color: var(--ui-gold);
     background: color-mix(in srgb, var(--ui-gold) 12%, transparent);
     font-weight: 600;
+  }
+
+  .move-tip {
+    max-width: 280px;
+    font-size: 12px;
+    line-height: 1.7;
+    color: var(--ui-ink);
+  }
+
+  .result-card {
+    border-color: var(--ui-gold);
+    background: color-mix(in srgb, var(--ui-gold) 8%, var(--ui-surface));
+  }
+
+  .result-main {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .result-label {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ui-gold);
+  }
+
+  .result-value {
+    font-size: 26px;
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: 0.02em;
+    color: var(--ui-gold);
+  }
+
+  .result-sub {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--ui-ink-sub);
+    text-align: right;
   }
 
   .card-title {

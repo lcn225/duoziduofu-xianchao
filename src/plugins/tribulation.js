@@ -37,11 +37,12 @@ const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi)
 // ======================= 常量 / 数值表 =======================
 
 /**
- * 渡劫数值表（段 1 标定 2026-12-25 冻结；改这里 = 改 Boss 难度，改前重跑 `sim:tribulation`）。
+ * 渡劫数值表（段 1 标定 2026-12-25；2026-12-25 实测反馈重标定天式，改前重跑 `sim:tribulation`）。
  *
  * Boss = 血 1.2 亿 / 攻 9 亿 / 防 0 / 速 20 / `stunResist` 0；
- * 曲线 100/95/90%→100% · 85%→80% · 80%→50% · 75%→20% · 70%→5% · 65%→0%
- * （实测 1,000 场：100/100/100/92/50/16/0/0%，超时判负已封死磨血流）。
+ * 2026-12-25 实测「首回合天式全体秒杀一堆子嗣」→ 天式 0.30 降到 0.18（首回合 AOE 降 40%），
+ * 以人式 0.20→0.30、回合末劈 0.10→0.20 补偿总体输出，不提高 Boss 攻血；
+ * 曲线 100/95/90%→100% · 85%→80% · 80%→50% · 75%→20% · 70%→5% · 65%→0%（目标口径不变）。
  */
 export const TRIBULATION_TUNING = Object.freeze({
   /** 资格：内功 30 级（金丹十层）且修为满条（外功不参与） */
@@ -71,12 +72,12 @@ export const TRIBULATION_TUNING = Object.freeze({
     speed: 20,
     stunResist: 0
   }),
-  /** 三式轮转（固定 天 → 地 → 人）：天 = 全体 30%；地 = 战力最高 1 人 150%；人 = 随机 3 人 20% + 30% 眩晕 1 回合 */
-  sky: Object.freeze({ mult: 0.3 }),
+  /** 三式轮转（固定 天 → 地 → 人）：天 = 全体 18%；地 = 战力最高 1 人 150%；人 = 随机 3 人 30% + 30% 眩晕 1 回合 */
+  sky: Object.freeze({ mult: 0.18 }),
   earth: Object.freeze({ mult: 1.5 }),
-  human: Object.freeze({ mult: 0.2, count: 3, stunChance: 0.3 }),
-  /** 回合末随机劈 1 名我方（10%）；与三式同回合末结算 */
-  bolt: Object.freeze({ mult: 0.1 })
+  human: Object.freeze({ mult: 0.3, count: 3, stunChance: 0.3 }),
+  /** 回合末随机劈 1 名我方（20%）；与三式同回合末结算 */
+  bolt: Object.freeze({ mult: 0.2 })
 })
 
 /** 带足回血丹的评分系数（段 1 标定：顶配无回血丹 ≈ 80% 档 → ÷1.25 ≈ 0.80） */
@@ -95,7 +96,7 @@ export const TRIBULATION_TEXTS = Object.freeze({
   promptTitle: '三才幡阵 · 叩问天门',
   promptBody: '三才幡阵已列，静候天门一开。',
   promptExtra: '正在探索或秘境挂机也可直接渡劫；回放期间仙途时间暂停。',
-  confirmText: '此战一战定局，确认后即时结算并落盘；可先导出存档备份。',
+  confirmText: '这一战打完就定了，点下去马上结算；不放心的话，先导出存档留个底。',
   confirmOk: '叩问天门',
   confirmCancel: '再作准备',
   victoryTitle: '渡劫成功',
@@ -117,8 +118,7 @@ export const TRIBULATION_TEXTS = Object.freeze({
   importButton: '导入存档',
   backHome: '回主界面',
   viewSummary: '查看结局总结',
-  permadeathLabel: '阵亡子嗣（不可复生）',
-  koLabel: '倒地未陨（桂冈 / 灵兽）'
+  permadeathLabel: '阵亡子嗣（不可复生）'
 })
 
 // ======================= 资格 =======================
@@ -754,21 +754,50 @@ export const milestonesOf = (playerLike = {}) => {
     ? player.offspring.list.filter(Boolean)
     : []
   const byBirth = list.slice().sort((a, b) => num(a.birthTime, 0) - num(b.birthTime, 0))
+  // 存档只记子嗣出生时间与时钟 / 结局时刻，不单独记录境界与门职的达成时刻。
+  // 子嗣类给准确出生日期（dateExact: true）；其余给「截至结局」的游戏内日期（dateExact: false）。
+  const asOf = num(player.endgame?.endedAtGameSeconds, 0) || num(player.clockGameTime, 0)
   const out = []
   if (byBirth.length) {
-    out.push({ key: 'first_child', label: '首位子嗣', detail: String(byBirth[0].name ?? '') })
+    out.push({
+      key: 'first_child',
+      label: '首位子嗣',
+      detail: String(byBirth[0].name ?? ''),
+      dateGameSeconds: num(byBirth[0].birthTime, 0),
+      dateExact: true
+    })
     const rooted = byBirth.find(c => c.hasRoot)
     if (rooted) {
-      out.push({ key: 'first_root_child', label: '首位灵根子嗣', detail: String(rooted.name ?? '') })
+      out.push({
+        key: 'first_root_child',
+        label: '首位灵根子嗣',
+        detail: String(rooted.name ?? ''),
+        dateGameSeconds: num(rooted.birthTime, 0),
+        dateExact: true
+      })
     }
   }
   const level = Math.max(Math.floor(num(player.level, 0)), 0)
   for (const m of REALM_MILESTONES) {
-    if (level >= m.level) out.push({ key: m.key, label: m.label, detail: '已达成' })
+    if (level >= m.level) {
+      out.push({
+        key: m.key,
+        label: m.label,
+        detail: '已达成',
+        dateGameSeconds: asOf,
+        dateExact: false
+      })
+    }
   }
   if (player.faction && typeof player.faction === 'object') {
     const rank = rankOfContributionTotal(num(player.faction.contributionTotal, 0))
-    out.push({ key: 'faction_rank', label: '门内职位', detail: rank.name })
+    out.push({
+      key: 'faction_rank',
+      label: '门内职位',
+      detail: rank.name,
+      dateGameSeconds: asOf,
+      dateExact: false
+    })
   }
   return out
 }

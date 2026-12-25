@@ -54,7 +54,9 @@ export const BOSS_TUNING = Object.freeze({
 export const HEAL_THRESHOLD = 0.7 + 0.1489893
 export const HEAL_RATIO_BONUS = 0.1489893
 
-export const buildBoss = (t = BOSS_TUNING) => buildTribulationBossOf(t)
+// t 可能是 BOSS_TUNING（扁平四属性）或完整 TRIBULATION_TUNING（含 boss 子对象）；
+// 统一取 boss 子对象，否则自定义 Boss 攻 / 血会被 buildTribulationBossOf 静默回退到生产常量。
+export const buildBoss = (t = BOSS_TUNING) => buildTribulationBossOf(t?.boss || t)
 
 export const patternOf = (t = BOSS_TUNING, healPills = null) =>
   buildTribulationPatternOf({ tuning: t, healPills })

@@ -2,7 +2,8 @@
   <!--
     渡劫整备弹窗（批次 26 · 段 5）：形态照秘境整备，但不复用整页。
     - 子嗣默认战力前 13（可改选、最多 13、可少选；勾满再勾拦截并提示），点名字看共用详情卡；
-    - 三才幡阵只做「桂冈 / 幡 1 / 幡 2 / 幡 3」叙事分组，零数值加成；本命猪自动选取不可改；
+    - 三才幡阵只做「阵将（桂冈）+ 阵佐 / 天幡 / 地幡 / 人幡 / 大盾 / 游击」十一岗叙事编排（按战力分岗），零数值加成；
+      本命猪自动选取不可改，单列一栏；
     - 补给走独立「最强补给」预览，确认后才由 startTribulation 同一事务实扣库存 + 结算 + force 落盘。
   -->
   <n-modal
@@ -22,21 +23,24 @@
         <div class="prep-extra">{{ texts.promptExtra }}</div>
       </n-alert>
 
-      <!-- 三才幡阵：纯叙事 / UI 分组（桂冈阵眼 + 三幡位），不参与任何数值计算 -->
+      <!-- 三才幡阵：纯叙事 / UI 十一岗编排（按战力分岗），不参与任何数值计算 -->
       <section class="prep-card">
         <div class="card-head">
           <span class="card-title">三才幡阵</span>
-          <n-text depth="3" style="font-size: 12px">桂冈亲镇阵眼，出战子嗣分列三幡 · 仅叙事编排，无数值加成</n-text>
+          <n-text depth="3" style="font-size: 12px">
+            桂冈亲镇阵眼，出战子嗣按战力分列十一岗 · 仅叙事编排，无数值加成
+          </n-text>
         </div>
         <div class="banner-grid">
-          <div class="banner-cell banner-gang">
-            <div class="banner-name">桂冈 · 阵眼</div>
-            <div class="banner-members">{{ playerStore.name || '桂冈' }}（亲自主持）</div>
-          </div>
-          <div v-for="group in bannerGroups" :key="group.key" class="banner-cell">
-            <div class="banner-name">{{ group.title }}</div>
+          <div
+            v-for="slot in bannerSlots"
+            :key="slot.key"
+            class="banner-cell"
+            :class="{ 'banner-gang': slot.isGang }"
+          >
+            <div class="banner-name">{{ slot.title }}</div>
             <div class="banner-members">
-              {{ group.names.length ? group.names.join('、') : '（虚位）' }}
+              {{ slot.names.length ? slot.names.join('、') : '（虚位）' }}
             </div>
           </div>
         </div>
@@ -72,7 +76,7 @@
           </div>
           <div class="supply-line">将使用：{{ supplySummaryText }}</div>
           <n-text depth="3" style="font-size: 12px">
-            阵 / 符 / 丹各吃 1 份；回血丹每回合末达阈值自动服，按实际用量扣库存，空类不判负。
+            默认全用最优补给：阵 / 符 / 丹各吃 1 份；回血丹每回合末达阈值自动服，按实际用量扣库存，空类不判负。
           </n-text>
         </section>
       </div>
@@ -141,12 +145,12 @@
       <div class="confirm-body">
         <n-alert type="error" show-icon :bordered="false">{{ texts.confirmText }}</n-alert>
         <n-descriptions :column="1" size="small" bordered label-placement="left">
-          <n-descriptions-item label="上阵阵容">
+          <n-descriptions-item label="阵容">
             桂冈 + 子嗣 {{ selectedIds.length }} 人{{ petRow ? ` + ${petRow.name}` : '' }}
           </n-descriptions-item>
-          <n-descriptions-item label="补给消耗">将使用：{{ supplySummaryText }}（确认即实扣）</n-descriptions-item>
+          <n-descriptions-item label="补给">将使用：{{ supplySummaryText }}（确认即实扣）</n-descriptions-item>
           <n-descriptions-item label="后果">
-            子嗣陨落不可复生，不入撤退保护；胜则顶「元婴」继续仙途、不可重打，败则此档永久封卷。
+            此战无撤退保护，子嗣陨落不可复生；胜则仙途再续，败则仙途断绝。
           </n-descriptions-item>
         </n-descriptions>
         <n-text depth="3" style="font-size: 12px">
@@ -363,13 +367,43 @@
     selectedIds.value = next
   }
 
-  const bannerGroups = computed(() => {
-    const names = selectedIds.value.map(id => childNameMap.value.get(String(id)) || String(id))
-    return [
-      { key: 'banner1', title: '幡 1 · 天幡', names: names.filter((_, i) => i % 3 === 0) },
-      { key: 'banner2', title: '幡 2 · 地幡', names: names.filter((_, i) => i % 3 === 1) },
-      { key: 'banner3', title: '幡 3 · 人幡', names: names.filter((_, i) => i % 3 === 2) }
-    ]
+  // 十一岗叙事编排：阵将（桂冈）+ 阵佐 / 天幡 / 地幡 / 人幡 / 大盾 / 游击。
+  // rank = 战力降序位次（0 最强）；'rest' = 第 10~13 强全部归入游击将。
+  const BANNER_ROLES = [
+    { key: 'marshal', title: '阵将', rank: 'gang' },
+    { key: 'marshal_aide', title: '阵佐', rank: 0 },
+    { key: 'sky_general', title: '天幡将', rank: 1 },
+    { key: 'sky_aide', title: '天幡佐', rank: 5 },
+    { key: 'earth_general', title: '地幡将', rank: 2 },
+    { key: 'earth_aide', title: '地幡佐', rank: 6 },
+    { key: 'human_general', title: '人幡将', rank: 3 },
+    { key: 'human_aide', title: '人幡佐', rank: 7 },
+    { key: 'shield_general', title: '大盾将', rank: 4 },
+    { key: 'shield_aide', title: '大盾佐', rank: 8 },
+    { key: 'guerrilla', title: '游击将', rank: 'rest' }
+  ]
+
+  /** 按当前战力排序（不受勾选先后影响），保证「最强 / 第二强」分岗准确 */
+  const rankedSelectedIds = computed(() => {
+    const order = new Map(sortedCandidates.value.map((row, index) => [String(row.id), index]))
+    return [...selectedIds.value].sort(
+      (a, b) => (order.get(String(a)) ?? 1e9) - (order.get(String(b)) ?? 1e9)
+    )
+  })
+
+  const bannerSlots = computed(() => {
+    const ids = rankedSelectedIds.value
+    const nameOf = id => childNameMap.value.get(String(id)) || String(id)
+    return BANNER_ROLES.map(role => {
+      if (role.rank === 'gang') {
+        return { ...role, names: [playerStore.name || '桂冈'], isGang: true }
+      }
+      if (role.rank === 'rest') {
+        return { ...role, names: ids.slice(9).map(nameOf), isGang: false }
+      }
+      const id = ids[role.rank]
+      return { ...role, names: id ? [nameOf(id)] : [], isGang: false }
+    })
   })
 
   // ---------- 本命猪 / 补给预览 ----------
