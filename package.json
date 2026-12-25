@@ -8,6 +8,7 @@
     "dev": "vite --open --port 2025 --strictPort",
     "verify": "node scripts/verify-all.mjs",
     "verify:quiet": "node scripts/verify-all.mjs --quiet",
+    "release:check": "node scripts/release-check.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "docs:toc": "node scripts/doc-toc.mjs",
     "token-report": "node scripts/token-report.mjs",

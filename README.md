@@ -130,6 +130,7 @@ npm install
 npm run dev            # http://localhost:2025
 npm run verify:quiet   # 5,768 条纯函数断言，只打失败项（数值改完必跑）
 npm run check:docs     # 设计文档旧口径 + 坏链接
+npm run release:check  # 发布前快速体检：版本一致性 + 文档门禁 + 受影响断言，几秒出
 ```
 
 开发期想验证能不能打包 —— **不要**直接 `npm run build`，它会覆盖已提交的 `docs/`
