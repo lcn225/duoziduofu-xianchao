@@ -38,11 +38,11 @@
           </div>
         </section>
 
-        <!-- 2026-12-24：老九订货进度前置到飞鹰门页顶 —— 三个二级页签都能看到，
-             不必滚到飞鹰阁底部；封地 / 内宅挂件的「去飞鹰阁收货」也直接落到这里。
+        <!-- 2026-12-24：老九订货进度前置到飞鹰门页顶，不必滚到飞鹰阁底部；
+             2026-12-25：改为只挂在「飞鹰阁」页 —— 任务 / 内政页不再跟着显示。
              到货款不进背包、不受月刷影响，先摆在「已到货」区等玩家收取。 -->
         <section
-          v-if="unlocked && vaultUnlocked"
+          v-if="unlocked && vaultUnlocked && tab === 'vault'"
           class="zone"
           :class="{ 'broker-claimable': !!brokerDelivery }"
         >
@@ -812,6 +812,10 @@
     display: flex;
     flex-direction: column;
     gap: 24px;
+    /* 2026-12-25：Naive UI 页签默认 `--n-pane-padding` = `12px 0 0 0`，页签条藏掉后这 12px
+       变成看不见的顶边距。任务 / 飞鹰阁两页首框（门主议事 / 老九订货）已移到 n-tabs 之外
+       直接贴页顶，内政页首框仍在 pane 里 ⇒ 比另外两页低 12px、顶端不对齐。整块清零。 */
+    padding: 0;
   }
 
   /* 页面骨架原子（与 Estate / InnerCourt 同款；这三页重复，将来一并收进 ui.css） */

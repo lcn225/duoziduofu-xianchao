@@ -51,9 +51,12 @@ import { actions as innerCourtActions, getters as innerCourtGetters } from '../s
 import {
   buildOffspringIndexOf,
   offspringDeathSecondsOf,
+  offspringCultivationTotalOf,
   randomOffspringName,
   rawChildrenBonus
 } from '../src/plugins/innerCourt.js'
+// 2026-12-25：陨落 / 寿终修为返还按子嗣本人累计修为（不再读桂冈 maxCultivation）
+import { deathCultivationReturnOf } from '../src/plugins/secretRealm.js'
 // P62 阶段 D（2026-11-13）：材料账本 + 日常循环块内批量
 import { offlineMaterialBagActive, takeOfflineMaterialUnits } from '../src/plugins/arts.js'
 // 批次 21 第 5 节（2026-12-23）：离线块精算 —— 人口层逐日 / 岗位延迟入账 / 封地逐日人口分母
@@ -1897,6 +1900,184 @@ check('阶段 C：封地块拿到活跃索引的人口（42）', landingCalls.es
   check('第 5 节：人口层岗位结算写入层（庄头 1 人）', s5Court.offspring.population.jobs.steward, 1)
   check('第 5 节：固定人口兜底 = 块末总人口（索引 0 + 人口层 6）', seen.fixed, 6)
   s5Court.endOfflineCourtIndex()
+}
+
+// ---------- 2026-12-25：子嗣离世遗物回收（方案 A） ----------
+// 陨落（秘境 / 渡劫共用 markOffspringFallen）与寿终（_retireOffspringAt）都自动把攻 / 防两槽
+// 装备退回背包；老档遗留在死者身上的装备仍可走 `unequipOffspringItem` 手动卸下。
+{
+  const makeDeathCourt = () => {
+    const logs = []
+    const court = {
+      clockGameTime: 300 * 365 * DAY,
+      items: [],
+      offspring: { list: [] },
+      innerCourt: { wives: [], energy: { spentToday: 0 }, weekly: { version: 2, buckets: {}, seen: {} }, log: [] },
+      secretRealm: { run: null, stats: { deaths: 0 }, shrine: [] },
+      maxCultivation: 1000,
+      cultivated: 0,
+      cultivate(amount) {
+        this.cultivated += amount
+      },
+      saveData() {},
+      recordCourtWeek() {}
+    }
+    Object.assign(court, innerCourtActions)
+    // ⚠ assign 之后再覆盖 pushCourtLog：actions 自带的会去读写 innerCourt
+    court.pushCourtLog = text => {
+      logs.push(text)
+    }
+    return { court, logs }
+  }
+  const weaponItem = { id: 'it_dth_w', baseId: 'sword_t2', name: '青锋剑', count: 1, tier: 2, stats: { attack: 12 } }
+  const bodyItem = { id: 'it_dth_b', baseId: 'robe_t2', name: '云纹甲', count: 1, tier: 2, stats: { defense: 6 } }
+
+  // ① 陨落（秘境 / 渡劫同一入口）
+  {
+    const { court, logs } = makeDeathCourt()
+    const child = {
+      id: 'c_fall_eq',
+      name: '桂甲',
+      gender: 'male',
+      hasRoot: true,
+      realmLevel: 3,
+      birthTime: 0,
+      status: 'alive',
+      equipment: { weapon: { ...weaponItem }, body: { ...bodyItem } }
+    }
+    court.offspring.list.push(child)
+    const at = 30 * 365 * DAY
+    const res = court.markOffspringFallen('c_fall_eq', { atSeconds: at, floor: 5, killerName: '赤炎虎王' })
+    check('死亡遗物·陨落：两件装备退回背包', court.items.map(i => i.id).join(','), 'it_dth_w,it_dth_b')
+    check('死亡遗物·陨落：槽位清空', `${child.equipment.weapon},${child.equipment.body}`, 'null,null')
+    check('死亡遗物·陨落：返回值带 equipment（2 件）', res?.equipment?.length, 2)
+    check('死亡遗物·陨落：流水写明遗物归包', logs.some(t => t.includes('遗物 2 件已归入背包')), true)
+    // 陨落修为返还由秘境结算侧（recordSecretRealmDeaths）记 —— 见下方 ⑥
+    check('死亡返还·陨落：innerCourt 侧不自行返修为', court.cultivated, 0)
+  }
+
+  // ④ 修为返还基数（2026-12-25 拍板）：子嗣本人累计修为 × 5%，不再读桂冈 maxCultivation
+  {
+    const pure = (child, guiMax = 0) => {
+      const { court } = makeDeathCourt()
+      court.maxCultivation = guiMax
+      return { total: offspringCultivationTotalOf(child), ret: deathCultivationReturnOf(child) }
+    }
+    // 练气一层 70 / 二层 150 / 三层 300；累计 = 已过各层之和 + 当前进度
+    check('返还基数·练气一层 0 进度 = 0', pure({ hasRoot: true, realmLevel: 1, cultivation: 0 }).total, 0)
+    check('返还基数·练气一层 30 进度 = 30', pure({ hasRoot: true, realmLevel: 1, cultivation: 30 }).total, 30)
+    check('返还基数·练气三层 0 进度 = 220', pure({ hasRoot: true, realmLevel: 3, cultivation: 0 }).total, 220)
+    check('返还基数·练气三层满进度 = 520', pure({ hasRoot: true, realmLevel: 3, cultivation: 300 }).total, 520)
+    check('返还基数·筑基一层 0 进度 = 练气满段 22070', pure({ hasRoot: true, realmLevel: 11, cultivation: 0 }).total, 22070)
+    check('返还基数·进度超本级封顶不虚增', pure({ hasRoot: true, realmLevel: 3, cultivation: 9999 }).total, 520)
+    check('返还基数·凡人（无灵根）恒 0', pure({ hasRoot: false, realmLevel: 0, cultivation: 50 }).total, 0)
+    // 5% 与保底、以及「与桂冈上限无关」
+    check('返还·练气三层满进度 520 × 5% = 26', pure({ hasRoot: true, realmLevel: 3, cultivation: 300 }).ret, 26)
+    check('返还·累计 10 × 5% 不足 1 保底 1', pure({ hasRoot: true, realmLevel: 1, cultivation: 10 }).ret, 1)
+    check('返还·凡人返 0（不凭空给 1）', pure({ hasRoot: false, realmLevel: 0 }).ret, 0)
+    check(
+      '返还·旧口径对照：桂冈金丹上限 8,076,912 × 5% 与子嗣累计无关',
+      pure({ hasRoot: true, realmLevel: 2, cultivation: 150 }, 8076912).ret,
+      11
+    )
+  }
+
+  // ② 寿终（_retireOffspringAt，在线 / 离线共用）
+  {
+    const { court, logs } = makeDeathCourt()
+    const child = {
+      id: 'c_old_eq',
+      name: '桂乙',
+      gender: 'male',
+      hasRoot: false,
+      realmLevel: 0,
+      birthTime: 0,
+      status: 'alive',
+      job: 'farmer',
+      jobProgress: 3,
+      equipment: { weapon: { ...weaponItem }, body: null }
+    }
+    court.offspring.list.push(child)
+    court._retireOffspringAt(child, 80 * 365 * DAY)
+    check('死亡遗物·寿终：装备退回背包', court.items.map(i => i.id).join(','), 'it_dth_w')
+    check('死亡遗物·寿终：空槽保持 null', `${child.equipment.weapon},${child.equipment.body}`, 'null,null')
+    check('死亡遗物·寿终：流水写明遗物归包', logs.some(t => t.includes('遗物 1 件已归入背包')), true)
+  }
+
+  // ③ 老档兜底：改动前已故仍带装备 → 手动卸下仍可用
+  {
+    const { court } = makeDeathCourt()
+    const child = {
+      id: 'c_legacy_eq',
+      name: '桂丙',
+      gender: 'male',
+      hasRoot: true,
+      status: 'passed_away',
+      equipment: { weapon: { ...weaponItem }, body: null }
+    }
+    court.offspring.list.push(child)
+    const res = court.unequipOffspringItem('c_legacy_eq', 'weapon')
+    check('死亡遗物·老档兜底：已故子嗣仍能手动卸下', res.ok, true)
+    check('死亡遗物·老档兜底：装备回背包并清槽', `${court.items.length}|${child.equipment.weapon}`, '1|null')
+  }
+
+  // ⑤ 寿终也返修为（2026-12-25 拍板，与陨落同口径；凡人返 0 不写流水）
+  {
+    const { court, logs } = makeDeathCourt()
+    const child = {
+      id: 'c_old_cult',
+      name: '桂丁',
+      gender: 'male',
+      hasRoot: true,
+      realmLevel: 2,
+      cultivation: 150,
+      birthTime: 0,
+      status: 'alive',
+      equipment: { weapon: null, body: null }
+    }
+    court.offspring.list.push(child)
+    court._retireOffspringAt(child, 120 * 365 * DAY)
+    // 练气二层：70 + 150 = 220 → ×5% = 11
+    check('死亡返还·寿终修士：累计 220 ×5% = 11', court.cultivated, 11)
+    check('死亡返还·寿终修士：流水写「毕生修为返还 +11」', logs.some(t => t.includes('毕生修为返还 +11')), true)
+  }
+  {
+    const { court, logs } = makeDeathCourt()
+    const child = {
+      id: 'c_old_mortal',
+      name: '桂戊',
+      gender: 'male',
+      hasRoot: false,
+      realmLevel: 0,
+      birthTime: 0,
+      status: 'alive'
+    }
+    court.offspring.list.push(child)
+    court._retireOffspringAt(child, 80 * 365 * DAY)
+    check('死亡返还·寿终凡人：返 0（不调用 cultivate）', court.cultivated, 0)
+    check('死亡返还·寿终凡人：不写修为流水', logs.some(t => t.includes('毕生修为返还')), false)
+  }
+
+  // ⑥ 陨落链路：markOffspringFallen 不动子嗣 cultivation / realmLevel（秘境结算侧随后要拿它算返还）
+  {
+    const { court } = makeDeathCourt()
+    court.maxCultivation = 8076912 // 桂冈金丹一层上限（旧口径会返 403,846）
+    const child = {
+      id: 'c_fall_ret',
+      name: '桂己',
+      gender: 'male',
+      hasRoot: true,
+      realmLevel: 3,
+      cultivation: 300, // 累计 70 + 150 + 300 = 520
+      birthTime: 0,
+      status: 'alive',
+      equipment: { weapon: null, body: null }
+    }
+    court.offspring.list.push(child)
+    court.markOffspringFallen('c_fall_ret', { atSeconds: 30 * 365 * DAY, floor: 5, killerName: '赤炎虎王' })
+    check('陨落链路·标记后累计修为仍在（520）', offspringCultivationTotalOf(child), 520)
+    check('陨落链路·返还 26（与桂冈上限 8,076,912 无关）', deathCultivationReturnOf(child), 26)
+  }
 }
 
 // ---------- 输出 ----------

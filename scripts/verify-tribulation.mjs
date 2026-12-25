@@ -23,10 +23,13 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
+  BANNER_ROLE_TITLES,
+  BANNER_REST_TITLE,
   HEAL_PILL_SCORE_FACTOR,
   MAX_HEAL_PILLS,
   TRIBULATION_TEXTS,
   TRIBULATION_TUNING,
+  bannerRoleLabelsOf,
   bestSuppliesOf,
   buildTribulationBossOf,
   buildTribulationPatternOf,
@@ -1419,6 +1422,102 @@ check(
     dungeonViewSrc.includes('{{ playerStore.realmDisplayName }} · 战力') &&
     innerCourtViewSrc.includes('playerRealm: playerStore.realmDisplayName') &&
     factionStoreSrc.includes('当前内功 ${this.realmDisplayName || getRealmName(level).name}'),
+  true
+)
+
+// ================= 二十、四次实测反馈（2026-12-25） =================
+// 1) 战斗阵容卡职位改显三才幡阵十一岗（阵将 / 阵佐 / 天幡将…游击将 / 本命灵兽），不再用阵眼·子嗣·灵兽泛称
+check(
+  '实测4·三才幡阵职位标签：桂冈=阵将、灵兽=本命灵兽、子嗣按战力降序分岗（佐/天地人大盾各将佐，第 10 强起游击将）',
+  (() => {
+    const snap = [
+      { uid: 'player', kind: 'gang', power: 999 },
+      ...[9, 1, 12, 3, 11, 2, 10, 4, 8, 5, 7, 6, 13].map(n => ({
+        uid: `off:${String(n).padStart(2, '0')}`,
+        kind: 'offspring',
+        power: n * 100
+      })),
+      { uid: 'pet:0', kind: 'pet', power: 5000 }
+    ]
+    const labels = bannerRoleLabelsOf(snap)
+    const order = [13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
+    const expected = [
+      '阵佐', '天幡将', '地幡将', '人幡将', '大盾将', '天幡佐', '地幡佐', '人幡佐', '大盾佐',
+      '游击将', '游击将', '游击将', '游击将'
+    ]
+    return json([
+      labels['player'],
+      labels['pet:0'],
+      ...order.map(n => labels[`off:${String(n).padStart(2, '0')}`]),
+      bannerRoleLabelsOf([{ uid: 'off:a', kind: 'offspring', power: 1 }])['off:a'],
+      BANNER_ROLE_TITLES.length,
+      BANNER_REST_TITLE
+    ])
+  })(),
+  json(['阵将', '本命灵兽', '阵佐', '天幡将', '地幡将', '人幡将', '大盾将', '天幡佐', '地幡佐', '人幡佐', '大盾佐', '游击将', '游击将', '游击将', '游击将', '阵佐', 9, '游击将'])
+)
+check(
+  '实测4·同战力子嗣按 uid 升序分岗（与整备弹窗 id 升序一致）',
+  json([
+    bannerRoleLabelsOf([
+      { uid: 'off:b', kind: 'offspring', power: 100 },
+      { uid: 'off:a', kind: 'offspring', power: 100 }
+    ])['off:a'],
+    bannerRoleLabelsOf([
+      { uid: 'off:b', kind: 'offspring', power: 100 },
+      { uid: 'off:a', kind: 'offspring', power: 100 }
+    ])['off:b']
+  ]),
+  json(['阵佐', '天幡将'])
+)
+check(
+  '实测4·战斗阵容卡改读 bannerRoleLabelsOf（roleLabel），不再出现「阵眼 / 子嗣 / 灵兽」旧标签',
+  battleViewSrc.includes('bannerRoleLabelsOf(snapshot)') &&
+    battleViewSrc.includes('{{ unit.roleLabel }}') &&
+    battleViewSrc.includes('BANNER_REST_TITLE') &&
+    !battleViewSrc.includes('kindLabel') &&
+    !battleViewSrc.includes('阵眼') &&
+    !battleViewSrc.includes("'子嗣'") &&
+    !battleViewSrc.includes("'灵兽'"),
+  true
+)
+// 2) 招式浮动说明去重：×35 只写在地 / 人 / 劫雷三条单体招式里，天式（全体 AOE）不再重复同一句
+check(
+  '实测5·招式名全加【】（四式 + 第五被动【九霄诛逆】），界面可见文案一律用【天劫】不再出现 Boss',
+  battleViewSrc.includes("label: '【天式 · 雷云覆顶】'") &&
+    battleViewSrc.includes("label: '【地式 · 劫火灼身】'") &&
+    battleViewSrc.includes("label: '【人式 · 心魔乱神】'") &&
+    battleViewSrc.includes("label: '【回合末 · 劫雷劈落】'") &&
+    battleViewSrc.includes("label: '【九霄诛逆】'") &&
+    !battleViewSrc.includes('被动 · 【九霄诛逆】') &&
+    battleViewSrc.includes('【天劫】剩血') &&
+    !battleViewSrc.includes('Boss 剩血') &&
+    !battleViewSrc.includes('Boss 攻击') &&
+    endgameViewSrc.includes('【天劫】剩血') &&
+    !endgameViewSrc.includes('Boss 剩血') &&
+    tribSrc.includes("sky: '【天式 · 雷云覆顶】'") &&
+    tribSrc.includes("bolt: '【劫雷劈落】'") &&
+    tribSrc.includes('天劫施展${MOVE_NAMES[move] || move}') &&
+    compactFramesOf(rot.frames).some(f => f.text && f.text.includes('【天式 · 雷云覆顶】')),
+  true
+)
+check(
+  '实测5·×35 收拢为第五被动【九霄诛逆】：四式说明不再逐条挂倍率，被动说明写「只对渡劫者生效…35 倍伤害」，触发帧点亮',
+  (() => {
+    const block = battleViewSrc.slice(battleViewSrc.indexOf('const MOVE_DESC'), battleViewSrc.indexOf('const report = computed'))
+    const line = key => block.split('\n').find(l => l.trimStart().startsWith(`${key}:`)) || ''
+    return (
+      block.includes('passive: `天劫被动：单体招式（地式 / 人式 / 回合末劫雷）只对渡劫者生效，造成 ${t.lordDamageMult} 倍伤害；天式（全体 AOE）不触发。`') &&
+      !block.includes('lordHit') &&
+      !block.includes('lordNote') &&
+      !block.includes('命中桂冈') &&
+      ['sky', 'earth', 'human', 'bolt'].every(
+        key => line(key).includes('【天劫】攻击') && !line(key).includes('lordDamageMult') && !line(key).includes('倍伤害')
+      ) &&
+      battleViewSrc.includes('const passiveTriggered = computed(') &&
+      battleViewSrc.includes("m.key === 'passive' ? passiveTriggered")
+    )
+  })(),
   true
 )
 

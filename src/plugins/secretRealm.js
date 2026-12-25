@@ -21,7 +21,7 @@ import { DIFFICULTY_NAMES, ENEMY_NAME_TABLE, FLOOR_BANDS } from './dungeonNames.
 // 名表也从这里转出，UI / 断言只认 `plugins/secretRealm` 一个入口
 export { DIFFICULTY_NAMES, ENEMY_NAME_TABLE, FLOOR_BANDS }
 // 子嗣出战门槛的真源在模块二（P14）。秘境只消费，不另立一套年龄口径。
-import { canFightOf, offspringTraitChannelsOf } from './innerCourt.js'
+import { canFightOf, offspringTraitChannelsOf, offspringCultivationTotalOf } from './innerCourt.js'
 // 子嗣装备面板（P36 第 3 步）：**加算在最后**，不乘境界/灵根/本命。
 import { offspringPanelOf } from './offspringEquipment.js'
 // 境界系数（P43 抽出）：灵兽面板与子嗣共用，见 realmCoef.js 顶部注释。
@@ -62,7 +62,11 @@ export const TUNING = {
   companionSlots: 3,
   /** 灵兽出战位（独立第 5 坑，不与子嗣抢位置） */
   petSlots: 1,
-  /** 子嗣陨落时返还给桂冈的修为 = 当前修为上限 × 该比例（《战斗系统》§七，已定稿） */
+  /**
+   * 子嗣陨落 / 寿终时返还给桂冈的修为 = **子嗣本人累计修为 × 该比例**（《三大挂机》§4.4
+   * 「生前修为按比例返还桂冈」；2026-12-25 纠正：旧实现乘的是桂冈自己的 `maxCultivation`）。
+   * 基数算法见 `deathCultivationReturnOf` / `innerCourt.offspringCultivationTotalOf`。
+   */
   deathReturnRatio: 0.05,
   /**
    * 子嗣战力（2026-10-21 Q3 定稿；**2026-11-16 P25 换乘区**）：
@@ -336,6 +340,23 @@ export const canFight = (child, nowSeconds) => canFightOf(child, nowSeconds)
  */
 export const adultCandidatesOf = (list, nowSeconds) =>
   (Array.isArray(list) ? list : []).filter(child => canFight(child, nowSeconds))
+
+// ---------- 陨落 / 寿终：修为返还基数 ----------
+
+/**
+ * 子嗣离世（陨落 or 寿终）时返还给桂冈的修为 = **子嗣本人累计修为 × `deathReturnRatio`**。
+ *
+ * - 累计修为 = 已过各层升级所需之和 + 当前层内进度（`offspringCultivationTotalOf`）。
+ * - 凡人（无灵根）/ 累计为 0 ⇒ 返 0（不凭空给 1；`cultivate(0)` 也别调）。
+ * - 有累计但 5% 不足 1 ⇒ 保底 1（原口径保留）。
+ *
+ * 2026-12-25 拍板：陨落（秘境 / 渡劫）与寿终共用这一份，真源只有这里。
+ */
+export const deathCultivationReturnOf = (child, tuning = TUNING) => {
+  const total = offspringCultivationTotalOf(child)
+  if (!(total > 0)) return 0
+  return Math.max(total * tuning.deathReturnRatio, 1)
+}
 
 // ---------- 单位 ----------
 

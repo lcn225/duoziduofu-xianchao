@@ -91,7 +91,7 @@
           </p>
         </section>
 
-        <!-- 完整战报（含 Boss 剩血） -->
+        <!-- 完整战报（含【天劫】剩血） -->
         <section class="endgame-section">
           <div class="section-head">
             <span class="section-title">{{ texts.reportTitle }}</span>
@@ -99,7 +99,7 @@
           </div>
           <n-text depth="3" style="font-size: 13px">
             {{ report.rounds }} 回合 · 我方总伤 {{ formatAmount(report.totalDamageDealt) }} ·
-            Boss 剩血 {{ formatAmount(report.bossRemainingHp) }} / {{ formatAmount(report.bossMaxHp) }}
+            【天劫】剩血 {{ formatAmount(report.bossRemainingHp) }} / {{ formatAmount(report.bossMaxHp) }}
             （剩 {{ bossRemainingPct.toFixed(1) }}%）
           </n-text>
         </section>
@@ -140,7 +140,7 @@
         <n-descriptions-item label="结果">{{ texts[isVictory ? 'victoryTitle' : 'defeatTitle'] }}</n-descriptions-item>
         <n-descriptions-item label="总回合数">{{ report.rounds }} 回合</n-descriptions-item>
         <n-descriptions-item label="我方总伤">{{ formatAmount(report.totalDamageDealt) }}</n-descriptions-item>
-        <n-descriptions-item label="Boss 剩血">
+        <n-descriptions-item label="【天劫】剩血">
           {{ formatAmount(report.bossRemainingHp) }} / {{ formatAmount(report.bossMaxHp) }}
           （剩 {{ bossRemainingPct.toFixed(1) }}%）
         </n-descriptions-item>

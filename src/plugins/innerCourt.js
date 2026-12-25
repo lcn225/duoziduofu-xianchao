@@ -2861,6 +2861,26 @@ export const offspringLevelCostOf = (level, tuning = TUNING) => {
 }
 
 /**
+ * 子嗣「生前累计修为」= 已过各层升级所需之和 + 当前层内进度（受本级所需封顶）。
+ *
+ * **2026-12-25 拍板**：陨落 / 寿终的修为返还按**子嗣本人累计修为** × `deathReturnRatio`，
+ * **不再读桂冈的 `maxCultivation`** —— 那是桂冈自己境界的门槛（金丹一层 8,076,912），
+ * 会让金丹期一个练气二层子嗣陨落也返 40 万，远超其生前全部修为（练气段总需 22,070）。
+ *
+ * 口径：凡人（无灵根）恒 0；未启灵（`realmLevel` 0）按练气一层起算（与 `advanceCultivationOf` 同）。
+ */
+export const offspringCultivationTotalOf = (child, tuning = TUNING) => {
+  if (!child?.hasRoot) return 0
+  const C = tuning.offspringCultivation
+  const level = Math.min(Math.max(Math.floor(Number(child.realmLevel) || 1), 1), C.maxLevel)
+  let total = 0
+  for (let lv = 1; lv < level; lv += 1) total += offspringLevelCostOf(lv, tuning)
+  if (level >= C.maxLevel) return total
+  const progress = Math.max(Number(child.cultivation) || 0, 0)
+  return total + Math.min(progress, offspringLevelCostOf(level, tuning))
+}
+
+/**
  * **修炼位总数**：基础 50 + 快子峰木屋等级 × 10（B14-c #6，2026-11-04）。
  *
  * 木屋未建 / 读档拿到 null 都按 0 级算，**基础名额照给**（用户 2026-11-04 拍板）。

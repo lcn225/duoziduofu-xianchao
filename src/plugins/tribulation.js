@@ -209,6 +209,51 @@ export const normalizePartyOf = (party, candidates = [], petIds = null) => {
   return { offspringIds, petId }
 }
 
+// ======================= 三才幡阵职位标签（纯叙事，零数值） =======================
+
+/** 子嗣岗按战力降序：第 1~9 强对应阵佐 ~ 大盾佐；第 10 强起全归游击将（与整备弹窗十一岗同序） */
+export const BANNER_ROLE_TITLES = Object.freeze([
+  '阵佐',
+  '天幡将',
+  '地幡将',
+  '人幡将',
+  '大盾将',
+  '天幡佐',
+  '地幡佐',
+  '人幡佐',
+  '大盾佐'
+])
+export const BANNER_GANG_TITLE = '阵将'
+export const BANNER_PET_TITLE = '本命灵兽'
+export const BANNER_REST_TITLE = '游击将'
+
+/**
+ * 战报 / 回放阵容卡职位标签（只读派生，**零数值加成**）：
+ *   · 桂冈 → 阵将；本命灵兽 → 本命灵兽（单列不计岗）；
+ *   · 子嗣按 `partySnapshot` 内 `power` 降序（同战力按 uid 升序）分岗，口径同整备弹窗。
+ *
+ * @param {{ uid?: string, kind?: string, power?: number }[]} partySnapshot
+ * @returns {Record<string, string>} uid → 职位标签
+ */
+export const bannerRoleLabelsOf = (partySnapshot = []) => {
+  const list = Array.isArray(partySnapshot) ? partySnapshot : []
+  const labels = {}
+  for (const unit of list) {
+    const uid = String(unit?.uid ?? '')
+    const kind = unit?.kind || 'offspring'
+    if (kind === 'gang') labels[uid] = BANNER_GANG_TITLE
+    else if (kind === 'pet') labels[uid] = BANNER_PET_TITLE
+  }
+  const ranked = list
+    .filter(unit => (unit?.kind || 'offspring') === 'offspring')
+    .map(unit => ({ uid: String(unit?.uid ?? ''), power: Number(unit?.power) || 0 }))
+    .sort((a, b) => b.power - a.power || a.uid.localeCompare(b.uid))
+  ranked.forEach((row, index) => {
+    labels[row.uid] = BANNER_ROLE_TITLES[index] || BANNER_REST_TITLE
+  })
+  return labels
+}
+
 // ======================= 补给（独立挑选，实扣库存） =======================
 
 /**
@@ -481,7 +526,12 @@ export const planTribulationBattleOf = ({
 
 // ======================= 合击摘要帧（回放，拍板 #2） =======================
 
-const MOVE_NAMES = { sky: '天式 · 雷云覆顶', earth: '地式 · 劫火灼身', human: '人式 · 心魔乱神' }
+const MOVE_NAMES = {
+  sky: '【天式 · 雷云覆顶】',
+  earth: '【地式 · 劫火灼身】',
+  human: '【人式 · 心魔乱神】',
+  bolt: '【劫雷劈落】'
+}
 
 /**
  * 把原始战斗帧压成「合击摘要帧」（回放用；帧间隔沿用 420ms）：
@@ -581,7 +631,7 @@ export const compactFramesOf = (frames = []) => {
         hits: bHits,
         bolt,
         totalDamage: Math.round(totalDamage),
-        text: `${move ? `天劫施展${MOVE_NAMES[move] || move}` : '天劫'}${bolt ? '，回合末劫雷劈落' : ''}（${Math.round(totalDamage)} 点伤害）`
+        text: `${move ? `天劫施展${MOVE_NAMES[move] || move}` : '天劫'}${bolt ? `，回合末${MOVE_NAMES.bolt}` : ''}（${Math.round(totalDamage)} 点伤害）`
       })
     }
   }

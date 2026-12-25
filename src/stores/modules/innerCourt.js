@@ -208,7 +208,7 @@ import { OFFLINE_TUNING } from '../../plugins/offlineSimulation.js'
 // P62 阶段 H（2026-11-15）：历练奖励块内先合并再落账（纯函数，无依赖环）
 import { mergeRewardsOf } from '../../plugins/explorationExpect.js'
 // B16 #4（2026-11-07）：陨落讣告要写难度名 / 层名。plugins/secretRealm 不反向依赖 store，无环。
-import { difficultyNameOf, floorBandNameOf } from '../../plugins/secretRealm.js'
+import { difficultyNameOf, floorBandNameOf, deathCultivationReturnOf } from '../../plugins/secretRealm.js'
 // P62 阶段 L（2026-11-15）：加成 memo 只对影子 store 开放（见文件内 `offspringRawBonusMemo`）
 import { isPlainStore } from './plainStore.js'
 // 词条 v2 · M3（2026-12-23）：抢夺动作 / 桂冈侧汇总 / 读档归一化（纯函数，零 store 依赖）
@@ -2551,9 +2551,19 @@ export const actions = {
     child.status = 'passed_away'
     child.diedAtSeconds = atSeconds
     child.passedAwayAt = atSeconds
-    // 词条 v2（2026-12-23 拍板）：寿终**不再返还词条**，只返修为（见 `grantLegacyTraitsOf` 注释）
+    // 词条 v2（2026-12-23 拍板）：寿终**不再返还词条**（`grantLegacyTraitsOf` 见注释）
+    // 修为返还（2026-12-25 拍板，与陨落同一口径）：本人累计修为 × deathReturnRatio → 桂冈；
+    //   凡人 / 累计为 0 返 0（不写流水，避免成批凡人寿终刷屏）。不落盘，调用方统一 saveData。
+    const returnedCultivation = deathCultivationReturnOf(child)
+    if (returnedCultivation > 0) this.cultivate(returnedCultivation)
+    // 遗物退回背包（方案 A，2026-12-25）：不随死者留在名册里
+    const returned = this.returnOffspringEquipmentOnDeath(child)
     // 单人流水：修士子嗣写「几岁筑基、几岁结丹」（§15.5.2）
     this.pushCourtLog(formatOffspringObituaryOf(child, atSeconds))
+    if (returnedCultivation > 0) {
+      this.pushCourtLog(`${child.name} 毕生修为返还 +${formatAmount(returnedCultivation)}。`)
+    }
+    if (returned.length) this.pushCourtLog(`${child.name} 遗物 ${returned.length} 件已归入背包。`)
   },
 
   /**
@@ -2939,6 +2949,29 @@ export const actions = {
     child.equipment[slot] = null
     this.saveData()
     return { ok: true, item, slotName: OFFSPRING_EQUIP_SLOT_NAME[slot] }
+  },
+
+  /**
+   * **子嗣离世时的遗物回收（方案 A，2026-12-25 拍板）**。
+   *
+   * 陨落（秘境 / 渡劫）与寿终共用的收尾：两槽整件实例走 `gainInto` 退回背包
+   * （炼器产物并回自己的堆），槽位置空。**不落盘**，由调用方统一 `saveData()`。
+   * 改动前已故、身上仍挂着装备的老档，继续走 `unequipOffspringItem` 手动卸。
+   *
+   * @returns {Array<{ slot: string, item: object }>} 本次退回的装备（0~2 件）
+   */
+  returnOffspringEquipmentOnDeath(child) {
+    const returned = []
+    if (!child || !child.equipment || typeof child.equipment !== 'object') return returned
+    if (!Array.isArray(this.items)) this.items = []
+    for (const slot of OFFSPRING_EQUIP_SLOTS) {
+      const item = child.equipment[slot]
+      if (!item) continue
+      gainInto(this.items, item)
+      child.equipment[slot] = null
+      returned.push({ slot, item })
+    }
+    return returned
   },
 
   /**
@@ -3778,9 +3811,12 @@ export const actions = {
     noteOffspringRemovedFromIndex(child)
     // 词条 v2（2026-12-23 拍板）：**陨落不返还词条**（桂冈只能从活着的子嗣身上抢）；
     // 修为返还由秘境结算那侧另记（`recordSecretRealmDeaths`）
+    // 遗物退回背包（方案 A，2026-12-25）：陨落即回收，不留在死者身上
+    const equipment = this.returnOffspringEquipmentOnDeath(child)
+    if (equipment.length) this.pushCourtLog(`${child.name} 遗物 ${equipment.length} 件已归入背包。`)
     this.saveData()
     // `traits` 恒 0：保留字段只为兼容旧调用方 / 英烈祠提示文案
-    return { child, traits: 0 }
+    return { child, traits: 0, equipment }
   },
 
   /** 玩家确认诞生弹窗。队列清空后恢复时间（事件暂停持有者随之释放） */

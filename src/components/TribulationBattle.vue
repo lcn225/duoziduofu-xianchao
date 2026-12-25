@@ -49,7 +49,7 @@
             <template #trigger>
               <span
                 class="move-pill"
-                :class="{ active: m.key === 'bolt' ? !!currentBolt : currentMove === m.key }"
+                :class="{ active: m.key === 'passive' ? passiveTriggered : m.key === 'bolt' ? !!currentBolt : currentMove === m.key }"
                 @pointerenter="e => { if (e.pointerType === 'mouse') activeMoveTip = m.key }"
                 @pointerleave="e => { if (e.pointerType === 'mouse' && activeMoveTip === m.key) activeMoveTip = null }"
                 @click="activeMoveTip = activeMoveTip === m.key ? null : m.key"
@@ -69,7 +69,7 @@
           <span class="result-value">{{ formatAmount(report.totalDamageDealt) }}</span>
         </div>
         <div class="result-sub">
-          {{ report.rounds }} 回合 · Boss 剩血 {{ formatAmount(report.bossRemainingHp) }} /
+          {{ report.rounds }} 回合 · 【天劫】剩血 {{ formatAmount(report.bossRemainingHp) }} /
           {{ formatAmount(report.bossMaxHp) }}（剩 {{ bossRemainingPct.toFixed(1) }}%）
         </div>
         <n-alert :type="isVictory ? 'success' : 'error'" show-icon :bordered="false" style="margin-top: 10px">
@@ -82,7 +82,7 @@
             </n-text>
           </n-descriptions-item>
           <n-descriptions-item label="总回合数">{{ report.rounds }} 回合</n-descriptions-item>
-          <n-descriptions-item label="Boss 剩血">
+          <n-descriptions-item label="【天劫】剩血">
             {{ formatAmount(report.bossRemainingHp) }} / {{ formatAmount(report.bossMaxHp) }}
             <n-text depth="3" style="font-size: 12px">（剩 {{ bossRemainingPct.toFixed(1) }}%）</n-text>
           </n-descriptions-item>
@@ -132,7 +132,7 @@
               <span class="avatar-circle" :class="`kind-${unit.kind}`">{{ unit.monogram }}</span>
               <div class="avatar-name-box">
                 <div class="avatar-name">{{ unit.name }}</div>
-                <div class="avatar-kind">{{ unit.kindLabel }}</div>
+                <div class="avatar-kind">{{ unit.roleLabel }}</div>
               </div>
             </div>
             <n-progress
@@ -191,7 +191,13 @@
   import { useRouter } from 'vue-router'
   import { usePlayerStore } from '../stores/player'
   import { useRealmPlayback } from '../composables/useRealmPlayback'
-  import { compactFramesOf, TRIBULATION_TEXTS, TRIBULATION_TUNING } from '../plugins/tribulation'
+  import {
+    BANNER_REST_TITLE,
+    bannerRoleLabelsOf,
+    compactFramesOf,
+    TRIBULATION_TEXTS,
+    TRIBULATION_TUNING
+  } from '../plugins/tribulation'
   import { formatAmount } from '../plugins/currency'
 
   const props = defineProps({
@@ -207,22 +213,24 @@
   const finished = ref(false)
   const maxRounds = TRIBULATION_TUNING.maxRounds
 
+  // 招式名一律加【】：四式 + 第五个被动【九霄诛逆】（惩罚逆天者的天劫被动）
   const MOVE_PILLS = [
-    { key: 'sky', label: '天式 · 雷云覆顶' },
-    { key: 'earth', label: '地式 · 劫火灼身' },
-    { key: 'human', label: '人式 · 心魔乱神' },
-    { key: 'bolt', label: '回合末 · 劫雷劈落' }
+    { key: 'sky', label: '【天式 · 雷云覆顶】' },
+    { key: 'earth', label: '【地式 · 劫火灼身】' },
+    { key: 'human', label: '【人式 · 心魔乱神】' },
+    { key: 'bolt', label: '【回合末 · 劫雷劈落】' },
+    { key: 'passive', label: '【九霄诛逆】' }
   ]
   const activeMoveTip = ref(null)
   const pctText = value => `${Math.round(Number(value) * 100)}%`
   const MOVE_DESC = computed(() => {
     const t = TRIBULATION_TUNING
-    const lordNote = `天劫单体招式（地 / 人 / 劫雷）命中桂冈时伤害 × ${t.lordDamageMult}；天式全体 AOE 不加成，回血丹照常可服。`
     return {
-      sky: `天 → 地 → 人轮转的第 1 式：对我方全体造成 Boss 攻击 × ${pctText(t.sky.mult)} 的伤害。${lordNote}`,
-      earth: `轮转的第 2 式：集中打击战力最高的 1 名我方，造成 Boss 攻击 × ${pctText(t.earth.mult)} 的伤害。${lordNote}`,
-      human: `轮转的第 3 式：随机打 ${t.human.count} 名我方，每人 Boss 攻击 × ${pctText(t.human.mult)}，并有 ${pctText(t.human.stunChance)} 概率眩晕 1 回合。${lordNote}`,
-      bolt: `每回合末随机劈 1 名我方，造成 Boss 攻击 × ${pctText(t.bolt.mult)} 的伤害；与三式同回合结算。${lordNote}`
+      sky: `天 → 地 → 人轮转的第 1 式：对我方全体造成【天劫】攻击 × ${pctText(t.sky.mult)} 的伤害。`,
+      earth: `轮转的第 2 式：集中打击战力最高的 1 名我方，造成【天劫】攻击 × ${pctText(t.earth.mult)} 的伤害。`,
+      human: `轮转的第 3 式：随机打 ${t.human.count} 名我方，每人【天劫】攻击 × ${pctText(t.human.mult)}，并有 ${pctText(t.human.stunChance)} 概率眩晕 1 回合。`,
+      bolt: `每回合末随机劈 1 名我方，造成【天劫】攻击 × ${pctText(t.bolt.mult)} 的伤害；与三式同回合结算。`,
+      passive: `天劫被动：单体招式（地式 / 人式 / 回合末劫雷）只对渡劫者生效，造成 ${t.lordDamageMult} 倍伤害；天式（全体 AOE）不触发。`
     }
   })
 
@@ -237,16 +245,19 @@
   // ---------- 从摘要帧确定性重放血量（按 cursor 截断，rAF 掉帧跳步也不漂） ----------
   const roster = computed(() => {
     const snapshot = Array.isArray(props.payload?.partySnapshot) ? props.payload.partySnapshot : []
+    // 阵容卡职位标签走三才幡阵十一岗（阵将 / 阵佐 / 天幡将…游击将 / 本命灵兽），按战力分岗、零数值
+    const roleLabels = bannerRoleLabelsOf(snapshot)
     return snapshot.map(unit => {
       const maxHp = Math.max(Number(unit?.maxHp) || 0, 1)
       const kind = unit?.kind || 'offspring'
       const name = String(unit?.name || '未知')
+      const uid = String(unit?.uid ?? '')
       return {
-        uid: String(unit?.uid ?? ''),
+        uid,
         name,
         kind,
         maxHp,
-        kindLabel: kind === 'gang' ? '阵眼' : kind === 'pet' ? '灵兽' : '子嗣',
+        roleLabel: roleLabels[uid] || BANNER_REST_TITLE,
         monogram: name.slice(0, 1)
       }
     })
@@ -302,6 +313,17 @@
   const currentFrame = computed(() => playback.currentFrame.value)
   const currentMove = computed(() => currentFrame.value?.move || null)
   const currentBolt = computed(() => currentFrame.value?.bolt || null)
+
+  // 被动【九霄诛逆】触发：当前帧的单体招式（地 / 人 / 劫雷）打到渡劫者（uid 'player'）时点亮；天式不触发
+  const passiveTriggered = computed(() => {
+    const frame = currentFrame.value
+    if (!frame) return false
+    const hitLordByBolt = String(frame.bolt?.target ?? '') === 'player'
+    const hitLordByMove =
+      (frame.move === 'earth' || frame.move === 'human') &&
+      (frame.hits || []).some(h => String(h.target) === 'player')
+    return hitLordByMove || hitLordByBolt
+  })
 
   const activeTargetUids = computed(() => {
     const set = new Set()

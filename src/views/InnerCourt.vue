@@ -808,7 +808,7 @@
     >
       <n-space vertical size="large">
         <n-alert v-if="equipView?.dead" type="warning" :show-icon="true">
-          该子嗣已陨落 / 已故，只能卸下装备回背包。
+          该子嗣已陨落 / 已故：离世时遗物已自动归入背包；若仍有遗留装备，只能卸下，不能再穿。
         </n-alert>
 
         <n-descriptions :column="2" size="small" bordered>

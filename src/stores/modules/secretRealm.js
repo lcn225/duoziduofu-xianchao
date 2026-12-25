@@ -26,6 +26,7 @@ import {
   shrineBonuses,
   sweepLimitOf,
   sweepLoot,
+  deathCultivationReturnOf,
   timeCostDaysOf,
   withDifficultyProgress
 } from '../../plugins/secretRealm'
@@ -724,10 +725,13 @@ export const actions = {
         source: source === 'tribulation' ? 'tribulation' : 'secretRealm'
       })
       this.secretRealm.stats.deaths += 1
-      // 修行返还：按当前修为上限的一小部分返还（占位比例）
-      const returned = Math.max(this.maxCultivation * TUNING.deathReturnRatio, 1)
-      this.cultivate(returned)
-      returnedTotal += returned
+      // 修行返还（2026-12-25 改口径）：按**该子嗣本人累计修为** × deathReturnRatio，
+      //   不再读桂冈的 `this.maxCultivation`（那是桂冈自己境界的门槛，金丹期会返出 40 万）
+      const returned = deathCultivationReturnOf(child)
+      if (returned > 0) {
+        this.cultivate(returned)
+        returnedTotal += returned
+      }
       // 第 2 档横幅要展示「名字 + 境界」，让玩家知道是谁（§15.5.3）
       banner.push({
         name: child.name,
