@@ -52,7 +52,7 @@
           <div class="card-head">
             <span class="card-title">本命灵兽 · 相随（自动）</span>
             <n-tag v-if="petRow" size="small" :type="petSameSeries ? 'success' : 'default'" :bordered="false">
-              {{ petSameSeries ? '本命同源' : '非同源最强' }}
+              {{ petSameSeries ? '本命同源' : '无同源 · 择强相随' }}
             </n-tag>
           </div>
           <div v-if="petRow" class="pet-card-body">

@@ -1158,6 +1158,8 @@ check(
     prepModalSrc.includes('{{ texts.promptExtra }}') &&
     !prepModalSrc.includes('本命灵兽相随') &&
     prepModalSrc.includes('本命灵兽 · 相随（自动）') &&
+    prepModalSrc.includes('无同源 · 择强相随') &&
+    !prepModalSrc.includes('非同源最强') &&
     prepModalSrc.includes('此战无撤退保护，子嗣陨落不可复生；胜则仙途再续，败则仙途断绝。'),
   true
 )
