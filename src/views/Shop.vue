@@ -136,7 +136,7 @@
             <n-text depth="3" style="font-size: 12px">
               结账走修仙层灵石（一阶）：1 二阶 = 100 一阶。灵石不足时按钮置灰，
               可先在「兑换」页用大子买入。
-              当前境界 {{ playerStore.realm }}（Lv.{{ playerStore.level }}）。
+              当前境界 {{ playerStore.realmDisplayName }}（Lv.{{ playerStore.level }}）。
             </n-text>
             </div>
           </section>

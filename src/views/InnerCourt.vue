@@ -29,9 +29,9 @@
                 </div>
                 <div class="zone-body">
                   <n-alert type="info" show-icon>
-                    惠福提醒：内宅的钟不停。您守在山门，夜里才轮到留宿；
-                    出门探索、下秘境，今晚便不算。
-                    <strong>筑基以后日子过得快，只按周记账。</strong>
+                    惠福提醒：「您只管出门，家里有我照看，妥妥帖帖。
+                    <br />
+                    只是夜里留宿，得您镇守山门时才成；出门探索、下秘境，我就安排不了了。」
                   </n-alert>
 
                   <!-- 窄屏 3 列两行（与子嗣概况同做法），宽屏 5 项一行 -->
@@ -732,13 +732,13 @@
                 </div>
                 <div class="zone-body">
                   <n-alert type="info" show-icon>
-                    家族树是**父系树**：第一代挂在生母（侍妾）名下，之后按生父往下挂。
-                    默认只展开到第一代，点 ▾ 看孙辈以下。
+                    <strong>父系树</strong>：第一代挂在生母名下，之后按生父往下挂。默认只展开到第一代，点 ▾ 看孙辈以下。
                     <br />
-                    女儿一律作「已外嫁」，只留节点、不展开；儿媳不上树，孙辈行旁注
-                    <code>[母：xxx]</code>。家族人丁多了以后，孙辈起的无灵根凡人不再逐个建条目，
-                    树上按「支脉 · 代」聚合显示人数（男 / 女 / 已故）；有灵根的后代照常逐个上树，
-                    他们的凡人父亲显示为「桂氏凡人」虚拟节点。想看完整大树可点【导出族谱】，用族谱生成器打开。
+                    女儿作「已外嫁」，只留节点、不展开；儿媳不上树，孙辈行旁注「母：xxx」。
+                    <br />
+                    人丁多了，孙辈起的无灵根凡人不再逐个建条目，按「支脉 · 代」聚合显示男、女、已故人数。有灵根的后代照常逐个上树，凡人父亲显示为「桂氏凡人」虚拟节点。
+                    <br />
+                    想看完整大树，点「导出族谱」，把文件拖进「族谱生成器」。
                   </n-alert>
 
                   <FamilyTree :tree="familyTree" @open-detail="openDetail" />
@@ -1220,7 +1220,7 @@
   const familyTree = computed(() =>
     buildFamilyTree({
       playerName: '桂冈',
-      playerRealm: playerStore.realm,
+      playerRealm: playerStore.realmDisplayName,
       wives: playerStore.wives,
       offspring: playerStore.offspring?.list || [],
       // 批次 21 第 4 节 4-2：人口层 → 支脉 × 代聚合节点（未启用时 version 0 / 空 cohorts，不生成节点）

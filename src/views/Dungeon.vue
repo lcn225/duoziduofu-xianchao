@@ -109,7 +109,7 @@
                   <div class="stack">
                     <n-descriptions :column="2" bordered size="small">
                       <n-descriptions-item label="桂冈">
-                        Lv.{{ playerStore.level }} · {{ playerStore.realm }} · 战力
+                        Lv.{{ playerStore.level }} · {{ playerStore.realmDisplayName }} · 战力
                         <b>{{ playerPower }}</b>
                       </n-descriptions-item>
                       <n-descriptions-item label="体力">

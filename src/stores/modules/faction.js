@@ -170,7 +170,7 @@ export const getters = {
       {
         label: `突破${getRealmName(FACTION_TUNING.unlock.innerLevel).name}`,
         done: level >= FACTION_TUNING.unlock.innerLevel,
-        current: `当前内功 ${getRealmName(level).name}`
+        current: `当前内功 ${this.realmDisplayName || getRealmName(level).name}`
       },
       {
         label: `建造乡侯府并升到 Lv.${FACTION_TUNING.unlock.buildingLevel}`,

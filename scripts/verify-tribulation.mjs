@@ -1382,6 +1382,22 @@ check(
   true
 )
 
+// ================= 十九、三次实测反馈（2026-12-25） =================
+const cultivationViewSrc = readSrc('src/views/Cultivation.vue')
+const shopViewSrc = readSrc('src/views/Shop.vue')
+const dungeonViewSrc = readSrc('src/views/Dungeon.vue')
+const factionStoreSrc = readSrc('src/stores/modules/faction.js')
+check(
+  '实测3·所有玩家可见「当前境界 / 内功」展示改走 realmDisplayName（胜后元婴，不再金丹十层）',
+  dayViewSrc.includes('class="meter-realm">{{ playerStore.realmDisplayName }}') &&
+    cultivationViewSrc.includes('class="realm-name">{{ playerStore.realmDisplayName }}') &&
+    shopViewSrc.includes('当前境界 {{ playerStore.realmDisplayName }}') &&
+    dungeonViewSrc.includes('{{ playerStore.realmDisplayName }} · 战力') &&
+    innerCourtViewSrc.includes('playerRealm: playerStore.realmDisplayName') &&
+    factionStoreSrc.includes('当前内功 ${this.realmDisplayName || getRealmName(level).name}'),
+  true
+)
+
 // ================= 汇总 =================
 console.log('')
 if (LIST) {

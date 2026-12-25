@@ -45,7 +45,7 @@
         </div>
         <div class="zone-body">
           <div class="realm-line">
-            <span class="realm-name">{{ playerStore.realm }}</span>
+            <span class="realm-name">{{ playerStore.realmDisplayName }}</span>
             <n-progress
               type="line"
               :percentage="pctOf(playerStore.cultivation, playerStore.maxCultivation)"

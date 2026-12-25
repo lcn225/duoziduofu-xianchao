@@ -94,7 +94,7 @@
           <div class="meter-stack">
             <div class="meter-row is-cultivation">
               <n-text depth="3" class="meter-label">内功</n-text>
-              <n-text class="meter-realm">{{ playerStore.realm }}</n-text>
+              <n-text class="meter-realm">{{ playerStore.realmDisplayName }}</n-text>
               <n-progress
                 type="line"
                 :height="8"
