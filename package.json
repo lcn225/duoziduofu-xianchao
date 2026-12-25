@@ -11,6 +11,7 @@
     "release:check": "node scripts/release-check.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "docs:toc": "node scripts/doc-toc.mjs",
+    "original": "node scripts/original.mjs",
     "token-report": "node scripts/token-report.mjs",
     "enter-report": "node scripts/enter-report.mjs",
     "sim:fates": "node scripts/sim-fates.mjs",
