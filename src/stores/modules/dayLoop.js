@@ -73,15 +73,18 @@ let medAcc = { taskStart: null, cultivation: 0, petXp: 0, spirit: 0 }
 
 // ---------- 流水账的文字 ----------
 
-/** 数值：小的留一位小数，大的取整。流水里没人想看 11.520000000000001 */
-const fmtNum = v => (Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 10) / 10)
-/** 带符号。0 附近的分项不显示，免得流水被「+0」淹没 */
-const signed = (v, keep = 0.05) => (Math.abs(v) < keep ? null : `${v >= 0 ? '+' : '-'}${fmtNum(Math.abs(v))}`)
+/** 数值：一律取整（玩家可见数字除百分比外不出现小数点） */
+const fmtNum = v => Math.round(v)
+/** 带符号。取整后为 0 的分项不显示，免得流水被「+0」淹没 */
+const signed = v => {
+  const n = Math.round(Math.abs(v))
+  return n < 1 ? null : `${v >= 0 ? '+' : '-'}${n}`
+}
 
 /**
  * 把一个环节的**结算结果**写成人话（放进流水账）。
  *
- * 例：`练功 1 小时 · 灵力 +11.5 · 修为 +1 · 精力 +10 · 体力 -3`
+ * 例：`练功 1 小时 · 灵力 +11 · 修为 +1 · 精力 +10 · 体力 -3`
  *
  * ⚠ 灵力那一项是**产出量**，不是余额变化 —— 它紧接着就被打坐花掉了，
  *   看余额会永远是 0。修为/体魄同理，取的是掷出来的收益。
@@ -101,7 +104,7 @@ const settlementText = s => {
 
   const tail = bits.length ? ` · ${bits.join(' · ')}` : ''
   const h =
-    s.hours >= 1 / 60 ? `${Math.round(s.hours * 10) / 10} 小时` : `${Math.round(s.hours * 60)} 分`
+    s.hours >= 1 ? `${Math.round(s.hours)} 小时` : `${Math.round(s.hours * 60)} 分`
 
   // 四艺共用一条流水：`炼器 45 分 · 出品 辉光剑` / `炼器 45 分 · 缺料`
   if (isArtKind(s.kind)) {

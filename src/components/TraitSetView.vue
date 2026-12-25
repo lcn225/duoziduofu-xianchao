@@ -19,7 +19,7 @@
           :key="`${s.id}-${i}`"
           :class="[s.kind === 'filler' ? 'is-filler' : 'is-useful', { 'is-robbed': s.robbed }]"
         >
-          <span :class="{ 'trait-set-robbed-text': s.robbed }">{{ s.label }}</span>
+          <span class="trait-set-label" :class="{ 'trait-set-robbed-text': s.robbed }">{{ s.label }}</span>
           <span v-if="s.robbed" class="trait-set-robbed-tag">已夺</span>
           <slot v-if="!s.robbed" name="action" :secondary="s" :index="i" />
         </li>
@@ -69,7 +69,8 @@
     padding-left: 18px;
     line-height: 1.6;
   }
-  .trait-set-list .is-filler {
+  /* 凑数只压暗文字本身；同一行右侧的「夺取」按钮保持正常亮度（2026-12-25 玩家反馈） */
+  .trait-set-list .is-filler .trait-set-label {
     opacity: 0.65;
   }
   .trait-set-list .is-robbed .trait-set-robbed-text {

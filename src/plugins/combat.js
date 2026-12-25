@@ -212,13 +212,13 @@ class CombatManager {
     if (firstResult.dodged) {
       firstAttackLog += `，被闪避了！`
     } else {
-      firstAttackLog += `，造成${firstResult.damage.toFixed(1)}点伤害`
+      firstAttackLog += `，造成${Math.round(firstResult.damage)}点伤害`
       if (firstAttack.isCrit) firstAttackLog += `（暴击！）`
       if (firstAttack.isCombo) firstAttackLog += `（连击！）`
       if (firstAttack.isVampire) {
         const healAmount = firstResult.damage * 0.3
         firstAttacker.heal(healAmount)
-        firstAttackLog += `（吸血恢复${healAmount.toFixed(1)}点生命值！）`
+        firstAttackLog += `（吸血恢复${Math.round(healAmount)}点生命值！）`
       }
       if (firstAttack.isStun) firstAttackLog += `（眩晕目标！）`
     }
@@ -253,13 +253,13 @@ class CombatManager {
       if (secondResult.dodged) {
         secondAttackLog += `，被闪避了！`
       } else {
-        secondAttackLog += `，造成${secondResult.damage.toFixed(1)}点伤害`
+        secondAttackLog += `，造成${Math.round(secondResult.damage)}点伤害`
         if (secondAttack.isCrit) secondAttackLog += `（暴击！）`
         if (secondAttack.isCombo) secondAttackLog += `（连击！）`
         if (secondAttack.isVampire) {
           const healAmount = secondResult.damage * 0.3
           secondAttacker.heal(healAmount)
-          secondAttackLog += `（吸血恢复${healAmount.toFixed(1)}点生命值！）`
+          secondAttackLog += `（吸血恢复${Math.round(healAmount)}点生命值！）`
         }
         if (secondAttack.isStun) secondAttackLog += `（眩晕目标！）`
       }

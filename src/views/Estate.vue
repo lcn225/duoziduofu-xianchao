@@ -99,7 +99,7 @@
               </div>
               <div class="stat">
                 <span class="k">灵田产粮</span>
-                <span class="v">{{ farmDaily }} / 天</span>
+                <span class="v">{{ Math.round(farmDaily) }} / 天</span>
               </div>
               <div class="stat">
                 <span class="k">灵石</span>
@@ -191,7 +191,7 @@
                 </div>
                 <div class="stat">
                   <span class="k">药力上限</span>
-                  <span class="v">×{{ pool.capMultiplier }}</span>
+                  <span class="v">{{ Math.round(pool.capMultiplier * 100) }}%</span>
                   <span class="sub">每系 {{ Math.round(pool.cap) }} · 下限 {{ Math.round(pool.floor) }}</span>
                 </div>
                 <div class="stat">
@@ -312,9 +312,9 @@
               灵田产粮、药圃产灵植、矿场产矿石；中间产物在「生产链」（酒坊）与「乡间百艺」
               （丹炉 / 工坊）里被消耗。先扣料、后卖溢出：酒坊与丹炉 / 工坊当天扣完之后，
               超出上限的部分按 30% 基础价自动卖出（粮
-              {{ view.storageOverflow.unitPrice.grain }} / 灵植
-              {{ view.storageOverflow.unitPrice.herb }} / 矿石
-              {{ view.storageOverflow.unitPrice.ore }} 一阶每件，按天取整）；没建市集则不卖、直接弃置。
+              {{ unitPriceText(view.storageOverflow.unitPrice.grain) }} / 灵植
+              {{ unitPriceText(view.storageOverflow.unitPrice.herb) }} / 矿石
+              {{ unitPriceText(view.storageOverflow.unitPrice.ore) }} 一阶每件，按天取整）；没建市集则不卖、直接弃置。
               炭场不产中间产物，只给炼丹 / 炼器提速。粮与矿石只在封地内消耗，没有背包形态；
               药圃的灵植可以取回背包。
             </span>
@@ -326,7 +326,7 @@
           <div class="zone-head">
             <span class="zone-title">征收</span>
             <span v-if="view.taxUnlocked" class="hint">
-              满格入库 {{ view.taxMonthly.toFixed(1) }} 一阶 · 每游戏月至多 1 次
+              满格入库 {{ Math.round(view.taxMonthly) }} 一阶 · 每游戏月至多 1 次
             </span>
             <span v-else class="hint">乡侯府 Lv.2 解锁</span>
           </div>
@@ -740,6 +740,11 @@
   const TIER_LABELS = { small: '小', medium: '中', large: '大' }
 
   const view = computed(() => playerStore.estateView)
+  /** 单价展示：不出现小数点；不足 1 一阶的档位直接写「不足 1」 */
+  const unitPriceText = v => {
+    const n = Number(v) || 0
+    return n < 1 ? '不足 1' : String(Math.round(n))
+  }
 
   /**
    * 封地建设（2026-12-03 A2 阶段 4，归「说明文案 · 首次进入」）：

@@ -1380,7 +1380,7 @@ check(
   [...TRAIT_POOL.normal, ...TRAIT_POOL.rare, ...TRAIT_POOL.legend].filter(t => !t.effect).length,
   3
 )
-check('★专精池 细类 43 + 大类 4', [SPECIALTY_POOL.type.length, SPECIALTY_POOL.group.length].join('/'), '43/4')
+check('★专精池 细类 39 + 大类 4', [SPECIALTY_POOL.type.length, SPECIALTY_POOL.group.length].join('/'), '39/4')
 check('★剑心通明已改造为剑专精（id 保留）', TRAIT_CATALOG.t_sword_heart.name, '剑专精')
 check(
   '细类专精 ×1.2 / 大类专精 ×1.1',
@@ -1402,8 +1402,8 @@ check('★岗位对不上 = 0', familyJobBonusOf({ job: 'farmer', traits: [TRAIT
 const specialtyDraw = rollTraitList({ quality: 'top', rng: () => 0 })
 check('★极品子嗣最多 1 条专精', specialtyDraw.filter(t => specialtyOf(t)).length, 1)
 check('极品子嗣仍是 4 条词条', specialtyDraw.length, 4)
-// 词条 id 唯一：35 修士 + 6 岗位 + 15 闲趣 + 47 专精 − 3 条共享闲趣 = 100
-check('★词条 id 全局唯一（目录 100 条）', Object.keys(TRAIT_CATALOG).length, 100)
+// 词条 id 唯一：35 修士 + 6 岗位 + 15 闲趣 + 43 专精（细类 39 + 大类 4）− 3 条共享闲趣 = 96
+check('★词条 id 全局唯一（目录 96 条）', Object.keys(TRAIT_CATALOG).length, 96)
 let dupFree = true
 for (let i = 0; i < 200; i += 1) {
   const draw = rollTraitList({ quality: 'top' })
@@ -3532,12 +3532,12 @@ check(
   })
   check('★突破文案：练气六层 → 练气九层', breakthroughTitleOf(inner), '练气六层 → 练气九层')
   check('★突破文案：内功四项，增量带括号', breakthroughLineOf(inner),
-    '练气六层→练气九层。攻 20.8（+3.6） · 生命 208（+36） · 防御 10.4（+1.8） · 速度 20.8（+3.6）')
+    '练气六层→练气九层。攻 21（+4） · 生命 208（+36） · 防御 10（+2） · 速度 21（+4）')
   check('突破文案：外功只写生命 / 防御', breakthroughRowsOf({ ...inner, kind: 'body' }).map(r => r.label).join(','), '生命,防御')
 
-  // 小数点一位、整数省略 .0
-  check('★数字格式：整数省略 .0', formatAttrNumber(208), '208')
-  check('★数字格式：一位小数', formatAttrNumber(20.84), '20.8')
+  // 一律取整（玩家可见数字除百分比外不出现小数点）
+  check('★数字格式：整数原样', formatAttrNumber(208), '208')
+  check('★数字格式：小数取整', formatAttrNumber(20.84), '21')
   check('数字格式：脏值兜底', formatAttrNumber(null), '0')
 
   // 同一次结算连升多级 → 合并成一条（起点用旧的、终点用新的）

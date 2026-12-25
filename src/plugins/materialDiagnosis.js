@@ -367,10 +367,10 @@ export const materialDiagnosisOf = ({
   }
 }
 
-/** 日供显示：0 显示 0；<0.01 的极低供给显示「<0.01」而不是四舍五入成 0（骨材这类「几乎无源」要看得见） */
+/** 日供显示：一律整数；0 显示 0；不足 1 的极低供给显示「<1」（不出现小数点，也不把非零供给四舍五入成 0） */
 export const formatDailySupplyOf = value => {
   const n = num(value, 0)
   if (n <= 0) return '0'
-  if (n < 0.01) return '<0.01'
-  return (Math.round(n * 100) / 100).toLocaleString('zh-CN')
+  if (n < 1) return '<1'
+  return Math.round(n).toLocaleString('zh-CN')
 }

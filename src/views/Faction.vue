@@ -111,7 +111,7 @@
               </span>
               <span v-if="broker.gap > 0" class="hint">
                 到货需补 {{ broker.gap }} 贡献点（当前持有
-                {{ (faction.contribution || 0).toLocaleString() }}）
+                {{ Math.round(Number(faction.contribution) || 0).toLocaleString() }}）
               </span>
               <span v-else-if="broker.gap < 0" class="hint">
                 到货退还 {{ -broker.gap }} 贡献点
@@ -261,7 +261,7 @@
               <span class="zone-title">飞鹰阁</span>
               <!-- #41：飞鹰阁页签内直接可见当前贡献点，不必切回「内政」页看概况 -->
               <n-tag v-if="vaultUnlocked" size="small" :bordered="false">
-                当前贡献点 {{ faction.contribution.toLocaleString() }}
+                当前贡献点 {{ Math.round(Number(faction.contribution) || 0).toLocaleString() }}
               </n-tag>
               <template v-if="vaultUnlocked">
                 <span class="hint">
@@ -367,11 +367,11 @@
               <div class="stat-row">
                 <div class="stat">
                   <span class="k">贡献点</span>
-                  <span class="v">{{ faction.contribution.toLocaleString() }}</span>
+                  <span class="v">{{ Math.round(Number(faction.contribution) || 0).toLocaleString() }}</span>
                 </div>
                 <div class="stat">
                   <span class="k">累计获得</span>
-                  <span class="v">{{ faction.contributionTotal.toLocaleString() }}</span>
+                  <span class="v">{{ Math.round(Number(faction.contributionTotal) || 0).toLocaleString() }}</span>
                 </div>
                 <div class="stat">
                   <span class="k">职位</span>

@@ -1,4 +1,8 @@
-// 词条系统 v2 —— 纯数据表（一级 64 / 有用二级 157 / 凑数 192 / 17 tag / 品质档 / 通道数值）
+// 词条系统 v2 —— 纯数据表（一级 64 / 有用二级 153 / 凑数 191 / 17 tag / 品质档 / 通道数值）
+//
+// 2026-12-25 调整（玩家反馈）：
+//   · 细类专精删去物品池无对应器型的 4 条（棺 / 拂尘 / 纸鸢 / 钵）→ 43 → 39，有用二级 157 → 153；
+//   · 两条内部术语改名：`u_rogue_quality` 肉鸽品质上移 → 机缘品质提升、`u_rogue_extra_option` 肉鸽多选一 → 机缘多选一（id / 数值不变）。
 //
 // 设计真源（本机 design/new，不进公开仓库）：
 //   · Step 2《一级词条池-64-定稿草案》 —— 64 一级名与来源
@@ -111,7 +115,7 @@ export const PRIMARY_TRAITS = [
   {"id": "p_f64", "code": "F64", "name": "话痨", "tag": "暴躁", "core": "u_income_contribution", "source": "new", "fillers": ["k_189", "k_190", "k_191"]},
 ]
 
-/** 有用二级 157 条（每级固定 1 条核心；`target`: gang 仅桂冈 / child 仅子嗣 / both 双；`cost`: A 现成字段 / B 需开乘区 / C 需改结构） */
+/** 有用二级 153 条（每级固定 1 条核心；`target`: gang 仅桂冈 / child 仅子嗣 / both 双；`cost`: A 现成字段 / B 需开乘区 / C 需改结构） */
 export const SECONDARY_USEFUL = [
   {"id": "u_cultivation", "name": "修行加速", "channel": "u_cultivation", "tags": ["悟性", "心境"], "target": "both", "cost": "A", "capByRealm": {"qi": 2, "foundation": 4, "core": 7, "nascent": 10}, "m": 0.02, "unit": "pct", "dir": 1, "softCap": true},
   {"id": "u_combat", "name": "战力加成", "channel": "u_combat", "tags": ["力量", "胆气"], "target": "both", "cost": "A", "capByRealm": {"qi": 2, "foundation": 4, "core": 7, "nascent": 10}, "m": 0.02, "unit": "pct", "dir": 1, "softCap": true},
@@ -147,7 +151,6 @@ export const SECONDARY_USEFUL = [
   {"id": "u_spec_镖", "name": "镖专精", "channel": "u_spec_镖", "tags": ["偷盗", "身法"], "target": "both", "cost": "A", "unit": "specialty", "softCap": false, "cap": null, "m": null, "dir": 1, "specialty": {"kind": "type", "key": "镖", "coef": 1.2}},
   {"id": "u_spec_梭", "name": "梭专精", "channel": "u_spec_梭", "tags": ["身法"], "target": "both", "cost": "A", "unit": "specialty", "softCap": false, "cap": null, "m": null, "dir": 1, "specialty": {"kind": "type", "key": "梭", "coef": 1.2}},
   {"id": "u_spec_索", "name": "索专精", "channel": "u_spec_索", "tags": ["身法", "偷盗"], "target": "both", "cost": "A", "unit": "specialty", "softCap": false, "cap": null, "m": null, "dir": 1, "specialty": {"kind": "type", "key": "索", "coef": 1.2}},
-  {"id": "u_spec_纸鸢", "name": "纸鸢专精", "channel": "u_spec_纸鸢", "tags": ["才艺", "气运"], "target": "both", "cost": "A", "unit": "specialty", "softCap": false, "cap": null, "m": null, "dir": 1, "specialty": {"kind": "type", "key": "纸鸢", "coef": 1.2}},
   {"id": "u_spec_幡", "name": "幡专精", "channel": "u_spec_幡", "tags": ["器道", "胆气"], "target": "both", "cost": "A", "unit": "specialty", "softCap": false, "cap": null, "m": null, "dir": 1, "specialty": {"kind": "type", "key": "幡", "coef": 1.2}},
   {"id": "u_spec_塔", "name": "塔专精", "channel": "u_spec_塔", "tags": ["器道", "体魄"], "target": "both", "cost": "A", "unit": "specialty", "softCap": false, "cap": null, "m": null, "dir": 1, "specialty": {"kind": "type", "key": "塔", "coef": 1.2}},
   {"id": "u_spec_戒", "name": "戒专精", "channel": "u_spec_戒", "tags": ["器道", "悟性"], "target": "both", "cost": "A", "unit": "specialty", "softCap": false, "cap": null, "m": null, "dir": 1, "specialty": {"kind": "type", "key": "戒", "coef": 1.2}},
@@ -166,9 +169,6 @@ export const SECONDARY_USEFUL = [
   {"id": "u_spec_轮", "name": "轮专精", "channel": "u_spec_轮", "tags": ["力量", "器道"], "target": "both", "cost": "A", "unit": "specialty", "softCap": false, "cap": null, "m": null, "dir": 1, "specialty": {"kind": "type", "key": "轮", "coef": 1.2}},
   {"id": "u_spec_环", "name": "环专精", "channel": "u_spec_环", "tags": ["才艺", "情色"], "target": "both", "cost": "A", "unit": "specialty", "softCap": false, "cap": null, "m": null, "dir": 1, "specialty": {"kind": "type", "key": "环", "coef": 1.2}},
   {"id": "u_spec_钹", "name": "钹专精", "channel": "u_spec_钹", "tags": ["才艺"], "target": "both", "cost": "A", "unit": "specialty", "softCap": false, "cap": null, "m": null, "dir": 1, "specialty": {"kind": "type", "key": "钹", "coef": 1.2}},
-  {"id": "u_spec_棺", "name": "棺专精", "channel": "u_spec_棺", "tags": ["惰性", "气运"], "target": "both", "cost": "A", "unit": "specialty", "softCap": false, "cap": null, "m": null, "dir": 1, "specialty": {"kind": "type", "key": "棺", "coef": 1.2}},
-  {"id": "u_spec_拂尘", "name": "拂尘专精", "channel": "u_spec_拂尘", "tags": ["心境", "器道"], "target": "both", "cost": "A", "unit": "specialty", "softCap": false, "cap": null, "m": null, "dir": 1, "specialty": {"kind": "type", "key": "拂尘", "coef": 1.2}},
-  {"id": "u_spec_钵", "name": "钵专精", "channel": "u_spec_钵", "tags": ["药道", "器道"], "target": "both", "cost": "A", "unit": "specialty", "softCap": false, "cap": null, "m": null, "dir": 1, "specialty": {"kind": "type", "key": "钵", "coef": 1.2}},
   {"id": "u_spec_group_melee", "name": "近战专精", "channel": "u_spec_group_melee", "tags": ["力量"], "target": "both", "cost": "A", "unit": "specialty", "softCap": false, "cap": null, "m": null, "dir": 1, "specialty": {"kind": "group", "key": "近战", "coef": 1.1}},
   {"id": "u_spec_group_defense", "name": "防御专精", "channel": "u_spec_group_defense", "tags": ["体魄"], "target": "both", "cost": "A", "unit": "specialty", "softCap": false, "cap": null, "m": null, "dir": 1, "specialty": {"kind": "group", "key": "防御", "coef": 1.1}},
   {"id": "u_spec_group_ranged", "name": "远程专精", "channel": "u_spec_group_ranged", "tags": ["身法"], "target": "both", "cost": "A", "unit": "specialty", "softCap": false, "cap": null, "m": null, "dir": 1, "specialty": {"kind": "group", "key": "远程", "coef": 1.1}},
@@ -208,8 +208,8 @@ export const SECONDARY_USEFUL = [
   {"id": "u_realm_chest", "name": "秘境宝匣", "channel": "u_realm_chest", "tags": ["气运", "偷盗"], "target": "gang", "cost": "B", "cap": 1.0, "m": 0.02, "unit": "pct", "dir": 1, "softCap": true},
   {"id": "u_realm_first_clear", "name": "首破奖励", "channel": "u_realm_first_clear", "tags": ["胆气", "气运", "暴躁"], "target": "gang", "cost": "B", "cap": 1.0, "m": 0.02, "unit": "pct", "dir": 1, "softCap": true},
   {"id": "u_realm_sweep", "name": "扫荡收益", "channel": "u_realm_sweep", "tags": ["惰性", "气运"], "target": "gang", "cost": "B", "cap": 1.0, "m": 0.02, "unit": "pct", "dir": 1, "softCap": true},
-  {"id": "u_rogue_quality", "name": "肉鸽品质上移", "channel": "u_rogue_quality", "tags": ["气运"], "target": "gang", "cost": "B", "cap": 0.5, "m": 0.01, "unit": "pct", "dir": 1, "softCap": true},
-  {"id": "u_rogue_extra_option", "name": "肉鸽多选一", "channel": "u_rogue_extra_option", "tags": ["气运", "悟性"], "target": "gang", "cost": "C", "cap": 0.2, "m": 0.004, "unit": "pct", "dir": 1, "softCap": true},
+  {"id": "u_rogue_quality", "name": "机缘品质提升", "channel": "u_rogue_quality", "tags": ["气运"], "target": "gang", "cost": "B", "cap": 0.5, "m": 0.01, "unit": "pct", "dir": 1, "softCap": true},
+  {"id": "u_rogue_extra_option", "name": "机缘多选一", "channel": "u_rogue_extra_option", "tags": ["气运", "悟性"], "target": "gang", "cost": "C", "cap": 0.2, "m": 0.004, "unit": "pct", "dir": 1, "softCap": true},
   {"id": "u_explore_speed", "name": "探索效率", "channel": "u_explore_speed", "tags": ["身法", "偷盗"], "target": "gang", "cost": "B", "cap": 0.3, "m": 0.005, "unit": "pct", "dir": -1, "softCap": true},
   {"id": "u_explore_rare", "name": "稀有事件触发率", "channel": "u_explore_rare", "tags": ["气运", "偷盗"], "target": "gang", "cost": "B", "cap": 1.0, "m": 0.02, "unit": "pct", "dir": 1, "softCap": true},
   {"id": "u_explore_high_tier", "name": "段内高阶概率", "channel": "u_explore_high_tier", "tags": ["气运", "悟性"], "target": "gang", "cost": "B", "cap": 0.1, "m": 0.002, "unit": "pp", "dir": 1, "softCap": true},

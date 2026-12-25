@@ -80,7 +80,7 @@
                     </span>
                     <span class="status-item">
                       <span class="k">修为</span>{{ Math.floor(playerStore.cultivation) }} /
-                      {{ playerStore.maxCultivation }}
+                      {{ Math.round(playerStore.maxCultivation) }}
                     </span>
                     <!-- 2026-10-20 引导：修为满了却突破不了时，进度条只会停住；
                          顶栏给一个常驻入口，免得玩家不知道去修炼页看门槛。 -->

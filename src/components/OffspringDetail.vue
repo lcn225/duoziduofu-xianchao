@@ -124,7 +124,7 @@
           <n-text v-else depth="3">不可出战（凡人 / 未到练气二层 / 已不在）</n-text>
         </n-descriptions-item>
         <n-descriptions-item label="装备面板" :span="2">
-          攻 +{{ panel.attack }} · 防 +{{ panel.defense }} · 生命 +{{ panel.health }} · 速 +{{ panel.speed }}
+          攻 +{{ Math.round(panel.attack) }} · 防 +{{ Math.round(panel.defense) }} · 生命 +{{ Math.round(panel.health) }} · 速 +{{ Math.round(panel.speed) }}
           <span style="color: #999; font-size: 12px">（加算在境界/灵根/本命之后）</span>
         </n-descriptions-item>
         <n-descriptions-item v-for="slot in equipSlots" :key="slot.key" :label="slot.name">

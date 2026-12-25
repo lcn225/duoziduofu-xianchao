@@ -31,7 +31,7 @@
       <!-- 唯一暂停点：子嗣陨落 -->
       <n-alert v-if="report.pausedByFall" type="error" show-icon>
         子嗣 {{ fallenNames }} 在秘境第 {{ report.pausedByFall.floor }} 层陨落，
-        结算在第 {{ report.daysSettled.toFixed(0) }} 个游戏日中断。
+        结算在第 {{ Math.round(report.daysSettled) }} 个游戏日中断。
       </n-alert>
 
       <n-card size="small" title="收益汇总">
@@ -160,12 +160,12 @@
     const seconds = Math.max(Number(report.value?.realSeconds) || 0, 0)
     if (seconds < 3600) return `${Math.round(seconds / 60)} 分钟`
     const hours = seconds / 3600
-    return `${hours >= 10 ? hours.toFixed(0) : hours.toFixed(1)} 小时`
+    return `${Math.round(hours)} 小时`
   })
 
   const daysLabel = computed(() => {
     const days = Math.max(Number(report.value?.gameDays) || 0, 0)
-    return days >= 60 ? `${days.toFixed(0)} 天` : `${days.toFixed(1)} 天`
+    return `${Math.round(days)} 天`
   })
 
   const obituaryTotal = computed(

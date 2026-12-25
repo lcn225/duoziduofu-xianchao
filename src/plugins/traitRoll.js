@@ -12,7 +12,7 @@
 //      桂冈侧按**桂冈自己的大境界**取 cap，与子嗣自身那个软上限（`offspringCultivationBonus`）互不挤占。
 //
 // 不走软上限的两类（Step 4）：
-//   · 专精 47 条：细类 ×1.2 / 大类 ×1.1，**取最高不叠乘**（`specialties` 只回系数最高的 1 条）
+//   · 专精 43 条（细类 39 + 大类 4）：细类 ×1.2 / 大类 ×1.1，**取最高不叠乘**（`specialties` 只回系数最高的 1 条）
 //   · 岗位 6 条：+10% / 条，**同岗位 3 条封顶**（`maxStacks`）
 
 import {
@@ -297,7 +297,7 @@ export const traitSecondaryEffectTextOf = idOrEntry => {
   if (!entry) return FILLER_BY_ID[id]?.name || ''
   if (entry.unit === 'specialty') {
     const sp = entry.specialty || {}
-    return `${sp.key || ''}装备 ×${Number(sp.coef || 1).toFixed(1)}`
+    return `${sp.key || ''}装备 +${Math.round((Number(sp.coef || 1) - 1) * 100)}%`
   }
   const sign = Number(entry.dir) < 0 ? '−' : '+'
   return `${sign}${pctNumberTextOf(entry.m)}${entry.unit === 'pp' ? 'pp' : '%'}`
@@ -533,7 +533,7 @@ export const traitChannelValueTextOf = channelEntry => {
   const value = Number(channelEntry.value) || 0
   if (channelEntry.unit === 'specialty' || entry?.unit === 'specialty') {
     const sp = entry?.specialty || {}
-    return `${sp.key || ''}装备 ×${Number(sp.coef || 1).toFixed(1)}`
+    return `${sp.key || ''}装备 +${Math.round((Number(sp.coef || 1) - 1) * 100)}%`
   }
   const sign = value < 0 ? '−' : '+'
   const unit = channelEntry.unit === 'pp' ? 'pp' : '%'

@@ -145,7 +145,7 @@ check('12,345 大子 = 123 金页子', sec.jinYeZi, 123)
 check('12,345 大子余 45 大子', sec.daZi, 45)
 check('显示：金页子 + 大子', formatSecular(12300), '123 金页子 0 大子')
 check('显示：不足 100 大子也写 0 金页子', formatSecular(45), '0 金页子 45 大子')
-check('显示：≥ 1 万金页子用万', formatSecular(1200000), '1.2 万金页子')
+check('显示：≥ 1 万金页子用万（取整）', formatSecular(1200000), '1 万金页子')
 
 const spi = splitSpiritual(80034)
 check('80,034 一阶 = 1 三阶', spi.stone3, 1)
@@ -161,7 +161,7 @@ check(
   '12 金页子 50 大子 · 3 一阶'
 )
 check('参考展示：整数不带小数', formatAmount(10), '10')
-check('参考展示：4.5 保留一位', formatAmount(4.5), '4.5')
+check('参考展示：小数取整', formatAmount(4.5), '5')
 check(
   '参考总值：1 二阶 = 35,000 大子',
   referenceDaZiValue({ secular: 0, spiritual: 100, strategic: 0 }),

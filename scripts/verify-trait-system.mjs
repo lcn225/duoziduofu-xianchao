@@ -1,7 +1,7 @@
 // 词条系统 v2 · 数据表 + 抽取/结算纯函数断言（2026-12-23，Step 5 · M1）
 //
 // 覆盖：
-//   · 数据表：64 一级 / 157 有用二级 / 凑数 191 条（64 一级 × 固定 3 条 = 192 槽） / 17 tag / 品质六档 / 通道数值（cap / m / 单位 / 方向）
+//   · 数据表：64 一级 / 153 有用二级 / 凑数 191 条（64 一级 × 固定 3 条 = 192 槽） / 17 tag / 品质六档 / 通道数值（cap / m / 单位 / 方向）
 //   · 核心配对：64 条 core 均存在、全对桂冈可用（gang / both）、48 条去重复用
 //   · tag 容量：17 个池全部 ≥ 10（支撑「核心 1 + 抽 5 = 6」）
 //   · 抽取：1/10 过门、品质 40/30/15/10/4/1、有用 1~6、凑数随一级固定 3 条、核心必出、按主 tag 抽不重复
@@ -261,12 +261,12 @@ const p0 = v => Math.round(v * 100)
 check('数据：17 个 tag', TRAIT_TAGS.length, 17)
 check('数据：tag 无重复', new Set(TRAIT_TAGS).size, 17)
 check('数据：一级 64 条', PRIMARY_TRAITS.length, 64)
-check('数据：有用二级 157 条', SECONDARY_USEFUL.length, 157)
+check('数据：有用二级 153 条（细类专精 39 + 大类 4）', SECONDARY_USEFUL.length, 153)
 check('数据：凑数 191 条（64 一级 × 3 = 192 槽，其中 自制 −10 复用 1 次）', SECONDARY_FILLER.length, 191)
 check('数据：一级 id 唯一', new Set(PRIMARY_TRAITS.map(t => t.id)).size, 64)
-check('数据：二级 id 唯一', new Set(SECONDARY_USEFUL.map(t => t.id)).size, 157)
+check('数据：二级 id 唯一', new Set(SECONDARY_USEFUL.map(t => t.id)).size, 153)
 check('数据：凑数 id 唯一', new Set(SECONDARY_FILLER.map(t => t.id)).size, 191)
-check('数据：三张表 id 互不冲突', new Set([...PRIMARY_TRAITS, ...SECONDARY_USEFUL, ...SECONDARY_FILLER].map(t => t.id)).size, 64 + 157 + 191)
+check('数据：三张表 id 互不冲突', new Set([...PRIMARY_TRAITS, ...SECONDARY_USEFUL, ...SECONDARY_FILLER].map(t => t.id)).size, 64 + 153 + 191)
 check('数据：一级来源 旧53 / 原作3 / 补8', [
   PRIMARY_TRAITS.filter(t => t.source === 'legacy').length,
   PRIMARY_TRAITS.filter(t => t.source === 'original').length,
@@ -278,10 +278,10 @@ check('数据：id 命名空间 p_ / u_ / k_', [
   SECONDARY_FILLER.every(t => t.id.startsWith('k_'))
 ], [true, true, true])
 check('数据：一级名无重复', new Set(PRIMARY_TRAITS.map(t => t.name)).size, 64)
-check('数据：有用二级名无重复', new Set(SECONDARY_USEFUL.map(t => t.name)).size, 157)
+check('数据：有用二级名无重复', new Set(SECONDARY_USEFUL.map(t => t.name)).size, 153)
 check('数据：凑数名无重复', new Set(SECONDARY_FILLER.map(t => t.name)).size, 191)
 const allNames = [...PRIMARY_TRAITS, ...SECONDARY_USEFUL, ...SECONDARY_FILLER].map(t => t.name)
-check('数据：三表 412 个名字全局无重复', new Set(allNames).size, 64 + 157 + 191)
+check('数据：三表 408 个名字全局无重复', new Set(allNames).size, 64 + 153 + 191)
 
 // ---- 属性式凑数（2026-12-23 纠偏：属性 ± 数值（注脚），随一级固定 3 条） ----
 check('凑数：每条都是「属性 + 数值 + 注脚」，name = 属性 ± 数值（注脚）', SECONDARY_FILLER.every(f => {
@@ -338,20 +338,20 @@ check('二级：tag 数分布 1tag 31 / 2tag 106 / 3tag 20', [
   SECONDARY_USEFUL.filter(s => s.tags.length === 1).length,
   SECONDARY_USEFUL.filter(s => s.tags.length === 2).length,
   SECONDARY_USEFUL.filter(s => s.tags.length === 3).length
-], [31, 106, 20])
-check('二级：tag 池容量全部 ≥ 10', TRAIT_TAGS.map(tag => (USEFUL_BY_TAG[tag] || []).length).every(n => n >= 10), true)
-check('二级：tag 池容量（与 Step 3 表 B 同序）', TRAIT_TAGS.map(tag => USEFUL_BY_TAG[tag].length), [26, 20, 13, 26, 11, 14, 10, 10, 25, 14, 12, 15, 40, 28, 18, 11, 10])
-check('二级：对象分布 gang 91 / both 58 / child 8', [
+], [31, 102, 20])
+check('二级：tag 池容量全部 ≥ 9（惰性池 9 条，去核心后仍有 8 ≥ 金档抽 5）', TRAIT_TAGS.map(tag => (USEFUL_BY_TAG[tag] || []).length).every(n => n >= 9), true)
+check('二级：tag 池容量（与 Step 3 表 B 同序；棺/拂尘/纸鸢/钵 4 条已删后）', TRAIT_TAGS.map(tag => USEFUL_BY_TAG[tag].length), [26, 20, 13, 26, 10, 14, 10, 9, 25, 14, 12, 14, 38, 27, 16, 11, 10])
+check('二级：对象分布 gang 91 / both 54 / child 8', [
   SECONDARY_USEFUL.filter(s => s.target === 'gang').length,
   SECONDARY_USEFUL.filter(s => s.target === 'both').length,
   SECONDARY_USEFUL.filter(s => s.target === 'child').length
-], [91, 58, 8])
-check('二级：成本分布 A 94 / B 50 / C 13', [
+], [91, 54, 8])
+check('二级：成本分布 A 90 / B 50 / C 13', [
   SECONDARY_USEFUL.filter(s => s.cost === 'A').length,
   SECONDARY_USEFUL.filter(s => s.cost === 'B').length,
   SECONDARY_USEFUL.filter(s => s.cost === 'C').length
-], [94, 50, 13])
-check('二级：C 级 13 条 = 省料4 + 耗时4 + 单批产量4 + 肉鸽多选一', (() => {
+], [90, 50, 13])
+check('二级：C 级 13 条 = 省料4 + 耗时4 + 单批产量4 + 机缘多选一', (() => {
   const list = SECONDARY_USEFUL.filter(s => s.cost === 'C').map(s => s.id)
   return [
     list.filter(id => id.includes('_save_')).length,
@@ -360,22 +360,22 @@ check('二级：C 级 13 条 = 省料4 + 耗时4 + 单批产量4 + 肉鸽多选�
     list.includes('u_rogue_extra_option')
   ]
 })(), [4, 4, 4, true])
-check('通道：157 条各占一个 channel', Object.keys(TRAIT_CHANNELS).length, 157)
+check('通道：153 条各占一个 channel', Object.keys(TRAIT_CHANNELS).length, 153)
 check('通道：软上限通道都带 cap 或 capByRealm（岗位 / 专精除外）', SECONDARY_USEFUL.every(s => {
   if (!s.softCap) return true
   return (Number(s.cap) > 0 && Number(s.m) > 0) || (s.capByRealm && Object.values(s.capByRealm).every(v => v > 0))
 }), true)
-check('通道：不加软上限的只有 专精 47 + 岗位 6', [
+check('通道：不加软上限的只有 专精 43 + 岗位 6', [
   SECONDARY_USEFUL.filter(s => !s.softCap && s.unit === 'specialty').length,
   SECONDARY_USEFUL.filter(s => !s.softCap && !!s.jobId).length,
   SECONDARY_USEFUL.filter(s => !s.softCap && s.unit !== 'specialty' && !s.jobId).length
-], [47, 6, 0])
-check('通道：专精 细类1.2 ×43 / 大类1.1 ×4', [
+], [43, 6, 0])
+check('通道：专精 细类1.2 ×39 / 大类1.1 ×4（棺/拂尘/纸鸢/钵 4 条池内无器型已删）', [
   SECONDARY_USEFUL.filter(s => s.specialty?.kind === 'type').length,
   SECONDARY_USEFUL.filter(s => s.specialty?.kind === 'type').every(s => s.specialty.coef === 1.2),
   SECONDARY_USEFUL.filter(s => s.specialty?.kind === 'group').length,
   SECONDARY_USEFUL.filter(s => s.specialty?.kind === 'group').every(s => s.specialty.coef === 1.1)
-], [43, true, 4, true])
+], [39, true, 4, true])
 check('通道：减向 7 条（探索效率 + 耗时4 + 徭役需求 + 成年提前）', SECONDARY_USEFUL.filter(s => s.dir === -1).map(s => s.id).sort(), [
   'u_art_speedup_alchemy', 'u_art_speedup_array', 'u_art_speedup_forge', 'u_art_speedup_talisman',
   'u_child_grow', 'u_estate_labor', 'u_explore_speed'
@@ -663,7 +663,7 @@ const jobFormulaOk = SECONDARY_USEFUL.filter(e => e.jobId).every(
 )
 check('M2·岗位期望加成 = 岗位数 × 期望包内本岗条数 × 单条 m（v2，6 岗全正）', jobFormulaOk, true)
 check(
-  'M2·岗位期望（v2）远低于旧制 2.857%/人（10% 过门 × 157 条摊薄）',
+  'M2·岗位期望（v2）远低于旧制 2.857%/人（10% 过门 × 153 条摊薄）',
   familyJobExpectedBonusOf('miner') < 0.001,
   true
 )
@@ -701,10 +701,10 @@ check(
 check('M2·成就：无词条包（traitSet null）不触发词条成就', achNone.filter(id => id.includes('trait')).length, 0)
 
 // 6) 展示助手：有用带数值、凑数带属性注脚、摘要行
-check('M2·展示：修行加速 +2% / 专精 ×1.2', [
+check('M2·展示：修行加速 +2% / 专精 +20%', [
   traitSecondaryEffectTextOf('u_cultivation'),
   traitSecondaryEffectTextOf(SECONDARY_USEFUL.find(e => e.unit === 'specialty').id)
-].join('|'), '+2%|剑装备 ×1.2')
+].join('|'), '+2%|剑装备 +20%')
 check(
   'M2·展示：凑数整条文本 = 属性 ± 数值（注脚）',
   traitSecondaryEffectTextOf(goldPack.secondaries[goldPack.secondaries.length - 1].id).includes('（'),
@@ -883,14 +883,14 @@ const specGang = summarizeGangRobbedTraitsOf(
   robRecs([['u_spec_剑', 3], ['u_spec_group_melee', 1]]),
   { realmTier: 'qi' }
 )
-check('M3·桂冈汇总：专精取最高不叠乘（3 条剑 + 1 条近战 → 剑 ×1.2，count 3）', [
+check('M3·桂冈汇总：专精取最高不叠乘（3 条剑 + 1 条近战 → 剑 +20%，count 3）', [
   specGang.specialty.id,
   specGang.specialty.value,
   specGang.specialty.count,
   specGang.channels.u_spec_剑.value,
   specGang.channels.u_spec_group_melee === undefined,
   traitChannelValueTextOf(specGang.specialty)
-], ['u_spec_剑', 0.2, 3, 0.2, true, '剑装备 ×1.2'])
+], ['u_spec_剑', 0.2, 3, 0.2, true, '剑装备 +20%'])
 const mixedGang = summarizeGangRobbedTraitsOf(
   robRecs([['u_cultivation', 2], ['u_combat', 1], ['k_001', 1]]),
   { realmTier: 'qi' }
@@ -910,7 +910,7 @@ check('M3·面板视图：生效中带数值与来源', [
   viewRob.active[0].fromChildName,
   viewRob.active[0].fromPrimaryName,
   viewRob.active[1].effectText
-], ['最终减伤', '+0.5pp', '最终减伤（+0.5pp）', '桂一', '皮糙肉厚', '剑装备 ×1.2'])
+], ['最终减伤', '+0.5pp', '最终减伤（+0.5pp）', '桂一', '皮糙肉厚', '剑装备 +20%'])
 check('M3·面板视图：凑数只展示 / 子嗣专用标桂冈不生效', [
   viewRob.displayOnly[0].kind,
   viewRob.displayOnly[0].note,
@@ -924,7 +924,7 @@ check('M3·效果文本：有用带数值 / 凑数仅展示 / 子嗣专用仅展
   robbedEffectTextOf('k_001'),
   robbedEffectTextOf('u_job_miner'),
   robbedEffectTextOf('u_spec_剑')
-], ['+2%', '+0.5pp', '仅展示', '仅展示（仅子嗣可用）', '剑装备 ×1.2'])
+], ['+2%', '+0.5pp', '仅展示', '仅展示（仅子嗣可用）', '剑装备 +20%'])
 check('M3·通道文本：pct / pp / 减向 / 专精 / 空值', [
   traitChannelValueTextOf(twentyCult.channels.u_cultivation),
   traitChannelValueTextOf(
@@ -936,7 +936,7 @@ check('M3·通道文本：pct / pp / 减向 / 专精 / 空值', [
   ),
   traitChannelValueTextOf(specGang.specialty),
   traitChannelValueTextOf(null)
-], ['+36.3%', '+7.9pp', '−8.5%', '剑装备 ×1.2', ''])
+], ['+36.3%', '+7.9pp', '−8.5%', '剑装备 +20%', ''])
 
 // 7) 读档归一化（老档缺字段 / 脏档 / 去重，合法条目原引用不丢）
 check('M3·归一化：缺字段 / null → []', [normalizeRobbedTraitsOf(undefined), normalizeRobbedTraitsOf(null)], [[], []])
@@ -2494,7 +2494,7 @@ check(
 const rd4_10a = v => Math.round(v * 1e6) / 1e6
 const wArr10a = w => [rd4_10a(w.common), rd4_10a(w.rare), rd4_10a(w.epic)]
 check(
-  'M4-10A·肉鸽品质上移 rogueQuality：非普通 ×(1+b)、普通补差使总和 1 —— 1 层 +50% {0.55,0.375,0.075}；5 层 +10% {0.45,0.385,0.165}；10 层 +50% {0.25,0.45,0.3}；默认不变',
+  'M4-10A·机缘品质提升 rogueQuality：非普通 ×(1+b)、普通补差使总和 1 —— 1 层 +50% {0.55,0.375,0.075}；5 层 +10% {0.45,0.385,0.165}；10 层 +50% {0.25,0.45,0.3}；默认不变',
   [
     wArr10a(buffWeightsOf(1, 0.5)),
     wArr10a(buffWeightsOf(5, 0.1)),

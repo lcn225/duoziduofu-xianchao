@@ -51,7 +51,7 @@
               :percentage="pctOf(playerStore.cultivation, playerStore.maxCultivation)"
               :height="10"
             />
-            <span class="realm-num">{{ playerStore.cultivation }} / {{ playerStore.maxCultivation }}</span>
+            <span class="realm-num">{{ Math.round(playerStore.cultivation) }} / {{ Math.round(playerStore.maxCultivation) }}</span>
           </div>
           <div class="realm-line">
             <span class="realm-name">{{ playerStore.bodyRealm }}</span>
@@ -62,7 +62,7 @@
               :percentage="pctOf(playerStore.bodyCultivation, playerStore.maxBodyCultivation)"
               :height="10"
             />
-            <span class="realm-num">{{ playerStore.bodyCultivation }} / {{ playerStore.maxBodyCultivation }}</span>
+            <span class="realm-num">{{ Math.round(playerStore.bodyCultivation) }} / {{ Math.round(playerStore.maxBodyCultivation) }}</span>
           </div>
           <!-- #47 炼体引导（2026-12-22）：外功进度条旁直接说清入口与备料去向 -->
           <div class="body-guide">
@@ -178,7 +178,7 @@
               </template>
             </n-descriptions-item>
             <n-descriptions-item label="炼体加成">
-              <span class="hint">生命 +{{ playerStore.bodyBonus.health }} · 防御 +{{ playerStore.bodyBonus.defense }}</span>
+              <span class="hint">生命 +{{ Math.round(playerStore.bodyBonus.health) }} · 防御 +{{ Math.round(playerStore.bodyBonus.defense) }}</span>
             </n-descriptions-item>
           </n-descriptions>
         </div>
@@ -414,23 +414,23 @@
         <div class="zone-body">
       <n-descriptions bordered>
         <n-descriptions-item label="灵力获取速率">
-          {{ playerStore.spiritPerGameHour.toFixed(2) }} / 游戏小时
+          {{ Math.round(playerStore.spiritPerGameHour) }} / 游戏小时
           <span class="hint">（只在「镇守」的练功环节产出）</span>
         </n-descriptions-item>
         <n-descriptions-item label="灵地基础产出">
-          {{ playerStore.spiritLandOutput }}
+          {{ Math.round(playerStore.spiritLandOutput) }}
           <span class="hint">（由灵地品阶决定，等级不进契合度）</span>
         </n-descriptions-item>
         <n-descriptions-item label="契合度项">
-          {{ playerStore.fitFactor.toFixed(2) }} ×
+          {{ Math.round(playerStore.fitFactor) }} ×
           <span class="hint">（0% 契合 0.98×，100% 契合 1.30× —— 契合度是门票，不是收益引擎）</span>
         </n-descriptions-item>
         <n-descriptions-item label="本命数量系数">
-          {{ playerStore.fateSpeedCoef.toFixed(1) }} ×
+          {{ Math.round(playerStore.fateSpeedCoef) }} ×
           <span class="hint">（本命越多修炼越慢，纯惩罚）</span>
         </n-descriptions-item>
-        <n-descriptions-item label="内功修为上限">{{ playerStore.maxCultivation }}</n-descriptions-item>
-        <n-descriptions-item label="外功修为上限">{{ playerStore.maxBodyCultivation }}</n-descriptions-item>
+        <n-descriptions-item label="内功修为上限">{{ Math.round(playerStore.maxCultivation) }}</n-descriptions-item>
+        <n-descriptions-item label="外功修为上限">{{ Math.round(playerStore.maxBodyCultivation) }}</n-descriptions-item>
       </n-descriptions>
 
       <log-panel ref="logRef" title="配置日志" />
@@ -604,7 +604,7 @@
     if (t.type === 'combat') return `${t?.name || '词条'}（战力 ${pct(t.effect)}）`
     if (t.type === 'art') return `${t?.name || '词条'}（${ART_KINDS[t.artKind] || '功法'}熟练 ${pct(t.effect)}）`
     if (t.type === 'specialty') {
-      return `${t?.name || '词条'}（${t.specialty?.key || ''}装备 ×${(1 + (Number(t.effect) || 0)).toFixed(1)}）`
+      return `${t?.name || '词条'}（${t.specialty?.key || ''}装备 ×${Math.round(1 + (Number(t.effect) || 0))}）`
     }
     return `${t?.name || '词条'}（无效果）`
   }

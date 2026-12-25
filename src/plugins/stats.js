@@ -82,7 +82,8 @@ export const formatStatValue = (stat, value) => {
   if (percentageStats.includes(stat)) {
     return `${(value * 100).toFixed(1)}%`
   }
-  return value.toFixed(1)
+  const n = Number(value)
+  return Number.isFinite(n) ? String(Math.round(n)) : '0'
 }
 
 // ---------- 桂冈四属性（P25 / 零散 #10，2026-11-16 定稿） ----------

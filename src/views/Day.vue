@@ -79,7 +79,7 @@
                 :show-indicator="false"
               />
               <n-text class="meter-value">
-                修为 {{ Math.floor(playerStore.cultivation) }} / {{ playerStore.maxCultivation }}
+                修为 {{ Math.floor(playerStore.cultivation) }} / {{ Math.round(playerStore.maxCultivation) }}
               </n-text>
             </div>
             <div class="meter-row is-cultivation">
@@ -94,7 +94,7 @@
                 :show-indicator="false"
               />
               <n-text class="meter-value">
-                体魄 {{ Math.floor(playerStore.bodyCultivation) }} / {{ playerStore.maxBodyCultivation }}
+                体魄 {{ Math.floor(playerStore.bodyCultivation) }} / {{ Math.round(playerStore.maxBodyCultivation) }}
               </n-text>
             </div>
           </div>
@@ -239,13 +239,13 @@
                 <n-descriptions v-if="yesterday" :column="2" size="small" label-placement="left" bordered>
                   <n-descriptions-item label="日次">第 {{ yesterday.dayIndex + 1 }} 日</n-descriptions-item>
                   <n-descriptions-item label="练功">
-                    {{ (yesterday.hours.practice || 0).toFixed(1) }} 小时
+                    {{ Math.round(yesterday.hours.practice || 0) }} 小时
                   </n-descriptions-item>
                   <n-descriptions-item label="巡视">
-                    {{ (yesterday.hours.patrol || 0).toFixed(1) }} 小时
+                    {{ Math.round(yesterday.hours.patrol || 0) }} 小时
                   </n-descriptions-item>
                   <n-descriptions-item label="炼体">
-                    {{ (yesterday.hours.body || 0).toFixed(1) }} 小时
+                    {{ Math.round(yesterday.hours.body || 0) }} 小时
                   </n-descriptions-item>
                   <n-descriptions-item label="修为">
                     +{{ Math.round(yesterday.cultivation).toLocaleString() }}
@@ -328,7 +328,7 @@
                 <n-grid-item><n-statistic label="百艺" :value="summary.arts" suffix=" 轮" /></n-grid-item>
                 <n-grid-item><n-statistic label="互动" :value="summary.interact" suffix=" 位" /></n-grid-item>
                 <n-grid-item>
-                  <n-statistic label="练功时长" :value="summary.spiritHours.toFixed(1)" suffix=" 游戏小时" />
+                  <n-statistic label="练功时长" :value="Math.round(summary.spiritHours)" suffix=" 游戏小时" />
                 </n-grid-item>
                 <!-- P43：出战灵兽的同修等级与本级经验（流水账里只报增量，这里报进度） -->
                 <n-grid-item>
@@ -455,8 +455,8 @@
                         <template v-else>🔒{{ row.label }}（去<strong>百艺</strong>看残页进度）</template>
                       </n-checkbox>
                       <n-tag v-if="row.unlocked" size="small" :bordered="false">
-                        熟练度 {{ row.skill.rank.name }} · 经验 {{ row.skill.exp }} /
-                        {{ row.skill.next ? row.skill.need : '—' }}
+                        熟练度 {{ row.skill.rank.name }} · 经验 {{ Math.round(row.skill.exp) }} /
+                        {{ row.skill.next ? Math.round(row.skill.need) : '—' }}
                       </n-tag>
                       <n-tag v-if="row.unlocked && !row.recipe" size="small" type="info" :bordered="false">
                         筑基后开放
@@ -605,15 +605,15 @@
                     @update:checked="playerStore.setArtEnabled(row.art, $event)"
                   >
                     <template v-if="row.unlocked">
-                      {{ row.label }}排进小循环（45 分钟一轮，体力 −{{ row.stamina }}/时，精力 −{{
-                        row.focus
+                      {{ row.label }}排进小循环（45 分钟一轮，体力 −{{ Math.round(row.stamina) }}/时，精力 −{{
+                        Math.round(row.focus)
                       }}/天）
                     </template>
                     <template v-else>🔒{{ row.label }}（去<strong>百艺</strong>看残页进度）</template>
                   </n-checkbox>
                   <n-tag v-if="row.unlocked" size="small" :bordered="false">
-                    熟练度 {{ row.skill.rank.name }} · 经验 {{ row.skill.exp }} /
-                    {{ row.skill.next ? row.skill.need : '—' }}
+                    熟练度 {{ row.skill.rank.name }} · 经验 {{ Math.round(row.skill.exp) }} /
+                    {{ row.skill.next ? Math.round(row.skill.need) : '—' }}
                   </n-tag>
                   <n-tag
                     v-if="row.unlocked && !row.recipe"
@@ -757,7 +757,7 @@
   /** 小时文案：整数不带小数（21 / 35 / 112），半轮类保留 1 位（20.5） */
   const hoursText = value => {
     const n = Number(value) || 0
-    return Number.isInteger(n) ? String(n) : n.toFixed(1)
+    return String(Math.round(n))
   }
   /**
    * 滑杆拖拽值（原始百分比）：拖动时立即跟手，不因「吸附整轮后回到原百分比」弹回。

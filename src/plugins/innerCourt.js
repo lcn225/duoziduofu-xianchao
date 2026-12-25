@@ -345,7 +345,7 @@ export const TUNING = {
    * · **专精**单独掷：稀有槽 20% 出大类专精、传说槽 30% 出细类专精，
    *   全局**最多 1 条**（已经抽到专精后其余槽一律回普通池）。
    *
-   * 为什么专精不按条数稀释：细类有 43 条，并进同级池会把传说位冲成「几乎抽不到」。
+   * 为什么专精不按条数稀释：细类有 39 条，并进同级池会把传说位冲成「几乎抽不到」。
    */
   traits: {
     specialtyChance: { rare: 0.2, legend: 0.3 },
@@ -1180,7 +1180,7 @@ export const pregnancyIntervalTextOf = chance => {
   if (days < 60) return `约 ${Math.max(Math.round(days), 1)} 天`
   if (days < 365) return `约 ${Math.round(days / 30)} 个月`
   const years = days / 365
-  return `约 ${years >= 10 ? Math.round(years) : years.toFixed(1)} 年`
+  return `约 ${Math.round(years)} 年`
 }
 
 /**
@@ -1930,7 +1930,7 @@ export const traitEffectLabelOf = trait => {
     }
   }
   const sp = specialtyOf(trait)
-  if (sp) return `${sp.key}装备 ×${sp.coef.toFixed(1)}`
+  if (sp) return `${sp.key}装备 +${Math.round((Number(sp.coef) || 1) * 100 - 100)}%`
   return '无效果'
 }
 

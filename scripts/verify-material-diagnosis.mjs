@@ -141,8 +141,8 @@ check('诊断：藤行带库存 / 日供 / 缺口 / 配方引用',
 check('诊断：缺口类清单含藤', diag.summary.shortTypes.includes('藤'), true)
 check('诊断：灵木无配方引用', diag.rows.find(r => r.type === '灵木').recipeCount, 0)
 check('日供显示：0 → 0', formatDailySupplyOf(0), '0')
-check('日供显示：极小值不抹成 0', formatDailySupplyOf(0.004), '<0.01')
-check('日供显示：两位小数', formatDailySupplyOf(1.234), '1.23')
+check('日供显示：极小值显示 <1', formatDailySupplyOf(0.004), '<1')
+check('日供显示：小数取整', formatDailySupplyOf(1.234), '1')
 
 // ================= 六、静态扫描 =================
 const source = readFileSync(join(root, 'src/plugins/materialDiagnosis.js'), 'utf8')

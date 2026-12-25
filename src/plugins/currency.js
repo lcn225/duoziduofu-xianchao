@@ -180,13 +180,13 @@ export const splitSecular = total => {
 }
 
 /**
- * 凡俗层显示：`X 金页子 Y 大子`；金页子 ≥ 10,000 时显示 `X.X 万金页子`。
+ * 凡俗层显示：`X 金页子 Y 大子`；金页子 ≥ 10,000 时显示 `X 万金页子`（取整，不出现小数点）。
  * 大子为 0 也照写（余额不动，只是省略不了）。
  */
 export const formatSecular = total => {
   const { jinYeZi, daZi } = splitSecular(total)
   if (jinYeZi < 10000) return `${jinYeZi} 金页子 ${daZi} 大子`
-  return `${(jinYeZi / 10000).toFixed(1)} 万金页子`
+  return `${Math.round(jinYeZi / 10000)} 万金页子`
 }
 
 /** 一阶总数 → { stone3, stone2, stone1 } */
@@ -215,11 +215,10 @@ export const formatSpiritual = total => {
 /** 战略层显示：`X 四阶` */
 export const formatStrategic = total => `${amountOfRaw(total)} 四阶`
 
-/** 金额展示：整数不带小数点，小数最多一位（如 4.5）—— 只给价格表/预览用 */
+/** 金额展示：一律取整（玩家可见数字除百分比外不出现小数点） */
 export const formatAmount = value => {
   const v = Math.max(num(value), 0)
-  if (Number.isInteger(v)) return String(v)
-  return String(Math.round(v * 10) / 10)
+  return String(Math.round(v))
 }
 
 /**

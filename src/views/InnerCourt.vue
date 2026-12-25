@@ -170,7 +170,7 @@
                                 {{ row.statusLabel }}
                               </n-tag>
                             </span>
-                            <span class="num">{{ row.affinity }}</span>
+                            <span class="num">{{ Math.round(row.affinity) }}</span>
                             <span class="num" :class="{ dim: row.chanceDim }">{{ row.chanceText }}</span>
                             <span class="num dim">{{ row.remainText }}</span>
                           </div>
@@ -665,7 +665,7 @@
                                 装备 {{ offspringEquippedCountOf(c) }}/{{ OFFSPRING_EQUIP_SLOTS.length }}
                               </n-button>
                               <n-text depth="3" style="font-size: 12px">
-                                攻 +{{ offspringPanelOf(c).attack }} · 防 +{{ offspringPanelOf(c).defense }}
+                                攻 +{{ Math.round(offspringPanelOf(c).attack) }} · 防 +{{ Math.round(offspringPanelOf(c).defense) }}
                               </n-text>
                             </n-space>
                             <n-space
@@ -820,8 +820,8 @@
             <template v-else>最高 {{ equipView?.maxTier }} 阶</template>
           </n-descriptions-item>
           <n-descriptions-item label="装备面板" :span="2">
-            攻 +{{ equipView?.panel.attack }} · 防 +{{ equipView?.panel.defense }} ·
-            生命 +{{ equipView?.panel.health }} · 速 +{{ equipView?.panel.speed }}
+            攻 +{{ Math.round(equipView?.panel.attack || 0) }} · 防 +{{ Math.round(equipView?.panel.defense || 0) }} ·
+            生命 +{{ Math.round(equipView?.panel.health || 0) }} · 速 +{{ Math.round(equipView?.panel.speed || 0) }}
             <span style="color: var(--ui-ink-sub); font-size: 12px">（加算在境界/灵根/本命之后，不吃这些乘区）</span>
           </n-descriptions-item>
         </n-descriptions>
@@ -1088,10 +1088,10 @@
   const equipItemStats = item => {
     const stats = item?.stats || {}
     const parts = []
-    if (stats.attack) parts.push(`攻 +${stats.attack}`)
-    if (stats.defense) parts.push(`防 +${stats.defense}`)
-    if (stats.health) parts.push(`生命 +${stats.health}`)
-    if (stats.speed) parts.push(`速 +${stats.speed}`)
+    if (stats.attack) parts.push(`攻 +${Math.round(stats.attack)}`)
+    if (stats.defense) parts.push(`防 +${Math.round(stats.defense)}`)
+    if (stats.health) parts.push(`生命 +${Math.round(stats.health)}`)
+    if (stats.speed) parts.push(`速 +${Math.round(stats.speed)}`)
     return parts.join(' · ') || '无战斗面板'
   }
   const onEquipItem = item => {
@@ -1183,8 +1183,8 @@
         const remain = idle ? null : remainingDays(w.statusEndTime, now)
         // 年龄的第二行：剩余育龄 / 休养剩余（零散 #3 用户要求）
         let ageSub = ''
-        if (w.status === 'pregnant') ageSub = `孕期剩 ${remain} 天`
-        else if (w.status === 'recovering') ageSub = `休养剩 ${remain} 天`
+        if (w.status === 'pregnant') ageSub = `孕期剩 ${Math.round(remain)} 天`
+        else if (w.status === 'recovering') ageSub = `休养剩 ${Math.round(remain)} 天`
         else if (pastFertility) ageSub = '已过育龄'
         else if (age != null) ageSub = `育龄剩 ${Math.max(0, Math.ceil(window.end - age))} 岁`
         return {
@@ -1203,7 +1203,7 @@
           ageSub,
           chanceDim: !idle || pastFertility,
           chanceText: idle ? (pastFertility ? '已过育龄' : pregnancyIntervalTextOf(chance)) : '—',
-          remainText: idle ? '—' : `${remain} 天`
+          remainText: idle ? '—' : `${Math.round(remain)} 天`
         }
       })
   })
@@ -1601,7 +1601,7 @@
     const artText = c.libraryArtName
       ? `（含《${c.libraryArtName}》+${c.libraryArtBonusPct.toFixed(1)}%）`
       : ''
-    return `日增 ${gain.toFixed(2)} 修为${artText}；升级需 ${offspringLevelCostOf(
+    return `日增 ${Math.round(gain)} 修为${artText}；升级需 ${offspringLevelCostOf(
       c.realmLevel
     ).toFixed(0)}`
   }

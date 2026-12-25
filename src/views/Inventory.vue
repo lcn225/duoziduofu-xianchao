@@ -700,10 +700,10 @@
         <n-collapse-item title="展开" name="1">
           <n-divider>基础属性</n-divider>
           <n-descriptions bordered :column="2">
-            <n-descriptions-item label="攻击力">{{ petLivePanel(selectedPet).attack }}</n-descriptions-item>
-            <n-descriptions-item label="生命值">{{ petLivePanel(selectedPet).health }}</n-descriptions-item>
-            <n-descriptions-item label="防御力">{{ petLivePanel(selectedPet).defense }}</n-descriptions-item>
-            <n-descriptions-item label="速度">{{ petLivePanel(selectedPet).speed }}</n-descriptions-item>
+            <n-descriptions-item label="攻击力">{{ Math.round(petLivePanel(selectedPet).attack) }}</n-descriptions-item>
+            <n-descriptions-item label="生命值">{{ Math.round(petLivePanel(selectedPet).health) }}</n-descriptions-item>
+            <n-descriptions-item label="防御力">{{ Math.round(petLivePanel(selectedPet).defense) }}</n-descriptions-item>
+            <n-descriptions-item label="速度">{{ Math.round(petLivePanel(selectedPet).speed) }}</n-descriptions-item>
           </n-descriptions>
           <n-divider>战斗属性</n-divider>
           <n-descriptions bordered :column="3">
@@ -1816,7 +1816,7 @@
     { key: 'fire', label: '火' },
     { key: 'earth', label: '土' }
   ]
-  const fmtUnits = n => (Number(n) || 0).toLocaleString('zh-CN')
+  const fmtUnits = n => Math.round(Number(n) || 0).toLocaleString('zh-CN')
 
   // ==================== 材料表格（B15-c #2，2026-11-08） ====================
   //

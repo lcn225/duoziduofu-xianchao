@@ -42,18 +42,15 @@ export const BODY_ROWS = [
 // ---------- 数字格式 ----------
 
 /**
- * 属性值的显示口径：**一位小数、整数省略 `.0`**。
- *
- *   `toFixed(1)` 之后再 `parseFloat` 去浮点尾 —— 直接用 `toFixed` 会得到 `208.0`，
- *   而 `208.0` 和示例里的 `208` 不是一回事（《下一步》A1-3 §2.2）。
+ * 属性值的显示口径：**一律取整**（玩家可见数字除百分比外不出现小数点）。
  */
 export function formatAttrNumber(value) {
   const n = Number(value)
   if (!Number.isFinite(n)) return '0'
-  return String(parseFloat(n.toFixed(1)))
+  return String(Math.round(n))
 }
 
-/** 带符号的增量：`+3.6` / `-1.2` / `0` */
+/** 带符号的增量：`+4` / `-1` / `0` */
 export function formatAttrDelta(value) {
   const n = Number(value)
   if (!Number.isFinite(n) || n === 0) return '0'
