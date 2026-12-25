@@ -751,7 +751,7 @@
                 </div>
                 <div class="zone-body">
                   <n-alert type="info" show-icon>
-                    在秘境中陨落的子嗣会供奉于此。每块牌位提供打坐修为与后代灵根概率加成；
+                    在秘境或天劫中陨落的子嗣会供奉于此。每块牌位提供打坐修为与后代灵根概率加成；
                     陵园数据仍存放在秘境的存档里，这里只是换了入口。
                   </n-alert>
                   <n-descriptions :column="3" bordered size="small">
@@ -775,7 +775,7 @@
                             {{ rootCountName(m.rootCount) }} · 本命 {{ m.fate?.name || '—' }}
                           </n-text>
                         </n-space>
-                        <n-text depth="3">止步第 {{ m.deathFloor }} 层</n-text>
+                        <n-text depth="3">{{ m.source === 'tribulation' ? '陨落于天劫' : `止步第 ${m.deathFloor} 层` }}</n-text>
                       </n-space>
                     </n-list-item>
                   </n-list>

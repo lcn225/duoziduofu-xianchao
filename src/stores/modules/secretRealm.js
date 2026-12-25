@@ -73,7 +73,7 @@ export const state = () => ({
      * 三类各自独立：丹药每 5 层 1 粒 / 符箓每层 1 张 / 阵法整趟 1 份。
      */
     consumableSetup: { enabled: {}, order: { potion: [], talisman: [], array: [] } },
-    /** 英烈祠：{ id, name, quality, rootCount, fate, bestFloor, deathFloor, diedAt } */
+    /** 英烈祠：{ id, name, quality, rootCount, fate, bestFloor, deathFloor, diedAt, killerName, source }（source 缺省按秘境） */
     shrine: [],
     stats: { runs: 0, kills: 0, deaths: 0, firstClears: 0, sweeps: 0 }
   }
@@ -689,8 +689,12 @@ export const actions = {
     }
   },
 
-  /** 子嗣陨落：标记 fallen（不删条目），写英烈祠，返还修为（词条 v2 起不返还词条，见 `markOffspringFallen`） */
-  recordSecretRealmDeaths(deaths = [], floor = 0) {
+  /**
+   * 子嗣陨落：标记 fallen（不删条目），写英烈祠，返还修为（词条 v2 起不返还词条，见 `markOffspringFallen`）。
+   * `options.source`（2026-12-25 批次 26 段 3）：`'secretRealm'`（缺省，秘境）/ `'tribulation'`（渡劫）——
+   * 只影响英烈祠条目标记与流水文案；讣告 / 统计 / 修为返还同一套，旧调用方不传即逐字节不变。
+   */
+  recordSecretRealmDeaths(deaths = [], floor = 0, { source = 'secretRealm' } = {}) {
     if (!deaths.length) return
     const children = new Map((this.offspring?.list || []).map(c => [c.id, c]))
     const banner = []
@@ -702,7 +706,8 @@ export const actions = {
         atSeconds: this.clockGameTime,
         floor,
         // B1：陨落讣告要写「亡于谁」，敌人名在 `simulateBattle` 的 deaths 里带回
-        killerName: death.killerName || null
+        killerName: death.killerName || null,
+        source
       })
       if (!marked) continue
       this.secretRealm.shrine.push({
@@ -714,7 +719,9 @@ export const actions = {
         bestFloor: this.secretRealm.highestFloor,
         deathFloor: floor,
         diedAt: this.clockGameTime,
-        killerName: death.killerName || null
+        killerName: death.killerName || null,
+        // 'secretRealm'（缺省）/ 'tribulation'：英烈祠列表据此区分「止步第 N 层」/「陨落于天劫」
+        source: source === 'tribulation' ? 'tribulation' : 'secretRealm'
       })
       this.secretRealm.stats.deaths += 1
       // 修行返还：按当前修为上限的一小部分返还（占位比例）

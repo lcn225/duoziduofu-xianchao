@@ -34,6 +34,8 @@ import * as faction from './faction'
 import * as raven from './raven'
 // 2026-12-23：金丹周引擎（B17-b W2b，尚未接运行时）
 import * as weekLoop from './weekLoop'
+// 2026-12-25：渡劫终局（批次 26 段 3，结局状态 + 一场渡劫的同一事务）
+import * as endgame from './endgame'
 
 const modules = {
   persistence,
@@ -60,7 +62,8 @@ const modules = {
   bath,
   faction,
   raven,
-  weekLoop
+  weekLoop,
+  endgame
 }
 
 // 名字冲突会让后加载的模块静默覆盖前一个，开发期直接在控制台报出来

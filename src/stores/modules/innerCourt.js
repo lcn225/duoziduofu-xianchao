@@ -3751,7 +3751,7 @@ export const actions = {
    * 秘境陨落：标记 fallen，**不删列表条目**（生母的 childrenIds 还要指着它）。
    * 展示/加成/出战候选由 `livingOffspring` 过滤。
    */
-  markOffspringFallen(id, { atSeconds = null, floor = null, killerName = null } = {}) {
+  markOffspringFallen(id, { atSeconds = null, floor = null, killerName = null, source = 'secretRealm' } = {}) {
     const child = this.offspring?.list?.find(c => c.id === id)
     if (!child || child.status === 'fallen' || child.status === 'passed_away') return null
 
@@ -3763,9 +3763,12 @@ export const actions = {
     const difficulty = Number(this.secretRealm?.run?.difficulty) || 1
     const floorText = floor ? ` 第 ${floor} 层（${floorBandNameOf(floor)}）` : ''
     const killerText = killerName ? `，亡于「${killerName}」` : ''
-    this.pushCourtLog(
-      `${child.name}（${realmLabel} · ${age} 岁）陨落于秘境·难度${cnNumeral(difficulty)}（${difficultyNameOf(difficulty)}）${floorText}${killerText}。`
-    )
+    // 2026-12-25（批次 26 段 3）：渡劫阵亡来源标「天劫」（不写成「秘境 · 难度」）
+    const whereText =
+      source === 'tribulation'
+        ? '陨落于天劫'
+        : `陨落于秘境·难度${cnNumeral(difficulty)}（${difficultyNameOf(difficulty)}）${floorText}`
+    this.pushCourtLog(`${child.name}（${realmLabel} · ${age} 岁）${whereText}${killerText}。`)
 
     child.status = 'fallen'
     child.diedAtSeconds = atSeconds

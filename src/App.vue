@@ -349,6 +349,12 @@
       }
       // ⚠ P12.3：时钟必须在**读档完成之后**启动。之前放在 onMounted 里，
       //   旧档还没回灌就开始按默认 state tick，会先跑掉一段进度甚至覆盖存档。
+      // 2026-12-25（批次 26 段 3）：败者终局锁 —— 档已终局，不启钟、不按 idleMode 跳，
+      //   直接进结局页（配合 router 全局守卫；刷新也不会退回主界面）。
+      if (playerStore.endgameLocked) {
+        if (route.path !== '/endgame') router.replace('/endgame')
+        return
+      }
       playerStore.startClock()
       // 读档时人还在外面（探索/秘境），别把玩家扔回镇守主界面
       if (route.path === '/') {
@@ -416,6 +422,8 @@
     // 没读档的 blocked 页（选择屏）也绑了 pagehide / visibilitychange；
     // 不放行就别标脏，免得它用出厂默认 state 盖掉主页面的真档。
     if (!tabLock.canWrite()) return
+    // 2026-12-25（批次 26 段 3）：败者终局档只读，关页 / 切后台不重写存档
+    if (playerStore.endgameLocked) return
     return playerStore.saveData({ force: true })
   }
   /**
@@ -435,6 +443,8 @@
   let hiddenWasRunning = false
   let backgroundSettling = false
   const onVisibilityChange = () => {
+    // 2026-12-25（批次 26 段 3）：败者终局档不启钟、不跑后台离线补算、不落盘
+    if (playerStore.endgameLocked) return
     if (document.visibilityState === 'hidden') {
       saveOnHide()
       // 读档中 / 被另一标签页冻结：不碰时钟，也不记后台时刻

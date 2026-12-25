@@ -627,6 +627,72 @@ check('接线：verify-all 已登记 verify-tribulation.mjs', /['"]verify-tribul
 const simSrc = readFileSync(join(root, 'scripts/sim-tribulation.mjs'), 'utf8')
 check('接线：sim-tribulation 读生产 Boss / 招式表 / 合击帧（不另写一份）', simSrc.includes("from '../src/plugins/tribulation.js'"), true)
 
+// ================= 十三、段 3 存档层契约（2026-12-25） =================
+// 存档层（store / persistence / App / router / 视图）在 Node 里起不来（IndexedDB / Vue），
+// 这里锁静态契约与顺序：接线漏一处或顺序反了（半截档 / 败者跑离线）就挂。
+const readSrc = rel => readFileSync(join(root, rel), 'utf8')
+const endgameSrc = readSrc('src/stores/modules/endgame.js')
+const modulesIndexSrc = readSrc('src/stores/modules/index.js')
+const persistSrc = readSrc('src/stores/modules/persistence.js')
+const appSrc = readSrc('src/App.vue')
+const routerSrc = readSrc('src/router/index.js')
+const secretRealmStoreSrc = readSrc('src/stores/modules/secretRealm.js')
+const innerCourtStoreSrc = readSrc('src/stores/modules/innerCourt.js')
+const innerCourtViewSrc = readSrc('src/views/InnerCourt.vue')
+const endgameViewSrc = readSrc('src/views/Endgame.vue')
+
+check('契约·段3：endgame.js 不 import usePlayerStore / vue / pinia', /^\s*import\b[^\n]*usePlayerStore/m.test(endgameSrc) || /from\s+['"](?:vue|pinia)['"]/.test(endgameSrc) || /from\s+['"][^'"]*stores\/player/.test(endgameSrc), false)
+check('契约·段3：endgame.js 只从 plugins 与同级模块取数（不碰 persistence/secretRealm store）', /from\s+['"][^'"]*stores\/modules\//.test(endgameSrc), false)
+check('契约·段3：state 工厂含 endgame: emptyEndgameStateOf()', /export const state = \(\) => \(\{[\s\S]{0,240}endgame: emptyEndgameStateOf\(\)/.test(endgameSrc), true)
+check('契约·段3：getters 齐备（资格 / 终局锁 / 境界名 / 默认阵容 / 补给预览）', ['tribulationEligible()', 'endgameLocked()', 'realmDisplayName()', 'tribulationPartyDefaults()', 'tribulationSupplyPreview()'].every(k => endgameSrc.includes(k)), true)
+check('契约·段3：realmDisplayName 胜后只写「元婴」、不写「已渡劫」（拍板 5a）', (() => {
+  const at = endgameSrc.indexOf('realmDisplayName()')
+  const body = endgameSrc.slice(at, endgameSrc.indexOf('\n  },', at))
+  return at >= 0 && body.includes("return '元婴'") && !body.includes('已渡劫')
+})(), true)
+check('契约·段3：actions 齐备（读档归一 / 渡劫事务 / 首次弹窗已读）', ['normalizeEndgameOnLoad()', 'async startTribulation(', 'markTribulationPromptSeen()'].every(k => endgameSrc.includes(k)), true)
+
+const startBody = endgameSrc.slice(endgameSrc.indexOf('async startTribulation('), endgameSrc.indexOf('async markTribulationPromptSeen('))
+check('契约·段3：事务顺序 = 纯计算战斗 → 扣库存 → 记阵亡（标渡劫）→ 写 endgame → force 落盘', (() => {
+  const seq = ['planTribulationBattleOf(', 'takeUnits(', "recordSecretRealmDeaths(deaths, 0, { source: 'tribulation' })", 'this.endgame = {', 'await this.saveData({ force: true })'].map(k => startBody.indexOf(k))
+  return seq.every(i => i >= 0) && seq.every((v, i) => i === 0 || v > seq[i - 1])
+})(), true)
+check('契约·段3：已终局 / 不满足资格 → 直接拒绝', startBody.includes("if (this.endgame?.result) return { ok: false, reason: '已终局' }") && startBody.includes("if (!this.tribulationEligible) return { ok: false, reason: '未满足渡劫资格' }"), true)
+check('契约·段3：补给独立挑选 + 回血丹词条通道（阈值 / 回复量）', startBody.includes('bestSuppliesOf(this.items || [])') && startBody.includes("gangTraitBonusOf?.('u_heal_pill_threshold')") && startBody.includes("gangTraitBonusOf?.('u_heal_pill_ratio')"), true)
+check('契约·段3：新档与成功/失败结局均带 result / party / partySnapshot / deaths / report', ['result,', 'promptSeen: true,', 'endedAtGameSeconds: nowSeconds,', 'endedAtRealMs:', 'party,', 'partySnapshot,', 'deaths,', 'report: battle.report'].every(k => startBody.includes(k)), true)
+
+check('契约·段3：index.js 注册 endgame 模块（import + modules 表）', modulesIndexSrc.includes("import * as endgame from './endgame'") && /const modules = \{[\s\S]*?\bendgame\b[\s\S]*?\n\}/.test(modulesIndexSrc), true)
+
+const persistLoaded = persistSrc.indexOf("const ravenMigrated = this.normalizeRavenOnLoad()")
+const persistEndgame = persistSrc.indexOf('const endgameMigrated = this.normalizeEndgameOnLoad()')
+const persistSettleCall = persistSrc.indexOf('const settled = await this.settleOfflineOnLoad()')
+const persistDefeat = persistSrc.indexOf('if (this.endgameLocked) {')
+check('契约·段3：persistence 读档归一顺序 = raven → endgame → 败者早退 → settleOfflineOnLoad', persistLoaded >= 0 && persistEndgame > persistLoaded && persistDefeat > persistEndgame && persistSettleCall > persistDefeat, true)
+check('契约·段3：endgameMigrated 进「有改动才 force 落盘」名单', /endgameMigrated \|\|\s*\n\s*ravenMigrated/.test(persistSrc), true)
+check('契约·段3：败者早退分支写 sessionHydrated 并 return（不跑离线 / reset / 月报 / 传讯）', (() => {
+  const head = persistSrc.slice(persistDefeat, persistSettleCall)
+  return head.includes('this.sessionHydrated = true') && head.includes('return') && !head.includes('settleOfflineOnLoad') && !head.includes('saveData(')
+})(), true)
+check('契约·段3：后台离线补算入口拦败者档（endgameLocked → false）', /async settleOfflineFromBackground\([^)]*\) \{\s*(?:\/\/[^\n]*\n\s*)?if \(this\.endgameLocked\) return false/.test(persistSrc), true)
+
+check('契约·段3：App.vue 读档后先判败者锁（不启钟、replace /endgame）', (() => {
+  const at = appSrc.indexOf('if (playerStore.endgameLocked) {')
+  const clock = appSrc.indexOf('playerStore.startClock()')
+  return at >= 0 && clock > at && appSrc.slice(at, clock).includes("router.replace('/endgame')")
+})(), true)
+check('契约·段3：App.vue 关页兜底 / 切后台对败者档不写盘、不启钟', /if \(playerStore\.endgameLocked\) return\s*\n\s*return playerStore\.saveData\(\{ force: true \}\)/.test(appSrc) && /const onVisibilityChange = \(\) => \{[\s\S]{0,240}if \(playerStore\.endgameLocked\) return/.test(appSrc), true)
+
+check('契约·段3：router 有 /endgame 路由 + 全局 beforeEach 锁', routerSrc.includes("path: '/endgame'") && /router\.beforeEach\(/.test(routerSrc) && routerSrc.indexOf('router.beforeEach(') > routerSrc.indexOf('const router = createRouter'), true)
+check('契约·段3：路由锁等 sessionHydrated、只放行 /endgame、未终局不进结局页', (() => {
+  const guard = routerSrc.slice(routerSrc.indexOf('router.beforeEach('))
+  return guard.includes('playerStore.sessionHydrated') && guard.includes('playerStore.endgameLocked') && guard.includes("next('/endgame')") && guard.includes("next('/')")
+})(), true)
+check('契约·段3：Endgame.vue 占位页存在并读 endgame 状态 / 文案表', endgameViewSrc.includes('playerStore.endgame') && endgameViewSrc.includes('TRIBULATION_TEXTS'), true)
+
+check('契约·段3：阵亡来源可传渡劫（recordSecretRealmDeaths 第三参 source，旧调用默认秘境）', secretRealmStoreSrc.includes("recordSecretRealmDeaths(deaths = [], floor = 0, { source = 'secretRealm' } = {})") && secretRealmStoreSrc.includes("source: source === 'tribulation' ? 'tribulation' : 'secretRealm'") && /killerName: death\.killerName \|\| null,\s*\n\s*source/.test(secretRealmStoreSrc), true)
+check('契约·段3：markOffspringFallen 认 source：渡劫写「陨落于天劫」、旧路径不变', innerCourtStoreSrc.includes("markOffspringFallen(id, { atSeconds = null, floor = null, killerName = null, source = 'secretRealm' } = {})") && innerCourtStoreSrc.includes("'陨落于天劫'") && innerCourtStoreSrc.includes('陨落于秘境·难度'), true)
+check('契约·段3：英烈祠列表对渡劫牌位显示「陨落于天劫」', innerCourtViewSrc.includes("m.source === 'tribulation'") && innerCourtViewSrc.includes('陨落于天劫'), true)
+
 // ================= 汇总 =================
 console.log('')
 if (LIST) {

@@ -347,6 +347,10 @@ export const actions = {
     // 默认空表（无需迁移）；这里只收敛脏结构 / 非法条目。必须在离线结算之前
     // （离线块不产鸦书，但读档恢复的邮箱要能稳定带上未读角标）。
     const ravenMigrated = this.normalizeRavenOnLoad()
+    // 2026-12-25（批次 26 段 3）：渡劫终局状态归一。老档没有 `endgame` 字段时 deepMerge 已保留
+    // 默认形状（result:null / promptSeen:false / …），无需迁移版本；这里只收敛脏结构 / 未知 result。
+    // 必须早于离线结算与下面的败者早退判定。
+    const endgameMigrated = this.normalizeEndgameOnLoad()
     if (
       qiArtsMigrated ||
       qiArtPaceMigrated ||
@@ -371,6 +375,7 @@ export const actions = {
       artsV3Migrated ||
       artsV4Migrated ||
       artsV5Migrated ||
+      endgameMigrated ||
       ravenMigrated ||
       weekLoopMigrated ||
       robbedTraitsMigrated
@@ -401,6 +406,19 @@ export const actions = {
     // 新档（freshStart）保持空表，等玩家第一次进对应页面时弹。
     if (!freshStart && !savedHasHints && this.markAllHintsSeen({ save: false })) {
       await this.saveData({ force: true })
+    }
+    /**
+     * 2026-12-25（批次 26 段 3）：**败者终局锁**（`endgame.result === 'defeat'`）。
+     *
+     * 整档已终局、只读回看：上面已跑完形状归一；从这里起**不跑离线结算 / 周游标 /
+     * 四个 reset / 月报 / 传讯补发 / 开局赠宠**，也不改时钟与离线基线 ——
+     * 读档后由 `App.vue` 不启钟 + `router` 锁直入 `/endgame`。不写盘（保持终局档原样）。
+     */
+    if (this.endgameLocked) {
+      this.isDarkMode = localStorage.getItem('darkMode') === 'true'
+      this.updateHtmlDarkMode(this.isDarkMode)
+      this.sessionHydrated = true
+      return
     }
     if (this.offspring?.pendingBirthIds?.length) this.pauseClockForEvent('birth')
 
@@ -816,6 +834,8 @@ export const actions = {
    * @returns 是否真的结算了（不足 `shouldSettleOffline` 的门槛 / 出错 = false）
    */
   async settleOfflineFromBackground(realSeconds = 0) {
+    // 2026-12-25（批次 26 段 3）：败者终局档不跑后台离线补算（不启钟、不写盘）
+    if (this.endgameLocked) return false
     if (!shouldSettleOffline(realSeconds)) return false
     // 上一轮离线归来的报告还没确认：它只是一层 UI，数值早已落盘，新报告直接顶替它
     this.offlineReport = null
