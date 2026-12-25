@@ -30,6 +30,7 @@ import {
   withDifficultyProgress
 } from '../../plugins/secretRealm'
 import { getRandomHerb, herbToPlantOf } from '../../plugins/herbs'
+import { STORY_QUEST_MAP, storyLevelOkOf } from '../../plugins/faction.js'
 import { createItemInstance } from '../../plugins/items'
 import { realmTierOf } from '../../plugins/realm'
 import { consumableKindOf, sortConsumableStock } from '../../plugins/arts.js'
@@ -236,6 +237,12 @@ export const actions = {
       return { ok: false, reason: '养伤中' }
     }
     if (this.secretRunActive) return { ok: false, reason: '已有挑战进行中' }
+    // 批次 22-B（2026-12-25）：手上有接取的剧情任务时，秘境页进「剧情整备」，
+    // 不许从这里起普通秘境（先应战或去飞鹰门放弃）。
+    if (this.faction?.story?.pending) {
+      this.setIdleModeNotice('手上有剧情任务，先去应战或回飞鹰门放弃')
+      return { ok: false, reason: '手上有剧情任务' }
+    }
 
     const adultIds = new Set(this.adultOffspringCandidates.map(c => c.id))
     const petIds = new Set(this.petCandidates.map(p => p.id))
@@ -289,6 +296,84 @@ export const actions = {
   },
 
   /**
+   * **开打剧情任务**（批次 22-B，2026-12-25）：一次性剧情 BOSS 战，复用秘境预演与回放。
+   *
+   * 口径（用户拍板）：
+   *   · 到境界接手后，整备（主角 + 子嗣 + 1 灵宠 + 消耗品）→ 只打 `quest.boss.floor` 这一层；
+   *   · 失败可无限重试：不扣贡献点、不扣时间（`timeCostDaysOf` 自然得 0 天）、不卡解锁；
+   *   · 胜利扣 1 游戏天（`startFloor = floor = 25` ⇒ ceil((25−24)/10) = 1），解锁灵地；
+   *   · **不写常规秘境进度**（首破 / 最高层 / 扫荡上限 / 难度解锁 / 掉落 / 击杀统计都不动）；
+   *   · 陨落与撤退线沿用秘境规则（整备里的血线设置照生效）。
+   * 必须在「已接取」态（`faction.story.pending === questId`）下才能开打。
+   */
+  startStorySecretRealmRun(config = {}) {
+    const questId = this.faction?.story?.pending || null
+    const quest = questId ? STORY_QUEST_MAP[questId] : null
+    if (!quest) return { ok: false, reason: '没有接取的剧情任务' }
+    if ((this.faction?.story?.done || []).includes(questId)) {
+      return { ok: false, reason: '这一步已经打完了' }
+    }
+    if (!this.factionUnlocked) return { ok: false, reason: '飞鹰门尚未开放' }
+    if (!storyLevelOkOf(quest, this.level)) return { ok: false, reason: '境界不够' }
+    if (this.idleMode !== MODES.GARRISON) {
+      this.setIdleModeNotice('请先回镇守，再进秘境')
+      return { ok: false, reason: '不在镇守' }
+    }
+    if (this.isInjured) {
+      this.setIdleModeNotice('正在养伤，无法进秘境')
+      return { ok: false, reason: '养伤中' }
+    }
+    if (this.secretRunActive) return { ok: false, reason: '已有挑战进行中' }
+
+    const adultIds = new Set(this.adultOffspringCandidates.map(c => c.id))
+    const petIds = new Set(this.petCandidates.map(p => p.id))
+    const offspringIds = (config.offspringIds || []).filter(id => adultIds.has(id))
+    const chosenPetIds = (config.petIds || []).filter(id => petIds.has(id))
+    const party = [
+      ...offspringIds.slice(0, TUNING.companionSlots).map(id => ({ kind: 'offspring', id })),
+      ...chosenPetIds.slice(0, TUNING.petSlots).map(id => ({ kind: 'pet', id }))
+    ]
+
+    const bossFloor = Math.max(Math.floor(Number(quest.boss?.floor) || 1), 1)
+    const bossDifficulty = Math.max(Math.floor(Number(quest.boss?.difficulty) || 1), 1)
+
+    // 先切模式：garrisonLeftAtSeconds 记的是「离开的那一刻」
+    this.switchIdleMode(MODES.SECRET_REALM)
+    // 回放期间持有时钟：时间成本在结算时一次性扣，看打斗的这几分钟不能再走游戏时间
+    this.pauseClockForEvent('secretRealm')
+    const now = Number(this.clockGameTime) || 0
+    const autoRetreatPct = this.secretRealm.retreatEnabled ? this.secretRealm.retreatThreshold : 0
+
+    this.secretRealm.run = {
+      mode: 'story',
+      storyQuestId: questId,
+      storyQuestName: quest.name,
+      status: 'fighting',
+      // `floor = startFloor = boss.floor`：一层打完即止；时间成本由此自然推出「胜 1 天 / 败 0 天」
+      floor: bossFloor,
+      startFloor: bossFloor,
+      highestFloorReached: bossFloor - 1,
+      withdrawn: [],
+      // 只用于 buildEnemy(floor, { difficulty }) 的敌人曲线，**不写** secretRealm.difficulty
+      difficulty: bossDifficulty,
+      finalBossFirstKill: false,
+      buffs: [],
+      party,
+      autoRetreatPct,
+      permadeath: true,
+      startedAt: now,
+      pendingBuff: null,
+      lootTotal: emptyLoot(),
+      consumedTotal: [],
+      result: null
+    }
+    // ⚠ 不累加 secretRealm.stats.runs / dungeonTotalRuns —— 剧情战不算常规秘境趟数
+    this.continueSecretRealmRun()
+    this.saveData()
+    return { ok: true, questId }
+  },
+
+  /**
    * 预演下一段（到下一个 Buff 门或挑战结束）。
    *
    * @param opts.rng     注入随机源（离线重放要可复现）
@@ -325,6 +410,17 @@ export const actions = {
     })
     if (!silent) pendingFrames = segment.frames
 
+    // 批次 22-B（2026-12-25）：剧情战走独立落账（不写常规进度 / 不掉落），其余照旧走常规秘境
+    if (run.mode === 'story') {
+      this.applyStorySegment(segment)
+      if (segment.result) {
+        this.finishStorySecretRealmRun(segment.result, { applyTime: !silent })
+        return
+      }
+      if (!silent) this.saveData()
+      return
+    }
+
     this.applySecretRealmSegment(segment)
 
     if (segment.result) {
@@ -333,6 +429,79 @@ export const actions = {
     }
     // 停在 Buff 门，等玩家选（或 10 秒后 autoChoose）
     if (!silent) this.saveData()
+  },
+
+  /**
+   * 剧情战落账（批次 22-B）：**只做三件事** ——
+   *   · 消耗品实扣（`consumeSecretRealmConsumables`，照常吃丹药 / 符箓 / 阵法）；
+   *   · 子嗣陨落（`recordSecretRealmDeaths`，英烈祠 / 讣告 / 修为返还与秘境同口径）；
+   *   · `run` 战报状态（floor / buffs / withdrawn / status）。
+   * 不写 `bossFirstClears` / `highestFloor` / `highestBossCleared` / `finalBossFirstKill`、
+   * 不掉落、不记击杀统计、不碰难度解锁 —— 常规秘境进度必须纹丝不动。
+   */
+  applyStorySegment(segment) {
+    const run = this.secretRealm.run
+    this.recordSecretRealmDeaths(segment.deaths, segment.result?.floor || segment.run.floor)
+    this.consumeSecretRealmConsumables(segment.consumed)
+    if (!run) return
+    Object.assign(run, {
+      floor: segment.run.floor,
+      highestFloorReached: segment.run.highestFloorReached,
+      buffs: segment.run.buffs,
+      withdrawn: segment.run.withdrawn || [],
+      status: segment.run.status,
+      pendingBuff: segment.pendingBuff || null
+    })
+  },
+
+  /**
+   * 剧情战收尾（批次 22-B）：
+   *   · 时间成本沿用 `timeCostDaysOf(highestFloorReached, startFloor)` —— 胜利 1 天、失败 0 天
+   *     （`startFloor = floor = 25` ⇒ ceil((25−24)/10) = 1；败时最高层 24 ⇒ 20−24 < 0 ⇒ 0）；
+   *   · 胜利 → 调 `completeStoryQuest` 解锁灵地（+ 自动迁地 + 流水），并清掉 `story.pending`；
+   *   · 失败 / 撤退 → **保留 `pending`**，可无限重试；
+   *   · 把结果摘要挂到 `result.story` 供 UI 展示；不碰 difficulty / dungeon* 常规统计。
+   */
+  finishStorySecretRealmRun(result, { applyTime = true } = {}) {
+    const run = this.secretRealm.run
+    const days = timeCostDaysOf(run?.highestFloorReached ?? 0, run?.startFloor ?? 1)
+    if (days > 0 && applyTime) {
+      const target = (Number(this.clockGameTime) || 0) + days * GAME_SECONDS_PER_DAY
+      skipTo(target)
+      this.clockGameTime = target
+      // 这几天是「在外闯荡」：dayLoop 不能把离开的时段补算成镇守日常
+      this.resetDayLoop()
+    }
+    if (result) result.days = days
+
+    if (run) {
+      run.status = 'finished'
+      run.result = result
+      run.finishedAt = this.clockGameTime
+    }
+
+    const questId = run?.storyQuestId || null
+    const quest = questId ? STORY_QUEST_MAP[questId] : null
+    const story = {
+      questId,
+      name: quest?.name || run?.storyQuestName || '',
+      enemyName: result?.enemyName || '',
+      outcome: result?.outcome || 'defeat',
+      cleared: false,
+      lands: [],
+      switchedTo: null
+    }
+    if (result?.outcome === 'victory' && questId) {
+      const settled = this.completeStoryQuest(questId)
+      if (settled?.ok) {
+        story.cleared = true
+        story.lands = settled.lands || []
+        story.switchedTo = settled.switchedTo || null
+      }
+    }
+    if (result) result.story = story
+    this.saveData()
+    return story
   },
 
   /**
@@ -606,6 +775,9 @@ export const actions = {
   /** 扫荡：按最后一个已通关 Boss 层扣时间与掉落，不写首破、不给 50 层首杀 */
   startSecretRealmSweep() {
     if (this.secretRunActive) return { ok: false, reason: '已有挑战进行中' }
+    if (this.faction?.story?.pending) {
+      return { ok: false, reason: '手上有剧情任务，先去飞鹰门了结或放弃' }
+    }
     if (this.idleMode !== MODES.GARRISON) return { ok: false, reason: '请先回镇守' }
     const cap = this.secretRealmSweepLimit
     if (!cap) return { ok: false, reason: '还没有可扫荡的 Boss 段' }
@@ -730,6 +902,15 @@ export const actions = {
     }
 
     const run = this.secretRealm?.run
+    // 批次 22-B（2026-12-25）：run 分两种 —— `'normal'` 常规秘境 / `'story'` 剧情战。
+    // 老档没有 `mode`：有 `storyQuestId` 的按剧情战、其余按常规补上（幂等）。
+    if (run) {
+      const expectedMode = run.storyQuestId ? 'story' : 'normal'
+      if (run.mode !== expectedMode) {
+        run.mode = expectedMode
+        changed = true
+      }
+    }
     // 2026-10-21：老档里挑战中的 run 没有难度轴字段，按当前难度补上（幂等）
     if (run && !Number.isFinite(Number(run.difficulty))) {
       run.difficulty = Math.max(Number(this.secretRealm?.difficulty) || 1, 1)

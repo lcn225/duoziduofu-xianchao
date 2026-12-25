@@ -57,6 +57,7 @@ import {
   defaultFactionState,
   getters as factionGetters
 } from '../src/stores/modules/faction.js'
+import { makeUnit, runSegment, timeCostDaysOf } from '../src/plugins/secretRealm.js'
 import { calibrationParty } from './lib/sim-party.mjs'
 import {
   SALARY_POINTS_RATIO,
@@ -88,6 +89,7 @@ import {
   shouldNotifyVaultRestockOf,
   shouldSendDeliveryRavenLetterOf,
   shouldSendRavenLetterOf,
+  shouldSendStoryRavenLetterOf,
   vaultRestockMessageOf
 } from '../src/plugins/ravenPost.js'
 import {
@@ -770,24 +772,49 @@ check(
   storyLandIds.some(id => SPIRIT_LAND_MAP[id]?.tier === '1'),
   false
 )
-check('剧情任务合计 1,100 贡献点', STORY_QUESTS.reduce((s, q) => s + q.cost, 0), 1100)
+// 2026-12-25 批次 22-B：贡献点门槛删除（只留境界 6/9/13/17），每步改为一场剧情 BOSS 战
+check('剧情任务不再收贡献点（cost 已删）', STORY_QUESTS.every(q => q.cost === undefined), true)
+check(
+  '四步剧情各有 BOSS 配置（难度 ≥1 + 5 的倍数层 ≤50）',
+  STORY_QUESTS.every(q => {
+    const d = q.boss?.difficulty
+    const f = q.boss?.floor
+    return Number.isInteger(d) && d >= 1 && Number.isInteger(f) && f >= 1 && f <= 50 && f % 5 === 0
+  }),
+  true
+)
+check(
+  'BOSS 随境界段递进（难度不降，同难度层数更深）',
+  STORY_QUESTS.every((q, i, arr) => {
+    if (i === 0) return true
+    const prev = arr[i - 1].boss
+    return (
+      q.boss.difficulty > prev.difficulty ||
+      (q.boss.difficulty === prev.difficulty && q.boss.floor > prev.floor)
+    )
+  }),
+  true
+)
 check('境界门槛递进 6/9/13/17', STORY_QUESTS.map(q => q.minInnerLevel).join(','), '6,9,13,17')
 check('storyLevelOkOf：练气五层进不了第一步', storyLevelOkOf(STORY_QUESTS[0], 5), false)
 check('storyLevelOkOf：练气六层可进第一步', storyLevelOkOf(STORY_QUESTS[0], 6), true)
 check('默认剧情进度为空', defaults.story.done.length, 0)
+check('默认传讯记录为空', defaults.story.sent.length, 0)
 
 const storyLandState = () => ({
   current: 'kuaizi_hut',
   unlocked: ['feiying_village', 'kuaizi_hut', 'xiaojiashan_waist']
 })
 const storyMock = makeMock({ level: 6, practice: { spiritLand: storyLandState() } })
-storyMock.faction.contribution = 50
-check('剧情：点数不足 → 失败', storyMock.completeStoryQuest('story_cave').ok, false)
-check('剧情：点数不足时不扣点', storyMock.faction.contribution, 50)
-storyMock.faction.contribution = 120
+check('剧情：零贡献点也能完成第一步（门槛已删）', storyMock.faction.contribution, 0)
+const storyView6 = storyMock.storyQuestView
+check('剧情视图：练气六层第一步 = ready / 可接取', `${storyView6[0].status}|${storyView6[0].canStart}`, 'ready|true')
+check('剧情视图：第二步还锁着（练气九层）', storyView6[1].status, 'locked')
+check('剧情视图：第二步差 3 层', storyView6[1].levelGap, 3)
+check('剧情视图：第三步差 7 层', storyView6[2].levelGap, 7)
 const s1 = storyMock.completeStoryQuest('story_cave')
-check('剧情：第一步成功', s1.ok, true)
-check('剧情：扣 100 点', storyMock.faction.contribution, 20)
+check('剧情：第一步胜利结算成功', s1.ok, true)
+check('剧情：不扣贡献点（仍为 0）', storyMock.faction.contribution, 0)
 check('剧情：解锁 3 块二阶地', s1.lands.length, 3)
 check('剧情：unlocked 3 → 6 块', storyMock.practice.spiritLand.unlocked.length, 6)
 check(
@@ -796,6 +823,7 @@ check(
   'true|false'
 )
 check('剧情：第二步境界不够（练气九层）', storyMock.completeStoryQuest('story_valley').ok, false)
+check('剧情视图：完成后第一步 = done / 不可再开打', `${storyMock.storyQuestView[0].status}|${storyMock.storyQuestView[0].canStart}`, 'done|false')
 
 // 2026-12-17 批次22「换地图」：解锁新 tier → 自动迁往该批代表地（只升不降）
 check('★换地图：第一步完成后自动迁往二阶地', s1.switchedTo, 'feiying_cave')
@@ -803,15 +831,21 @@ check('★换地图：current 已切到二阶地', storyMock.practice.spiritLand
 check('幂等返回不带 switchedTo（老档不补切）', storyMock.completeStoryQuest('story_cave').switchedTo, undefined)
 check('幂等不改变 current', storyMock.practice.spiritLand.current, 'feiying_cave')
 
+// 2026-12-25 批次 22-B：剧情战进行中 → 视图显示 fighting（这步不可再接取）
+const storyBattleMock = makeMock({ level: 6, practice: { spiritLand: storyLandState() } })
+storyBattleMock.secretRealm.run = { storyQuestId: 'story_cave', status: 'fighting' }
+const battleView = storyBattleMock.storyQuestView[0]
+check('剧情视图：战斗中 = fighting / 不可再接取', `${battleView.status}|${battleView.canStart}`, 'fighting|false')
+storyBattleMock.secretRealm.run.status = 'finished'
+check('剧情视图：战斗结束未胜 → 回到 ready 可重试', storyBattleMock.storyQuestView[0].status, 'ready')
+
 // 只升不降：已手动切到更高 tier 后，完成低 tier 任务不回退
 const storyMock3 = makeMock({ level: 9, practice: { spiritLand: { current: 'feiying_secret', unlocked: ['feiying_secret'] } } })
-storyMock3.faction.contribution = 200
 const s3 = storyMock3.completeStoryQuest('story_valley')
 check('★换地图：已手动在五阶，完成二阶任务不回退', s3.switchedTo, null)
 check('★换地图：current 保持五阶', storyMock3.practice.spiritLand.current, 'feiying_secret')
 
 const storyMock2 = makeMock({ level: 9, practice: { spiritLand: storyLandState() } })
-storyMock2.faction.contribution = 200
 const s2 = storyMock2.completeStoryQuest('story_valley')
 check('剧情：第二步解锁三阶 2 块', s2.lands.length, 2)
 check('★换地图：第二步自动迁往三阶代表地', s2.switchedTo, 'zhengjia_core')
@@ -821,6 +855,173 @@ check(
   isTierAtLeast(SPIRIT_LAND_MAP.wanshou_valley.tier, '3'),
   true
 )
+
+// —— 2026-12-25 批次 22-B：剧情任务接取 / 放弃 / 状态机（pending）——
+const acceptMock = makeMock({ level: 6, practice: { spiritLand: storyLandState() } })
+check('默认剧情接取为空', defaults.story.pending, null)
+const acc1 = acceptMock.acceptStoryQuest('story_cave')
+check('接取：第一步成功', acc1.ok, true)
+check('接取：pending 写入', acceptMock.faction.story.pending, 'story_cave')
+check('接取：视图变 accepted / 仍可开打', `${acceptMock.storyQuestView[0].status}|${acceptMock.storyQuestView[0].canStart}`, 'accepted|true')
+check('接取：pendingStoryQuestId getter', acceptMock.pendingStoryQuestId, 'story_cave')
+check('接取：同一步重复接取幂等', acceptMock.acceptStoryQuest('story_cave').ok, true)
+check('接取：境界不够的步被拒', acceptMock.acceptStoryQuest('story_valley').ok, false)
+const accMock2 = makeMock({ level: 9, practice: { spiritLand: storyLandState() } })
+// 飞鹰门单测 mock 没挂 secretRealm 的 action；放弃时会清已结束的剧情 run，这里给个同口径桩
+accMock2.clearSecretRealmRun = function () {
+  this.secretRealm.run = null
+  this.saveData()
+}
+accMock2.acceptStoryQuest('story_cave')
+check('接取：手上已有一步 → 不能换接', accMock2.acceptStoryQuest('story_valley').ok, false)
+check('放弃：返回 ok', accMock2.abandonStoryQuest().ok, true)
+check('放弃：pending = null', accMock2.faction.story.pending, null)
+check('放弃：视图回到 ready', accMock2.storyQuestView[0].status, 'ready')
+accMock2.acceptStoryQuest('story_cave')
+accMock2.secretRealm.run = { mode: 'story', storyQuestId: 'story_cave', status: 'fighting' }
+check('放弃：战斗进行中被拒', accMock2.abandonStoryQuest().ok, false)
+check('接取：战斗进行中不能换接', accMock2.acceptStoryQuest('story_valley').ok, false)
+accMock2.secretRealm.run.status = 'finished'
+check('放弃：战斗结束后可放弃', accMock2.abandonStoryQuest().ok, true)
+const autoClearMock = makeMock({ level: 6, practice: { spiritLand: storyLandState() } })
+autoClearMock.acceptStoryQuest('story_cave')
+autoClearMock.completeStoryQuest('story_cave')
+check('胜利结算：自动清掉 pending', autoClearMock.faction.story.pending, null)
+const pendingHealMock = makeMock({ level: 6, practice: { spiritLand: storyLandState() } })
+pendingHealMock.faction.story.pending = 'not_a_quest'
+const pendingHealChanged = factionActions.normalizeFactionOnLoad.call(pendingHealMock)
+check('归一化：脏 pending 被清掉', pendingHealMock.faction.story.pending, null)
+check('归一化：记一次 changed', pendingHealChanged, true)
+const pendingHealMock2 = makeMock({ level: 6, practice: { spiritLand: storyLandState() } })
+pendingHealMock2.faction.story.done = ['story_cave']
+pendingHealMock2.faction.story.pending = 'story_cave'
+factionActions.normalizeFactionOnLoad.call(pendingHealMock2)
+check('归一化：已打完的 pending 被清掉', pendingHealMock2.faction.story.pending, null)
+
+// —— 2026-12-25 批次 22-B：飞鹰门传讯鸦书（有鸦巢才发 · 全境界弹第 3 档 · sent 幂等）——
+check('传讯鸦书：无鸦巢不发', shouldSendStoryRavenLetterOf({ rookeryLevel: 0 }), false)
+check('传讯鸦书：有鸦巢即发（练气）', shouldSendStoryRavenLetterOf({ rookeryLevel: 1, level: 6 }), true)
+check('传讯鸦书：筑基后照发（与上新不同）', shouldSendStoryRavenLetterOf({ rookeryLevel: 1, level: 21 }), true)
+const storyLetter = ravenLetterOf('faction_story', { name: '洞府余烬' })
+check(
+  '传讯鸦书文案：标题 / 跳内政 / 带任务名',
+  `${storyLetter.title}|${storyLetter.subTab}|${storyLetter.buttonText.includes('飞鹰门')}|${storyLetter.message.includes('洞府余烬')}`,
+  '飞鹰门传讯|affairs|true|true'
+)
+
+const storyRaven = makeMock({
+  level: 6,
+  estate: { buildings: { manor: 1 } },
+  practice: { spiritLand: storyLandState() }
+})
+check('传讯：未建鸦巢 → 不发', storyRaven.checkStoryRavenLetters(), 0)
+check('传讯：未建鸦巢 → sent 仍空', storyRaven.faction.story.sent.length, 0)
+check('传讯：未建鸦巢 → 邮箱空', storyRaven.raven.letters.length, 0)
+
+const storyRavenBuilt = makeMock({
+  level: 6,
+  estate: { buildings: { manor: 1, rookery: 1 } },
+  practice: { spiritLand: storyLandState() }
+})
+const heardStoryRaven = []
+const offStoryRaven = onRavenLetter((letter, meta) =>
+  heardStoryRaven.push({ kind: letter.kind, silent: !!meta?.silent })
+)
+check('传讯：建鸦巢 + 到境界 → 送达 1 封', storyRavenBuilt.checkStoryRavenLetters(), 1)
+check('传讯：记 sent', storyRavenBuilt.faction.story.sent.join(','), 'story_cave')
+check(
+  '传讯：入邮箱且为 faction_story',
+  `${storyRavenBuilt.raven.letters.length}|${storyRavenBuilt.raven.letters[0].kind}`,
+  '1|faction_story'
+)
+check(
+  '传讯：弹第 3 档（非静默）',
+  heardStoryRaven.length === 1 && heardStoryRaven[0].silent === false,
+  true
+)
+check('传讯：幂等（再查不重发）', storyRavenBuilt.checkStoryRavenLetters(), 0)
+check('传讯：幂等后邮箱仍 1 封', storyRavenBuilt.raven.letters.length, 1)
+check('传讯：境界不够的步不发', storyRavenBuilt.faction.story.sent.includes('story_valley'), false)
+storyRavenBuilt.level = 9
+check('传讯：升到境界再送第二步', storyRavenBuilt.checkStoryRavenLetters(), 1)
+check('传讯：第二步记 sent', storyRavenBuilt.faction.story.sent.join(','), 'story_cave,story_valley')
+
+// 后建鸦巢补发一次：前期没鸦巢（不发不记），建完把攒下的步一次补齐；已打完的步不补
+const storyRavenLate = makeMock({
+  level: 9,
+  estate: { buildings: { manor: 1 } },
+  practice: { spiritLand: storyLandState() }
+})
+storyRavenLate.faction.story.done = ['story_cave']
+check('传讯：未建鸦巢前送不到', storyRavenLate.checkStoryRavenLetters(), 0)
+storyRavenLate.estate.buildings.rookery = 1
+check('传讯：后建鸦巢补发一次（已完成的步不补）', storyRavenLate.checkStoryRavenLetters(), 1)
+check('传讯：补发记 story_valley', storyRavenLate.faction.story.sent.join(','), 'story_valley')
+check('传讯：补发后幂等', storyRavenLate.checkStoryRavenLetters(), 0)
+
+// 筑基后（第 3 档照弹）：与上新 / 月俸簿的「筑基后停用」不同
+const storyRavenAsc = makeMock({
+  level: 21,
+  estate: { buildings: { manor: 1, rookery: 1 } },
+  practice: { spiritLand: storyLandState() }
+})
+storyRavenAsc.faction.story.done = ['story_cave', 'story_valley', 'story_core']
+check('传讯：筑基后仍送达未完成步', storyRavenAsc.checkStoryRavenLetters(), 1)
+check('传讯：筑基后无静默标记', heardStoryRaven[heardStoryRaven.length - 1]?.silent, false)
+offStoryRaven()
+
+// —— 2026-12-25 批次 22-B：剧情战引擎（runSegment story 分支 + store 结算）——
+const storyUnit = stats =>
+  makeUnit({ uid: 'player', source: 'player', refId: 'player', name: '桂冈', level: 6, realm: '练气六层', stats })
+const storyRunShape = floor => ({
+  mode: 'story',
+  storyQuestId: 'story_cave',
+  floor,
+  startFloor: floor,
+  highestFloorReached: floor - 1,
+  difficulty: 3,
+  buffs: [],
+  withdrawn: [],
+  permadeath: true,
+  autoRetreatPct: 0
+})
+const winSeg = runSegment({
+  run: storyRunShape(25),
+  partyBase: [storyUnit({ health: 1e9, maxHealth: 1e9, damage: 1e9, defense: 1e9, speed: 99999 })],
+  rng: () => 0.5
+})
+check('剧情战引擎：胜利收尾', `${winSeg.run.status}|${winSeg.result?.outcome}`, 'finished|victory')
+check('剧情战引擎：不进 Buff 门', winSeg.pendingBuff, null)
+check('剧情战引擎：只打一层（floor 25 / 最高层 25）', `${winSeg.run.floor}|${winSeg.run.highestFloorReached}`, '25|25')
+check(
+  '剧情战引擎：零掉落（灵石/宝匣/符/石/灵植/残页）',
+  `${winSeg.loot.spiritual}|${winSeg.loot.chests}|${winSeg.loot.fateCharms}|${winSeg.loot.refinementStones}|${winSeg.loot.plants}|${winSeg.loot.craftFragments}`,
+  '0|0|0|0|0|0'
+)
+check('剧情战引擎：不写首破', Object.keys(winSeg.firstClears).length, 0)
+check('剧情战引擎：带出 BOSS 名', String(winSeg.result?.enemyName || '').length > 0, true)
+check('剧情战引擎：胜利时间成本 1 天', timeCostDaysOf(winSeg.run.highestFloorReached, 25), 1)
+const loseSeg = runSegment({
+  run: storyRunShape(25),
+  partyBase: [storyUnit({ health: 1, maxHealth: 1, damage: 0, defense: 0, speed: 0 })],
+  rng: () => 0.5
+})
+check('剧情战引擎：败者收尾', `${loseSeg.run.status}|${loseSeg.result?.outcome}`, 'finished|defeat')
+check(
+  '剧情战引擎：败时最高层仍是 24（时间 0 天）',
+  `${loseSeg.run.highestFloorReached}|${timeCostDaysOf(loseSeg.run.highestFloorReached, 25)}`,
+  '24|0'
+)
+check(
+  '剧情战引擎：败时也无掉落 / 不写首破',
+  `${loseSeg.loot.spiritual}|${Object.keys(loseSeg.firstClears).length}`,
+  '0|0'
+)
+
+// store 级剧情战（startStorySecretRealmRun → 结算 → 解锁 / 失败保留 pending）要 import
+// `stores/modules/secretRealm.js`，该文件有省略扩展名的 import（`../../plugins/gameClock` 等），
+// 裸 Node 解析不了 —— 与 `scripts/lib/offline-cap-entry.mjs` 一样需 esbuild 打包后跑；
+// 本文件只留纯函数级断言，store 级走一次性打包探针 + 实机手测。
 
 // ================= 十二、飞鹰阁货架（B8-b）=================
 check('功法阶：练气篇 = 1', artTierOf(QI_ARTS.find(a => a.grade.startsWith('qi_'))), 1)

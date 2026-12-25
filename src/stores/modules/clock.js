@@ -227,6 +227,9 @@ export const actions = {
         // ⚠ 它自己按**墙钟**累计现实秒（96 现实秒 = 一游戏天，跨境界不变），
         //   `gameTime` 只是触发信号 —— 筑基后 24× 不能让飞鹰门跟着 24 倍速。
         this.advanceFactionReal()
+        // 批次 22-B（2026-12-25）：日结时补查「飞鹰门传讯」（后建鸦巢补发 / 读档漏发兜底）。
+        // 只在已建迅风鸦巢舍时发；未送过的步一次补齐，`faction.story.sent` 幂等。
+        this.checkStoryRavenLetters?.()
       })
       /**
        * 模块六：月俸（2026-10-21）。

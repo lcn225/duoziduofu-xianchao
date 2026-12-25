@@ -451,6 +451,10 @@ export const actions = {
     else this.normalizeMonthlyReportOnLoad()
     // force：离线重放的产出必须当场进库（否则玩家刷新一次就白赚一份）
     if (settled) await this.saveData({ force: true })
+    // 批次 22-B（2026-12-25）：读档归一化补发「飞鹰门传讯」——
+    // 离线重放里突破不弹（`core.js` 跳过），统一回线到这里一次补；老档已到境界 +
+    // 已建鸦巢舍也在这里收到。只在已建鸦巢舍时发，`faction.story.sent` 幂等。
+    if (this.checkStoryRavenLetters?.() > 0) await this.saveData({ force: true })
     // 唯一暂停点：子嗣陨落 → 报告未确认前冻结时钟
     if (this.offlineReport?.pausedByFall) this.pauseClockForEvent('offlineFall')
 

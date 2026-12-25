@@ -149,9 +149,9 @@ const savedGrowth = ESTATE_TUNING.villagerGrowthPerYear
 check('建筑表 23 种（B11-b 符坊 / 阵堂 + 零散 #3 兽苑）', BUILDINGS.length, 23)
 check('Lv1 可建 4 个', mvpBuildings().length, 4)
 check(
-  'Lv1 建筑按教程顺序',
+  'Lv1 建筑按教程顺序（鸦巢舍优先，22-B）',
   mvpBuildings().map(b => b.id),
-  ['manor', 'farm', 'rookery', 'pavilion']
+  ['manor', 'rookery', 'farm', 'pavilion']
 )
 check('乡侯府 Lv1 时科技树剩 19 种', techTreeBuildings({ buildings: { manor: 1 } }).length, 19)
 check('兽苑：Lv2 解锁 · 中档 · 3 级', [
@@ -180,7 +180,13 @@ check('炭场不产中间产物（只提速，B11）', buildingById('charcoal').
 check('亭卫 / 鸦巢舍没有产出', buildingById('pavilion').produces, null)
 check('鸦巢舍上限 3 级', buildingById('rookery').maxLevel, 3)
 check('灵田上限 5 级', buildingById('farm').maxLevel, 5)
-check('教程三步', TUTORIAL_IDS, ['farm', 'rookery', 'pavilion'])
+check('教程三步（鸦巢舍优先，22-B）', TUTORIAL_IDS, ['rookery', 'farm', 'pavilion'])
+check(
+  '鸦巢舍效果文案 = 迅风鸦传书真实口径（不再待开放）',
+  /迅风鸦传书/.test(buildingById('rookery').effectText) &&
+    !!buildingById('rookery').effectPending === false,
+  true
+)
 check('新增 4 栋齐全', ['winery', 'market', 'mortuary', 'furnace'].every(id => !!buildingById(id)), true)
 // B14-c #7（2026-11-05 用户拍板）：藏书阁并入传功阁，不再单独有 archive 这栋
 check('★藏书阁已并入传功阁（archive 不再存在）', buildingById('archive'), null)
@@ -1008,10 +1014,14 @@ ESTATE_TUNING.villagerGrowthPerYear = savedGrowth
 
 // ================= 八、教程 / 解锁阶梯 =================
 check('新档教程在第 0 步', tutorialStepOf(makeState()), 0)
-check('建了灵田 → 第 1 步', tutorialStepOf(makeState({ buildings: { manor: 1, farm: 1 } })), 1)
 check(
-  '灵田 + 鸦巢舍 → 第 2 步',
-  tutorialStepOf(makeState({ buildings: { manor: 1, farm: 1, rookery: 1 } })),
+  '建了鸦巢舍 → 第 1 步（22-B 鸦巢舍优先）',
+  tutorialStepOf(makeState({ buildings: { manor: 1, rookery: 1 } })),
+  1
+)
+check(
+  '鸦巢舍 + 灵田 → 第 2 步',
+  tutorialStepOf(makeState({ buildings: { manor: 1, rookery: 1, farm: 1 } })),
   2
 )
 check(

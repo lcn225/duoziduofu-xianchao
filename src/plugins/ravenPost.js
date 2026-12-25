@@ -11,8 +11,16 @@
 //     约 2 分钟，继续弹会刷屏）；飞鹰阁上新另需飞鹰阁已解锁。
 //   · 到货短笺（2026-12-24 扩）：迅风鸦巢舍已建即发（全境界）；筑基及以上静默入邮箱。
 //     未建鸦巢仍走第 2 档红点横幅（`notice.js` 的 `kind: 'broker'`）。
+//   · **飞鹰门传讯**（`kind: 'faction_story'`，2026-12-25 批次 22-B）：
+//     剧情任务线四步（到境界可接取 → 去秘境打赢剧情 BOSS → 胜利解锁灵地）。
+//     与上新 / 月俸簿不同：**只看鸦巢舍已建**（全境界都发、**都弹第 3 档**，筑基后照弹）；
+//     未建鸦巢 = 不发、不弹、不红点（逻辑上不会卡死：留言不发也能接任务），
+//     后建鸦巢补发一次（`faction.story.sent` 记已送达步，幂等）。
+//     发放逻辑在 `stores/modules/raven.js` 的 `checkStoryRavenLetters`，
+//     触发点 = 突破（`core.js`）/ 日结（`clock.js` day 钩子）/ 读档归一化（`persistence.js`）。
 //   · 事件来源：`stores/modules/faction.js` 的 `advanceFactionReal`（自动月刷上新 /
-//     `settleBroker` 老九到货）、`stores/modules/salary.js` 的 `paySalaryUpTo`（月度俸禄簿）。
+//     `settleBroker` 老九到货）、`stores/modules/salary.js` 的 `paySalaryUpTo`（月度俸禄簿）、
+//     `stores/modules/raven.js` 的 `checkStoryRavenLetters`（飞鹰门传讯）。
 //   · 不暂停时钟、遮罩 / ESC 可关。
 
 import { isAscendedLevelOf } from './realm.js'
@@ -87,6 +95,14 @@ export const shouldSendRavenLetterOf = ({
 export const shouldSendDeliveryRavenLetterOf = ({ rookeryLevel = 0 } = {}) =>
   Number(rookeryLevel) > 0
 
+/**
+ * 「飞鹰门传讯」（剧情任务线）是否发鸦书（2026-12-25 批次 22-B 拍板）。
+ * 只看迅风鸦巢舍已建 —— **全境界都发**（筑基后照发照弹，与上新 / 月俸簿的
+ * `!isAscendedLevelOf` 不同）；未建鸦巢就不发（安静的惩罚，不卡任务）。
+ */
+export const shouldSendStoryRavenLetterOf = ({ rookeryLevel = 0 } = {}) =>
+  Number(rookeryLevel) > 0
+
 /** 补 / 退点数尾注 */
 const gapTailOf = gap => {
   const g = Math.round(Number(gap) || 0)
@@ -117,6 +133,15 @@ export const ravenLetterOf = (kind, payload = {}) => {
       title: '月度俸禄簿',
       message: `迅风鸦送来${payload.rank || '门中'}的俸禄簿：「${prefix}俸禄已入账，贡献点 +${pts}，可提现 +${withdraw} 二阶（累计 ${total} 二阶）。」`,
       buttonText: '前往内政',
+      subTab: 'affairs'
+    }
+  }
+  if (kind === 'faction_story') {
+    const name = payload.name || '门派差事'
+    return {
+      title: '飞鹰门传讯',
+      message: `迅风鸦落在窗台，脚上绑着飞鹰门的火漆短笺：「『${name}』的差事已经挂在飞鹰门了，到境界便可接取。去秘境打赢守着灵地的妖物，那几处灵地就归你收回。」`,
+      buttonText: '前往飞鹰门',
       subTab: 'affairs'
     }
   }

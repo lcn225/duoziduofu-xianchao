@@ -7,13 +7,19 @@
 //     buttonText、subTab（来自 `plugins/ravenPost.js` 的 `ravenLetterOf`）。
 //   · 事件广播（弹窗队列 / 已读变化）走 `plugins/ravenPost.js` 的总线；
 //     `pushRavenLetter` 的 `silent: true` = 只进邮箱、不弹第 3 档（筑基及以上到货用）。
+//   · **飞鹰门传讯**（`kind: 'faction_story'`，2026-12-25 批次 22-B）由
+//     `checkStoryRavenLetters` 发放：已建鸦巢舍 + 境界已到 + 尚未完成的步 + 未送过
+//     （`faction.story.sent` 幂等）；全境界都弹第 3 档（筑基后照弹）。
+//     触发点见 `core.js`（突破）/ `clock.js`（日结）/ `persistence.js`（读档归一化）。
 //   · 模块内不 import usePlayerStore（避免循环依赖），跨模块走 `this.xxx`。
 import {
   RAVEN_ARCHIVE_LIMIT,
   notifyRavenLetter,
   notifyRavenReadChange,
-  ravenLetterOf
+  ravenLetterOf,
+  shouldSendStoryRavenLetterOf
 } from '../../plugins/ravenPost.js'
+import { STORY_QUESTS, storyLevelOkOf } from '../../plugins/faction.js'
 
 export const state = () => ({
   /** 鸦书邮箱（落盘）：新到在前，最多 10 封（含已读未读） */
@@ -36,7 +42,7 @@ export const getters = {
 export const actions = {
   /**
    * 收一封鸦书：写入落盘邮箱（新到在前，超上限挤掉最旧一封）并广播。
-   * @param {string} kind 'restock' | 'delivery' | 'stipend'
+   * @param {string} kind 'restock' | 'delivery' | 'stipend' | 'faction_story'
    * @param {object} payload 文案参数（见 `ravenLetterOf`）
    * @param {{ silent?: boolean }} opts silent = 只进邮箱清单、亮角标，不弹第 3 档
    */
@@ -55,6 +61,35 @@ export const actions = {
     notifyRavenLetter(letter, { silent: !!silent })
     this.saveData()
     return letter
+  },
+
+  /**
+   * 「飞鹰门传讯」发放（2026-12-25 批次 22-B 用户拍板）：
+   *   · **只在迅风鸦巢舍已建时发**（`shouldSendStoryRavenLetterOf`）；未建 = 不发、不弹、不红点
+   *     （不阻塞接任务，只是收不到提醒）；后建鸦巢时本函数会把攒下的步一次补发。
+   *   · 每步的条件 = 还没打完（`story.done` 不含它）+ 境界已到（`storyLevelOkOf`）+
+   *     没送过（`story.sent` 不含它）；送过立刻记进 `story.sent`，幂等。
+   *   · **全境界都发**（筑基后照发照弹，第 3 档），不静默。
+   *   · 触发点：突破（`core.js`）/ 日结（`clock.js` day 钩子）/ 读档归一化（`persistence.js`）。
+   * @returns {number} 本次新送达的封数
+   */
+  checkStoryRavenLetters({ silent = false } = {}) {
+    if (!shouldSendStoryRavenLetterOf({ rookeryLevel: this.estate?.buildings?.rookery })) return 0
+    const story = this.faction?.story
+    if (!story || typeof story !== 'object') return 0
+    const done = Array.isArray(story.done) ? story.done : []
+    const sent = Array.isArray(story.sent) ? story.sent : []
+    const level = Number(this.level) || 1
+    const due = STORY_QUESTS.filter(
+      q => !done.includes(q.id) && !sent.includes(q.id) && storyLevelOkOf(q, level)
+    )
+    if (!due.length) return 0
+    // 先记 sent 再发（幂等；pushRavenLetter 末尾会落盘）
+    story.sent = [...sent, ...due.map(q => q.id)]
+    for (const q of due) {
+      this.pushRavenLetter('faction_story', { id: q.id, name: q.name }, { silent })
+    }
+    return due.length
   },
 
   /**

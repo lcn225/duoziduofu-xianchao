@@ -409,40 +409,44 @@
             </div>
           </section>
 
-          <!-- ============ 4. 剧情任务线（灵地解锁，P56-b）============ -->
+          <!-- ============ 4. 剧情任务线（灵地解锁，P56-b；22-B 改「到境界接取 → 剧情 BOSS 战 → 胜利解锁」）============ -->
           <section class="zone">
             <div class="zone-head">
               <span class="zone-title">门派剧情 · 灵地</span>
-              <span class="hint">四步走完，九处灵地全部收回 · 贡献点一次性扣除</span>
+              <span class="hint">四步走完，九处灵地全部收回 · 到境界即可接取（不耗贡献点），接下后去秘境迎战 BOSS</span>
             </div>
             <div class="zone-body">
               <div v-for="q in storyQuests" :key="q.id" class="task-row">
                 <div class="task-main">
                   <div class="task-title">
                     <strong>{{ q.step }}. {{ q.name }}</strong>
-                    <n-tag size="small" :bordered="false" :type="q.done ? 'success' : 'default'">
-                      {{ q.done ? '已完成' : `需 ${realmNameOf(q.minInnerLevel)}` }}
+                    <n-tag size="small" :bordered="false" :type="storyStatusTagType(q.status)">
+                      {{ storyStatusLabel(q) }}
                     </n-tag>
-                    <span class="reward">-{{ q.cost }} 贡献点</span>
                   </div>
                   <span class="hint">{{ q.desc }}</span>
                   <span class="hint">解锁：{{ landNamesOf(q.lands) }}</span>
                 </div>
                 <div class="task-actions">
-                  <span v-if="!q.done && !q.hasLevel" class="hint">
-                    还差 {{ q.levelGap }} 层
-                  </span>
-                  <span v-else-if="!q.done && !q.hasContribution" class="hint">
-                    还差 {{ q.pointGap }} 点
-                  </span>
-                  <n-button
-                    size="small"
-                    type="primary"
-                    :disabled="!q.canComplete"
-                    @click="onStory(q)"
-                  >
-                    {{ q.done ? '已了结' : '了结' }}
-                  </n-button>
+                  <template v-if="q.status === 'locked'">
+                    <span class="hint">还差 {{ q.levelGap }} 层</span>
+                    <n-button size="small" type="primary" disabled>未到境界</n-button>
+                  </template>
+                  <template v-else-if="q.status === 'ready'">
+                    <n-button size="small" type="primary" @click="onAcceptStory(q)">
+                      接下任务
+                    </n-button>
+                  </template>
+                  <template v-else-if="q.status === 'accepted'">
+                    <n-button size="small" type="primary" @click="goDungeon">去整备</n-button>
+                    <n-button size="small" quaternary @click="onAbandonStory(q)">放弃</n-button>
+                  </template>
+                  <template v-else-if="q.status === 'fighting'">
+                    <n-button size="small" type="primary" @click="goDungeon">继续战斗</n-button>
+                  </template>
+                  <template v-else>
+                    <n-button size="small" disabled>已胜利</n-button>
+                  </template>
                 </div>
               </div>
             </div>
@@ -475,6 +479,7 @@
 
 <script setup>
   import { computed, onUnmounted, reactive, ref, watch } from 'vue'
+  import { useRouter } from 'vue-router'
   import { useMessage } from 'naive-ui'
   import { usePlayerStore } from '../stores/player'
   import { useUiStore } from '../stores/ui'
@@ -497,6 +502,7 @@
   const playerStore = usePlayerStore()
   const uiStore = useUiStore()
   const message = useMessage()
+  const router = useRouter()
 
   /** 二级页签（2026-12-05）：导航第二行与页面共用同一份 uiStore，不换路由 */
   const tab = computed({
@@ -616,25 +622,41 @@
     formatRealCountdown(refreshRemainingOf('hard', liveSeconds.value))
   )
 
-  /** 剧情任务线（P56-b）—— 灵地的唯一获取途径 */
+  /** 剧情任务线（P56-b）—— 灵地的唯一获取途径；22-B 起改「接取 → 秘境剧情 BOSS 战 → 胜利解锁」 */
   const storyQuests = computed(() => playerStore.storyQuestView)
   const realmNameOf = level => getRealmName(level).name
   const landNamesOf = ids => ids.map(id => SPIRIT_LAND_MAP[id]?.name || id).join(' / ')
 
-  const onStory = q => {
-    const result = playerStore.completeStoryQuest(q.id)
+  const storyStatusLabel = q => {
+    if (q.status === 'done') return '已胜利'
+    if (q.status === 'fighting') return '战斗中'
+    if (q.status === 'accepted') return '已接取'
+    if (q.status === 'ready') return '可接取'
+    return `需 ${realmNameOf(q.minInnerLevel)}`
+  }
+  const storyStatusTagType = status =>
+    status === 'done' ? 'success' : status === 'fighting' ? 'warning' : status === 'accepted' ? 'info' : 'default'
+
+  /** 去秘境页整备/继续剧情战 */
+  const goDungeon = () => router.push('/dungeon')
+
+  const onAcceptStory = q => {
+    const result = playerStore.acceptStoryQuest(q.id)
     if (!result.ok) {
-      warnFactionFailure({ message: result.message || '无法了结' })
+      warnFactionFailure({ message: result.message || '无法接取' })
       return
     }
-    const moveTip = result.switchedTo
-      ? `，已自动迁往「${SPIRIT_LAND_MAP[result.switchedTo]?.name || result.switchedTo}」`
-      : ''
-    message.success(
-      result.done
-        ? '这一步已经了结了'
-        : `了结「${q.name}」，解锁 ${result.lands.length} 处灵地${moveTip}`
-    )
+    message.success(`接下「${q.name}」，去秘境整备迎战 BOSS`)
+    router.push('/dungeon')
+  }
+
+  const onAbandonStory = q => {
+    const result = playerStore.abandonStoryQuest()
+    if (!result.ok) {
+      message.warning(result.message || '无法放弃')
+      return
+    }
+    message.success(`已放弃「${q.name}」，可随时回来再接`)
   }
 
   const vaultArts = computed(() => playerStore.vaultArtsView)

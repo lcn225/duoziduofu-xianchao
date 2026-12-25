@@ -115,8 +115,9 @@ export const BUILDINGS = [
     unlock: { manorLevel: 1 },
     mvp: true,
     initial: false,
-    effectText: '情报积累速度 +20%/级',
-    effectPending: true,
+    // 2026-12-25 批次 22-B：占位口径改真实口径 —— 迅风鸦传书是全项目鸦书渠道。
+    // ⚠ Lv2/3 目前只加等级（无额外效果），别再标「待开放」灰显（传书已实装）。
+    effectText: '迅风鸦传书：飞鹰门传讯 / 飞鹰阁上新 / 老九到货 / 月俸簿',
     produces: null,
     unlockText: ''
   },
@@ -424,8 +425,12 @@ export const AUTO_ART_LINES = [
   { building: 'arrayHall', art: 'array', source: 'bag' }
 ]
 
-/** 教程三步（乡侯府开局即有，不在教程里） */
-export const TUTORIAL_IDS = ['farm', 'rookery', 'pavilion']
+/**
+ * 教程三步（乡侯府开局即有，不在教程里）。
+ * 2026-12-25 批次 22-B：鸦巢舍提到第一 —— 迅风鸦传书（飞鹰门传讯 / 飞鹰阁上新 /
+ * 老九到货 / 月俸簿）是前期最先有回报的基建，原作口径「一驿一巢舍、承担示警邮路」。
+ */
+export const TUTORIAL_IDS = ['rookery', 'farm', 'pavilion']
 
 export const buildingById = id => BUILDINGS.find(b => b.id === id) || null
 
@@ -468,7 +473,7 @@ export const buildingLevelCapOf = (state, id) => {
   return levelCapOfBuilding(building, num(state?.buildings?.manor))
 }
 
-/** 开局可建的 Lv1 建筑，**按教程顺序**：乡侯府（开局即有）→ 灵田 → 鸦巢舍 → 亭卫 */
+/** 开局可建的 Lv1 建筑，**按教程顺序**：乡侯府（开局即有）→ 鸦巢舍 → 灵田 → 亭卫 */
 export const mvpBuildings = () => BUILDINGS.filter(b => b.mvp).sort(byBuildRank)
 
 /** 当前可建造 / 可升级的建筑 = 已解锁的全部建筑，按教程顺序 */
@@ -1199,7 +1204,7 @@ export const productionBarOf = (nowSeconds, { patrolStartSeconds = 0, patrolEndS
   return (((now - dayBase + extra) / DAY) * 100) % 100
 }
 
-/** 教程当前步：0=建灵田 · 1=建鸦巢舍 · 2=建亭卫 · 3=完成 */
+/** 教程当前步：0=建鸦巢舍 · 1=建灵田 · 2=建亭卫 · 3=完成 */
 export const tutorialStepOf = state => {
   for (let i = 0; i < TUTORIAL_IDS.length; i += 1) {
     if (!state?.buildings?.[TUTORIAL_IDS[i]]) return i

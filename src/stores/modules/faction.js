@@ -95,11 +95,15 @@ export const defaultFactionState = () => ({
   /** 任务池：open 在货架上、accepted 在跑、done / failed / abandoned 是历史 */
   tasks: [],
   /**
-   * 剧情任务线进度（P56-b）：只记做完了哪几步。
+   * 剧情任务线进度（P56-b；2026-12-25 批次 22-B 改造）：
+   *   · `done` = 已打赢剧情 BOSS 并解锁灵地的步（胜利结算时写入）；
+   *   · `sent` = 已由迅风鸦送来「飞鹰门传讯」的步（仅已建鸦巢舍时才会写，见 ravenPost）；
+   *   · `pending` = 玩家**已接下、尚未打赢**的那一步（一次只能接一个；胜利自动清空，
+   *     失败保留可重试，可主动放弃）。秘境页凭它进入「剧情整备」。
    * 灵地解锁**直接写** `practice.spiritLand.unlocked`，不另存一份 ——
-   * 两份清单迟早对不上。`done` 只用于展示与去重。
+   * 两份清单迟早对不上。这里只记展示与去重。
    */
-  story: { done: [] },
+  story: { done: [], sent: [], pending: null },
   /** 自增 id，保证跨周期不撞号 */
   seq: 1,
   /**
@@ -177,30 +181,59 @@ export const getters = {
     return rows
   },
   /**
-   * 剧情任务线视图（灵地解锁的唯一入口，P56-b）。
+   * 剧情任务线视图（灵地解锁的唯一入口，P56-b；2026-12-25 批次 22-B 状态机）。
    *
-   * 每行给出「挡在哪儿」：`done` → 已解锁；`needLevel` → 境界不够；
-   * `needContribution` → 点数不够。**不是 bug**：练气三层之前整条线都是灰的，
-   * 因为飞鹰门入口本身要到练气三层 + 乡侯府 Lv.1 才开。
+   * **不再看贡献点**（门槛已删）：每步按 `status` 给「挡在哪儿」——
+   *   · `'done'`     已打赢剧情 BOSS，灵地已到手；
+   *   · `'fighting'` 该步的剧情战正在秘境引擎里跑（`secretRealm.run.storyQuestId`）；
+   *   · `'accepted'` 已接取、尚未开打（`faction.story.pending === q.id`）；
+   *   · `'ready'`    境界已到、尚未接取；
+   *   · `'locked'`   境界没到（`levelGap` = 还差几层）。
+   * `canStart` = 可接取/可开打（未完成、境界够、且不是这步自己在打）。
+   * ⚠ 是否弹传讯鸦书不在这里判断 —— 见 `plugins/ravenPost.js` / `stores/modules/raven.js`。
    */
   storyQuestView() {
     const done = new Set(this.faction?.story?.done || [])
+    const pending = this.faction?.story?.pending || null
     const level = Number(this.level) || 1
-    const points = Number(this.faction?.contribution) || 0
+    const run = this.secretRealm?.run
+    const inBattleId =
+      run && (run.status === 'fighting' || run.status === 'buff') && run.storyQuestId
+        ? run.storyQuestId
+        : null
     return STORY_QUESTS.map(q => {
       const isDone = done.has(q.id)
       const hasLevel = storyLevelOkOf(q, level)
+      const inBattle = !isDone && inBattleId === q.id
+      const accepted = !isDone && !inBattle && pending === q.id && hasLevel
+      const status = isDone
+        ? 'done'
+        : inBattle
+          ? 'fighting'
+          : accepted
+            ? 'accepted'
+            : hasLevel
+              ? 'ready'
+              : 'locked'
       return {
         ...q,
         done: isDone,
         hasLevel,
-        hasContribution: points >= q.cost,
-        canComplete: !isDone && hasLevel && points >= q.cost,
-        /** 差多少境界 / 差多少点，给 UI 直接用 */
-        levelGap: Math.max(0, q.minInnerLevel - level),
-        pointGap: Math.max(0, q.cost - points)
+        inBattle,
+        accepted,
+        canStart: !isDone && hasLevel && !inBattle,
+        status,
+        /** 差多少层境界，给 UI 直接用 */
+        levelGap: Math.max(0, q.minInnerLevel - level)
       }
     })
+  },
+  /** 当前接取的剧情任务 id（已打完 / 脏值一律视为没有） */
+  pendingStoryQuestId() {
+    const id = this.faction?.story?.pending
+    if (!id || !STORY_QUEST_MAP[id]) return null
+    if ((this.faction?.story?.done || []).includes(id)) return null
+    return id
   },
   factionOpenTasks() {
     return (this.faction?.tasks || []).filter(t => t.status === 'open')
@@ -422,14 +455,34 @@ export const actions = {
       current.log = []
       changed = true
     }
-    // P56-b：剧情任务线进度。老档补 `{ done: [] }` —— 已解锁的灵地不在这里补，
+    // P56-b：剧情任务线进度。老档补 `{ done: [], sent: [] }` —— 已解锁的灵地不在这里补，
     // 它们本来就在 `practice.spiritLand.unlocked` 里（`story.done` 只用于展示）。
+    // `sent`（2026-12-25 批次 22-B）= 已送过「飞鹰门传讯」鸦书的步；老档补空表，
+    // 已到境界的步由传讯检查在下次日结/读档补发（见 raven.js 的 checkStoryRavenLetters）。
     if (!current.story || typeof current.story !== 'object') {
-      current.story = base.story
+      current.story = { done: [], sent: [], pending: null }
       changed = true
-    } else if (!Array.isArray(current.story.done)) {
-      current.story.done = []
-      changed = true
+    } else {
+      if (!Array.isArray(current.story.done)) {
+        current.story.done = []
+        changed = true
+      }
+      if (!Array.isArray(current.story.sent)) {
+        current.story.sent = []
+        changed = true
+      }
+      // `pending`（2026-12-25 批次 22-B）：已接取、尚未打赢的剧情步。老档补 null；
+      // 指向不存在的步 / 已打完的步（脏档）一律清掉，免得秘境页卡在「剧情整备」。
+      const pendingRaw = current.story.pending
+      const pendingValid =
+        typeof pendingRaw === 'string' &&
+        !!STORY_QUEST_MAP[pendingRaw] &&
+        !current.story.done.includes(pendingRaw)
+      const pendingNext = pendingValid ? pendingRaw : null
+      if (pendingRaw !== pendingNext) {
+        current.story.pending = pendingNext
+        changed = true
+      }
     }
     this.faction = current
     return changed
@@ -467,31 +520,77 @@ export const actions = {
   },
 
   /**
-   * 完成一步门派剧情任务 → **直接解锁它带来的灵地**（P56-b）。
+   * 接取剧情任务（批次 22-B，2026-12-25）：到境界即可接，**不耗贡献点**。
    *
-   * 用户 2026-11-01 拍板：**不做地契道具**，任务完成即 `unlocked.push(landId)`。
-   * 解锁写进 `practice.spiritLand.unlocked`（与开局赠送同一个数组），
+   * 一次只能接一步（`faction.story.pending`）；接了之后在秘境页整备开打。
+   * 有剧情战正在跑时不许换接 —— 先把这一场打完（或失败后再放弃）。
+   */
+  acceptStoryQuest(questId) {
+    const quest = STORY_QUEST_MAP[questId]
+    if (!quest) return { ok: false, message: '没有这个剧情任务' }
+    if (!this.faction) this.faction = defaultFactionState()
+    const story = this.faction.story || (this.faction.story = { done: [], sent: [], pending: null })
+    if (!Array.isArray(story.done)) story.done = []
+    if (story.done.includes(questId)) return { ok: false, message: '这一步已经打完了' }
+    if (!this.factionUnlocked) return { ok: false, message: '飞鹰门尚未开放' }
+    if (!storyLevelOkOf(quest, this.level)) {
+      return { ok: false, message: `需内功 ${getRealmName(quest.minInnerLevel).name} 以上` }
+    }
+    const run = this.secretRealm?.run
+    const inStoryBattle =
+      run && (run.status === 'fighting' || run.status === 'buff') && run.storyQuestId
+    if (inStoryBattle) return { ok: false, message: '先打完正在进行的剧情战' }
+    if (story.pending === questId) return { ok: true, pending: questId }
+    if (story.pending && story.pending !== questId) {
+      return { ok: false, message: '手上已有接取的剧情任务，先打完或放弃' }
+    }
+    story.pending = questId
+    this.saveData()
+    return { ok: true, pending: questId }
+  },
+
+  /**
+   * 放弃已接取的剧情任务（批次 22-B）：只清 `pending`，**不退还任何东西**（本来也没收）。
+   * 战斗进行中不许放弃 —— 打完这一场（胜/败）再说。
+   * 若秘境页还留着上一场已结束的剧情 run，一并清掉，免得回来又看到旧战况。
+   */
+  abandonStoryQuest() {
+    const story = this.faction?.story
+    if (!story?.pending) return { ok: true, pending: null }
+    const run = this.secretRealm?.run
+    if (run && run.mode === 'story' && (run.status === 'fighting' || run.status === 'buff')) {
+      return { ok: false, message: '剧情战进行中不能放弃，先把这一场打完' }
+    }
+    if (run && run.mode === 'story') this.clearSecretRealmRun()
+    story.pending = null
+    this.saveData()
+    return { ok: true, pending: null }
+  },
+
+  /**
+   * **剧情 BOSS 胜利结算**：完成一步剧情任务 → 直接解锁它带来的灵地（P56-b）。
+   *
+   * 2026-12-25 批次 22-B：本 action 只由剧情战胜利回调调用（`secretRealm` 的 story run 收尾）；
+   * **不再检查 / 扣除贡献点**（门槛已删）；境界不够 / 刚巧已被别的路径解锁仍幂等。
    * `faction.story.done` 只记「这一步做完了」，不另存一份灵地清单。
    *
-   * 幂等：已完成的步再调用直接返回 done，不重复扣点、不重复 push。
+   * 幂等：已完成的步再调用直接返回 done，不重复 push。
    */
   completeStoryQuest(questId) {
     const quest = STORY_QUEST_MAP[questId]
     if (!quest) return { ok: false, message: '没有这个剧情任务' }
     if (!this.faction) this.faction = defaultFactionState()
-    const story = this.faction.story || (this.faction.story = { done: [] })
+    const story = this.faction.story || (this.faction.story = { done: [], sent: [], pending: null })
     const done = Array.isArray(story.done) ? story.done : (story.done = [])
-    if (done.includes(questId)) return { ok: true, done: true, lands: [] }
+    if (done.includes(questId)) {
+      if (story.pending === questId) story.pending = null
+      return { ok: true, done: true, lands: [] }
+    }
     if (!this.factionUnlocked) return { ok: false, message: '飞鹰门尚未开放' }
     if (!storyLevelOkOf(quest, this.level)) {
       return { ok: false, message: `需内功 ${getRealmName(quest.minInnerLevel).name} 以上` }
     }
-    const points = Number(this.faction.contribution) || 0
-    if (points < quest.cost) {
-      return { ok: false, message: `贡献点不足：还需 ${quest.cost - points} 点` }
-    }
 
-    this.faction.contribution = points - quest.cost
     const unlocked = this.practice.spiritLand.unlocked || (this.practice.spiritLand.unlocked = [])
     const granted = []
     for (const id of quest.lands) {
@@ -501,9 +600,8 @@ export const actions = {
       }
     }
     done.push(questId)
-    this.pushFactionLog(
-      `「${quest.name}」了结，得灵地 ${granted.length} 处，耗 ${quest.cost} 贡献点`
-    )
+    if (story.pending === questId) story.pending = null
+    this.pushFactionLog(`「${quest.name}」得胜，收回灵地 ${granted.length} 处`)
 
     // 2026-12-17 批次 22「换地图」：灵地契合恒 1.0，解锁只带来产出（tier）。
     // 解锁到更高 tier 时自动迁往该批代表地 —— 只升不降：玩家若已手动切到更高地，

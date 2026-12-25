@@ -10,7 +10,11 @@ import { hoursFromSeconds } from '../../plugins/harmony.js'
 // 卡门时灵力停产（2026-11-23）：判据与打坐停手同源，见该函数注释。
 import { spiritGainBlockedAtGateOf } from '../../plugins/cultivationMath.js'
 // A1-3 突破提示（第 3 档居中弹窗，不暂停时钟）。纯函数 + 事件总线在 plugins 层。
-import { buildBreakthroughRecord, emitBreakthrough } from '../../plugins/breakthroughNotice.js'
+import {
+  buildBreakthroughRecord,
+  emitBreakthrough,
+  isBreakthroughSilent
+} from '../../plugins/breakthroughNotice.js'
 // R15 突破赠礼（2026-12-02）：阶位表在宝匣侧，外功不发、元婴未落地。
 import { breakthroughChestTierOf } from '../../plugins/chest.js'
 
@@ -217,6 +221,12 @@ export const actions = {
         panelAfter: panelSnapshotOf(this),
         chestTier
       })
+      // 批次 22-B（2026-12-25）：突破到剧情任务门槛 → 飞鹰门传讯鸦书（仅在已建鸦巢舍时发）。
+      // 离线重放期间（`isBreakthroughSilent`）跳过 —— 回线时由 `initializePlayer` 的读档
+      // 归一化统一补发，否则几十连升会在重放途中连弹 / 刷屏。
+      if (typeof this.checkStoryRavenLetters === 'function' && !isBreakthroughSilent()) {
+        this.checkStoryRavenLetters()
+      }
       this.saveData()
       return true
     }

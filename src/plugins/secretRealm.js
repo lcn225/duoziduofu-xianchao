@@ -1584,6 +1584,12 @@ export const runSegment = (
   const autoRetreatPct = num(run?.autoRetreatPct, tuning.autoRetreatDefaultPct)
   const permadeath = !!run?.permadeath
   const difficulty = Math.max(Math.floor(num(run?.difficulty, 1)), 1)
+  /**
+   * 剧情战（批次 22-B，2026-12-25）：`run.mode === 'story'` = 一次性 BOSS 战，只打
+   * `run.floor` 这一层。胜利后直接收尾 —— **不滚掉落、不记首破、不判 50 层、不进 Buff 门**，
+   * 灵地解锁交给 store 的 `finishStorySecretRealmRun`。常规 run 没有 `mode` 字段，行为不变。
+   */
+  const storyMode = run?.mode === 'story'
   const lastFloor = Math.max(num(tuning.floorsPerDifficulty, 50), 1)
   /** 50 层首杀（每难度一次）：本难度此前已经拿过就置 true */
   let finalBossFirstKill = !!run?.finalBossFirstKill
@@ -1732,7 +1738,42 @@ export const runSegment = (
           deaths,
           loot,
           retreated: battle.outcome === 'retreated',
-          withdrawn: [...withdrawnInfo.values()]
+          withdrawn: [...withdrawnInfo.values()],
+          // 剧情战：把实产 BOSS 名带回给 UI（常规 run 不加，保持结果形状不变）
+          ...(storyMode ? { enemyName: enemy?.name || '' } : {})
+        }
+      }
+    }
+
+    // 剧情战胜利：单一层打完即止。不滚掉落、不记首破、不判 50 层、不进 Buff 门。
+    if (storyMode) {
+      return {
+        run: {
+          ...run,
+          floor,
+          buffs,
+          highestFloorReached: Math.max(highest, floor),
+          status: 'finished',
+          finalBossFirstKill,
+          withdrawn: [...withdrawnSet],
+          ...consumableState
+        },
+        frames,
+        pendingBuff: null,
+        loot,
+        deaths,
+        firstClears,
+        consumed: [...consumedMap.values()],
+        result: {
+          outcome: 'victory',
+          floor,
+          rounds: battle.rounds,
+          deaths,
+          loot,
+          retreated: false,
+          withdrawn: [...withdrawnInfo.values()],
+          enemyName: enemy?.name || '',
+          storyCleared: true
         }
       }
     }

@@ -23,8 +23,20 @@
                  仍是 :bordered="false" 的 n-card（规范 §2.1 规则 4）。只改结构与样式。 -->
             <section v-if="!hasRun" class="zone">
               <div class="zone-head">
-                <span class="zone-title">整备出发</span>
+                <span class="zone-title">
+                  {{ storyPending ? `剧情整备 · ${storyPending.name}` : '整备出发' }}
+                </span>
+                <n-tag
+                  v-if="storyPending"
+                  size="small"
+                  type="warning"
+                  :bordered="false"
+                >
+                  剧情 BOSS · {{ difficultyNameOf(storyPending.boss.difficulty) }} · 第
+                  {{ storyPending.boss.floor }} 层
+                </n-tag>
                 <n-select
+                  v-else
                   size="small"
                   style="width: 216px"
                   :value="playerStore.secretRealm.difficulty"
@@ -36,6 +48,23 @@
               <!-- ⚠ 不要换回 <n-space vertical>：2026-10-22 用户截图里战斗血条被渲染了 4 份，
                    与子嗣页 2026-10-20 的 NSpace 重复渲染同一个坑（动态子节点 0 → N 时）。 -->
               <div class="zone-body stack">
+                <!-- 剧情任务整备（批次 22-B）：任务说明 + 灵地预览 + 放弃入口 -->
+                <n-alert v-if="storyPending" type="info" show-icon>
+                  <div class="story-brief">
+                    <n-text strong>{{ storyPending.desc }}</n-text>
+                    <n-text style="font-size: 12px">
+                      胜则收回：{{ storyPending.lands.map(id => landBriefOf(id)).join(' / ') }}
+                      （已收回的自动迁往该批代表地）；失败不扣时间，可重新整备再战。
+                    </n-text>
+                    <n-space align="center" :size="8">
+                      <n-text depth="3" style="font-size: 12px">
+                        剧情战只打这一层 BOSS · 胜扣 {{ storyRunDays }} 天 / 败 0 天 ·
+                        不产常规秘境掉落
+                      </n-text>
+                      <n-button size="tiny" quaternary @click="onAbandonStory">放弃任务</n-button>
+                    </n-space>
+                  </div>
+                </n-alert>
                 <!-- P41 #3：**出发条置顶固定**。整备页原来「按钮在最底下」，滑到子嗣名单一半
                      就看不见还可不可以出发了；现在一进页面就能点。 -->
                 <div class="launch-bar">
@@ -46,7 +75,11 @@
                         {{ draftPetIds.length }} / {{ petSlots }}
                       </n-text>
                       <n-text depth="3">队伍战力 <b style="color: var(--ui-jade)">{{ partyPower }}</b></n-text>
-                      <n-text depth="3" style="font-size: 12px">
+                      <n-text v-if="storyPending" depth="3" style="font-size: 12px">
+                        剧情 BOSS · {{ difficultyNameOf(storyPending.boss.difficulty) }} · 第
+                        {{ storyPending.boss.floor }} 层 · 胜扣 {{ storyRunDays }} 天
+                      </n-text>
+                      <n-text v-else depth="3" style="font-size: 12px">
                         难度 {{ playerStore.secretRealm.difficulty }} ·
                         {{ difficultyNameOf(playerStore.secretRealm.difficulty) }} · 从第
                         {{ draftStartFloor }} 层起
@@ -58,7 +91,11 @@
                       :disabled="!playerStore.canStartSecretRealm || !partyShapeOk"
                       @click="startRun"
                     >
-                      开始挑战（最多 {{ MAX_TIME_COST_DAYS }} 天）
+                      {{
+                        storyPending
+                          ? `迎战 ${storyPending.name} BOSS`
+                          : `开始挑战（最多 ${MAX_TIME_COST_DAYS} 天）`
+                      }}
                     </n-button>
                   </n-space>
                   <!-- P53 #12：出击按钮旁的红字后果（与血线卡里的黄字同源同显隐） -->
@@ -213,7 +250,7 @@
                 </n-card>
 
                 <!-- 起始层（2026-10-23）：默认第 1 层把机缘拿满；也可跳过已经走过的路 -->
-                <n-card title="起始层" size="small" :bordered="false">
+                <n-card v-if="!storyPending" title="起始层" size="small" :bordered="false">
                   <div class="stack-tight">
                     <n-radio-group v-model:value="draftStartMode">
                       <n-space vertical :size="6">
@@ -382,7 +419,11 @@
                     :disabled="!playerStore.canStartSecretRealm || !partyShapeOk"
                     @click="startRun"
                   >
-                    开始挑战（最多 {{ MAX_TIME_COST_DAYS }} 天）
+                    {{
+                      storyPending
+                        ? '迎战 BOSS'
+                        : `开始挑战（最多 ${MAX_TIME_COST_DAYS} 天）`
+                    }}
                   </n-button>
                 </n-space>
               </div>
@@ -442,7 +483,11 @@
               >
                 <div class="zone-head">
                   <span class="zone-title">
-                    第 {{ displayFloor }} 层 · {{ floorBandNameOf(displayFloor) }}
+                    {{
+                      isStoryRun
+                        ? `剧情战 · ${run.storyQuestName || '剧情 BOSS'}`
+                        : `第 ${displayFloor} 层 · ${floorBandNameOf(displayFloor)}`
+                    }}
                   </span>
                 </div>
                 <div class="zone-body stack">
@@ -546,8 +591,82 @@
                 </div>
               </section>
 
+              <!-- 剧情战结果（批次 22-B）：只给灵地解锁与自动迁地，无常规秘境掉落 -->
+              <section
+                v-if="isStoryRun && run.status === 'finished' && run.result && segmentDone"
+                class="zone"
+              >
+                <div class="zone-head">
+                  <span class="zone-title">剧情战结束</span>
+                </div>
+                <div class="zone-body stack">
+                  <n-alert :type="storyResult?.cleared ? 'success' : 'warning'" show-icon>
+                    <template v-if="storyResult?.cleared">
+                      击败 <b>{{ storyResult.enemyName || '剧情 BOSS' }}</b
+                      >，收回灵地 {{ storyResult.lands.length }} 处；共
+                      {{ run.result.rounds || '—' }} 回合，用时
+                      <b>{{ run.result.days ?? 0 }}</b> 天。
+                    </template>
+                    <template v-else>
+                      不敌 <b>{{ storyResult?.enemyName || '剧情 BOSS' }}</b
+                      >。不扣时间，任务仍在手上，可重新整备再战。
+                    </template>
+                  </n-alert>
+                  <template v-if="storyResult?.cleared">
+                    <n-descriptions :column="2" bordered size="small">
+                      <n-descriptions-item
+                        v-for="id in storyResult.lands"
+                        :key="id"
+                        :label="landNameOf(id)"
+                      >
+                        {{ landTierNameOf(id) }} · 灵力/小时 {{ landRateOf(id) }}
+                      </n-descriptions-item>
+                    </n-descriptions>
+                    <n-text v-if="storyResult.switchedTo" depth="3" style="font-size: 12px">
+                      已自动迁往「{{ landNameOf(storyResult.switchedTo) }}」（灵力/小时
+                      {{ landRateOf(storyResult.switchedTo) }}，产出稳步涨）
+                    </n-text>
+                  </template>
+                  <n-space v-if="run.result.withdrawn?.length" align="center" :size="8" wrap>
+                    <n-text depth="3">本趟退出</n-text>
+                    <n-tag
+                      v-for="unit in run.result.withdrawn"
+                      :key="unit.uid"
+                      size="small"
+                      type="warning"
+                      :bordered="false"
+                    >
+                      {{ unit.name }}
+                    </n-tag>
+                    <n-text depth="3" style="font-size: 12px">（只是撤出，不算陨落）</n-text>
+                  </n-space>
+                  <n-alert v-if="run.result.deaths?.length" type="error" show-icon>
+                    陨落：{{ run.result.deaths.map(d => d.name).join('、') }}。已供奉于内宅的英烈祠。
+                  </n-alert>
+                  <n-space v-if="run.consumedTotal?.length" align="center" :size="8" wrap>
+                    <n-text depth="3" style="font-size: 12px">本趟消耗</n-text>
+                    <n-tag v-for="entry in run.consumedTotal" :key="entry.itemId" size="small">
+                      {{ entry.name }} ×{{ entry.count }}
+                    </n-tag>
+                  </n-space>
+                  <n-space>
+                    <template v-if="storyResult?.cleared">
+                      <n-button type="primary" @click="goFactionAfterStory">回飞鹰门</n-button>
+                      <n-button @click="closeStoryAndLeave">回镇守</n-button>
+                    </template>
+                    <template v-else>
+                      <n-button type="primary" @click="resetSetup">重新整备</n-button>
+                      <n-button @click="closeStoryAndLeave">回镇守</n-button>
+                    </template>
+                  </n-space>
+                </div>
+              </section>
+
               <!-- 结果 -->
-              <section v-if="run.status === 'finished' && run.result && segmentDone" class="zone">
+              <section
+                v-if="!isStoryRun && run.status === 'finished' && run.result && segmentDone"
+                class="zone"
+              >
                 <div class="zone-head">
                   <span class="zone-title">挑战结束</span>
                 </div>
@@ -631,7 +750,7 @@
           </n-tab-pane>
 
           <!-- ================= 扫荡 ================= -->
-          <n-tab-pane name="sweep" tab="扫荡">
+          <n-tab-pane name="sweep" tab="扫荡" :disabled="storyFlowActive">
             <section class="zone">
               <div class="zone-head">
                 <span class="zone-title">扫荡</span>
@@ -718,8 +837,11 @@
     // B16 #4（2026-11-07）：层名 / 难度名 / 敌人描述，纯文案
     difficultyNameOf,
     enemyDescOf,
-    floorBandNameOf
+    floorBandNameOf,
+    timeCostDaysOf
   } from '../plugins/secretRealm'
+  import { SPIRIT_LAND_MAP } from '../plugins/cultivationData'
+  import { landOutputOf, landTierName } from '../plugins/tiers'
   import { formatOffspringGrowth, rootCountName } from '../plugins/innerCourt'
   // B11-a3：秘境消耗品（丹药 / 符箓 / 阵法）。分类与文案的唯一真源在 arts.js
   import {
@@ -898,6 +1020,29 @@
 
   const run = computed(() => playerStore.secretRealm.run)
   const hasRun = computed(() => !!run.value)
+
+  // ---------- 剧情任务（批次 22-B）----------
+  /** 已接取、尚未打赢的那一步（来自 `faction.story.pending`） */
+  const storyPending = computed(() => {
+    const id = playerStore.pendingStoryQuestId
+    if (!id) return null
+    return playerStore.storyQuestView.find(q => q.id === id) || null
+  })
+  const isStoryRun = computed(() => run.value?.mode === 'story')
+  const storyResult = computed(() => run.value?.result?.story || null)
+  /** 剧情流程在手上（待打 / 剧情战进行中 / 结果未清）：扫荡 tab 让位 */
+  const storyFlowActive = computed(() => !!storyPending.value || isStoryRun.value)
+  /** 剧情战胜利时扣的天数（由 `timeCostDaysOf(floor, floor)` 自然推出） */
+  const storyRunDays = computed(() => {
+    const floor = storyPending.value?.boss?.floor
+    return floor ? timeCostDaysOf(floor, floor) : 0
+  })
+  const landNameOf = id => SPIRIT_LAND_MAP[id]?.name || id
+  const landTierNameOf = id => landTierName(SPIRIT_LAND_MAP[id]?.tier)
+  const landRateOf = id => landOutputOf(SPIRIT_LAND_MAP[id]?.tier)
+  /** 整备页灵地预览：「飞鹰山顶洞府（二阶 · 3.75/时）」 */
+  const landBriefOf = id =>
+    `${landNameOf(id)}（${landTierNameOf(id)} · ${landRateOf(id)}/时）`
 
   /**
    * 本轮已获得的 Buff。`run.buffs` 只存 id，展示信息从物品池反查；
@@ -1280,14 +1425,49 @@
     playerStore.secretRealm.retreatEnabled = draftAutoRetreat.value > 0
     // B11-a3：整备草稿在这里落库（中途离开页面不会污染存档）
     playerStore.secretRealm.consumableSetup = cloneConsumableSetup(draftConsumableSetup.value)
-    const result = playerStore.startSecretRealmRun({
-      offspringIds: draftOffspringIds.value,
-      petIds: draftPetIds.value,
-      // 2026-11-26：陨落由撤退线推导（撤退线 0 = 允许陨落），不再传 permadeath
-      startFloor: draftStartMode.value === 'skip' ? nextStartFloor.value : 1
-    })
-    if (!result.ok) return
+    // 批次 22-B：手上有接取的剧情任务 → 打一次性剧情 BOSS 战（不走常规秘境）
+    const result = storyPending.value
+      ? playerStore.startStorySecretRealmRun({
+          offspringIds: draftOffspringIds.value,
+          petIds: draftPetIds.value
+        })
+      : playerStore.startSecretRealmRun({
+          offspringIds: draftOffspringIds.value,
+          petIds: draftPetIds.value,
+          // 2026-11-26：陨落由撤退线推导（撤退线 0 = 允许陨落），不再传 permadeath
+          startFloor: draftStartMode.value === 'skip' ? nextStartFloor.value : 1
+        })
+    if (!result.ok) {
+      if (result.reason) message.warning(result.reason)
+      return
+    }
     playFrames()
+  }
+
+  /** 剧情整备页「放弃任务」：清 pending（剧情战进行中会被 store 拒绝） */
+  const onAbandonStory = () => {
+    const result = playerStore.abandonStoryQuest()
+    if (!result.ok) {
+      message.warning(result.message || '无法放弃任务')
+      return
+    }
+    message.success('已放弃剧情任务，可随时回飞鹰门再接')
+  }
+
+  /** 剧情战胜利 → 清掉已结束的剧情 run 再回飞鹰门（免得回来又看到旧战况） */
+  const goFactionAfterStory = () => {
+    playback.stop()
+    playback.cancelCountdown()
+    playerStore.clearSecretRealmRun()
+    router.push('/faction')
+  }
+
+  /** 剧情结果页「回镇守」：一并清掉已结束的剧情 run */
+  const closeStoryAndLeave = () => {
+    playback.stop()
+    playback.cancelCountdown()
+    playerStore.clearSecretRealmRun()
+    router.push('/')
   }
 
   const restartRun = () => {
@@ -1427,6 +1607,13 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
+  }
+
+  /* 剧情整备区的任务说明块（批次 22-B）：desc / 灵地预览 / 放弃入口 竖排 */
+  .story-brief {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
   }
 
   /* 名单分页条：跟在勾选列表下面，页码靠左、人数靠右 */

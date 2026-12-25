@@ -462,7 +462,11 @@ export const actions = {
 
   /** 秘境结算入口：默认**离线 = 扫荡**（P62 阶段 E2），开关关掉退回旧「续跑那趟 run」。 */
   settleOfflineSecretRealm({ from, to, report }) {
-    if (OFFLINE_TUNING.secretSweep) return this.settleOfflineSecretRealmSweep({ from, to, report })
+    // 批次 22-B（2026-12-25）：剧情战（`run.mode === 'story'`）**绝不参与离线续跑** ——
+    // 旧路径会把它当常规秘境一路推层刷掉落；改走扫荡口径（扫荡不读不写 run，剧情战原样冻结）。
+    if (OFFLINE_TUNING.secretSweep || this.secretRealm?.run?.mode === 'story') {
+      return this.settleOfflineSecretRealmSweep({ from, to, report })
+    }
     return this.settleOfflineSecretRealmRun({ from, to, report })
   },
 
