@@ -102,10 +102,11 @@
 
             <n-grid-item>
               <div class="field toggles">
-                <span class="label">人物皮肤（探索页按境界自动切：练气走路 / 筑基骑猪）</span>
+                <span class="label">人物皮肤（探索页按境界自动切：练气走路 / 筑基骑猪 / 金丹御盾）</span>
                 <n-radio-group v-model:value="skin" size="small">
                   <n-radio-button value="walk">练气 · 走路</n-radio-button>
                   <n-radio-button value="pig">筑基 · 骑黑猪</n-radio-button>
+                  <n-radio-button value="float">金丹 · 御盾飞行</n-radio-button>
                 </n-radio-group>
               </div>
             </n-grid-item>
@@ -206,8 +207,9 @@
   const checker = ref(pickFlag('checker'))
   const farMirror = ref(pickFlag('farMirror'))
   const heroFlip = ref(pickFlag('heroFlip'))
-  // 人物皮肤：URL ?skin=pig 可直达，默认走路
-  const skin = ref((q.skin === 'pig' || saved.skin === 'pig') && q.skin !== 'walk' ? 'pig' : 'walk')
+  // 人物皮肤：URL ?skin=float / pig 可直达，默认走路
+  const SKIN_VALUES = ['walk', 'pig', 'float']
+  const skin = ref(SKIN_VALUES.includes(q.skin) ? q.skin : SKIN_VALUES.includes(saved.skin) ? saved.skin : 'walk')
 
   /**
    * 2026-12-25：等比缩放（与探索页 `Exploration.vue` 同一套公式）。

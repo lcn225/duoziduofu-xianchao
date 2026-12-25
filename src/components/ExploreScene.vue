@@ -22,8 +22,8 @@
       <img v-for="i in 4" :key="`near-${i}`" :src="assets.near" alt="" draggable="false" />
     </div>
 
-    <!-- 人物：原地走。必须是带真 alpha 的 webm（黑底 + screen 混合在 Chrome 里不生效） -->
-    <div class="hero-wrap" :class="{ flip: heroFlip }">
+    <!-- 人物：原地循环（走路 / 骑猪 / 御盾）。必须是带真 alpha 的 webm（黑底 + screen 混合在 Chrome 里不生效） -->
+    <div class="hero-wrap" :class="{ flip: heroFlip, float: heroIsFloat }">
       <video
         ref="heroEl"
         :src="heroAsset.src"
@@ -55,7 +55,7 @@
    * - 切页随组件销毁自然停；后台 visibilitychange 暂停、回来重置，**不补播**。
    */
   const props = defineProps({
-    /** 人物皮肤：walk 练气步行 / pig 筑基骑黑猪（由调用方按境界给；未知名回落 walk） */
+    /** 人物皮肤：walk 练气步行 / pig 筑基骑黑猪 / float 金丹御盾飞行（由调用方按境界给；未知名回落 walk） */
     skin: { type: String, default: 'walk' },
     /** 场景高度 px（2026-12-25 用户重新调好：360） */
     sceneHeight: { type: Number, default: 360 },
@@ -90,8 +90,10 @@
   const hidden = ref(false)
   const reduced = ref(false)
 
-  // 皮肤未知名（比如以后传了还没做的 float）一律回落 walk，别把 <video> 弄成空 src
+  // 皮肤未知名（比如以后传了还没做的）一律回落 walk，别把 <video> 弄成空 src
   const heroAsset = computed(() => HERO_SKINS[props.skin] || HERO_SKINS.walk)
+  // 御盾飞行：素材是原地循环，上下浮动 / 前后微摆由下面的 float CSS 动画叠（跟着回落后的实际皮肤走）
+  const heroIsFloat = computed(() => heroAsset.value === HERO_SKINS.float)
 
   const pausedEffective = computed(() => props.paused || hidden.value || reduced.value)
 
@@ -225,10 +227,14 @@
     }
   }
 
-  .explore-scene.paused .track {
+  .explore-scene.paused .track,
+  .explore-scene.paused .hero-wrap.float,
+  .explore-scene.paused .hero-wrap.float .hero {
     animation-play-state: paused;
   }
-  .explore-scene.reduced .track {
+  .explore-scene.reduced .track,
+  .explore-scene.reduced .hero-wrap.float,
+  .explore-scene.reduced .hero-wrap.float .hero {
     animation: none;
   }
 
@@ -245,6 +251,52 @@
   }
   .hero-wrap.flip .hero {
     transform: scaleX(-1);
+  }
+
+  /* 御盾浮空（金丹）：程序只做整体缓慢位移，素材本身是原地循环。
+     值按 138px 基准调：上下 1px 台阶 -2px 顶（5.2s 一周期），前后微摆 ±3px（8.4s，与上下错开），
+     steps(1, end) 保持整像素硬跳，避免小数值 translate 把像素画重采样发虚。 */
+  .hero-wrap.float {
+    animation: float-bob 5.2s steps(1, end) infinite;
+  }
+  .hero-wrap.float .hero {
+    animation: float-sway 8.4s steps(1, end) infinite;
+  }
+  @keyframes float-bob {
+    0%,
+    100% {
+      translate: 0 0;
+    }
+    25% {
+      translate: 0 -1px;
+    }
+    50% {
+      translate: 0 -2px;
+    }
+    75% {
+      translate: 0 -1px;
+    }
+  }
+  @keyframes float-sway {
+    0%,
+    100% {
+      translate: 3px 0;
+    }
+    25% {
+      translate: 0 0;
+    }
+    50% {
+      translate: -3px 0;
+    }
+    75% {
+      translate: 0 0;
+    }
+  }
+  /* 浮空：影子更小更淡（离地约一个盾高）；速度感主力仍是远景 / 近景卷轴滚动 */
+  .hero-wrap.float .hero-shadow {
+    width: 42%;
+    height: 8%;
+    opacity: 0.5;
   }
 
   .hero-shadow {

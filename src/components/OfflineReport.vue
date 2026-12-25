@@ -23,7 +23,7 @@
             你离开了现世 <b>{{ realLabel }}</b>（游戏内经过 <b>{{ daysLabel }}</b>）。
           </span>
           <span v-if="report.capped" depth="3">
-            已触离线上限（{{ capDays.toLocaleString() }} 游戏天），超出部分不结算。
+            已触离线上限（{{ Math.round(Number(capDays) || 0).toLocaleString() }} 游戏天），超出部分不结算。
           </span>
         </n-space>
       </n-alert>

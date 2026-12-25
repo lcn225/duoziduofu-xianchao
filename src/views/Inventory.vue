@@ -1571,7 +1571,7 @@
   })
   /** 一件装备的展示名 + 评分（两种口径由调用方传进来） */
   const equipLabel = (item, scoreOf) =>
-    item ? `${item.displayName || item.name || ''}（${scoreOf(item.stats)} 分）` : '空'
+    item ? `${item.displayName || item.name || ''}（${Math.round(scoreOf(item.stats) || 0)} 分）` : '空'
 
   const handleAutoEquip = () => {
     const result = playerStore.autoEquipAll()

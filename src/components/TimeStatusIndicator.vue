@@ -36,7 +36,8 @@
 
     <span class="game-date">{{ gameDateText }}</span>
 
-    <!-- 鸦书图标（2026-12-24）：放在「回家」按钮旁，与建设蓝图鸦巢共用同一份鸦书清单 -->
+    <!-- 鸦书图标（2026-12-24）：放在「回家」按钮旁，与建设蓝图鸦巢共用同一份鸦书清单；
+         2026-12-25 玩家反馈：信封太现代，改为乌鸦剪影 -->
     <n-tooltip v-if="hasRookery" trigger="hover" placement="bottom-end">
       <template #trigger>
         <button
@@ -45,9 +46,10 @@
           :aria-label="ravenTooltip"
           @click="openRavenArchiveModal"
         >
-          <svg class="raven-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M4 6 H20 V18 H4 Z" />
-            <path d="M4 7 L12 13 L20 7" />
+          <svg class="raven-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M22.6 8 L17.6 6.6 C16.8 5.2 15.2 4.6 13.8 5.2 C12.6 5.7 11.8 6.8 11.4 8.2 L6.8 12.8 L2.2 19.4 L8.2 17.2 C9 18 10 18.4 11 18.4 C13.6 18.4 15.8 16.6 16.6 13.8 L17 9.2 Z"
+            />
           </svg>
           <span v-if="ravenUnread > 0" class="raven-dot" aria-label="有未读鸦书" />
         </button>
@@ -193,12 +195,9 @@
   }
 
   .raven-icon {
-    width: 15px;
-    height: 15px;
-    stroke: var(--ui-jade);
-    stroke-width: 1.7;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+    width: 16px;
+    height: 16px;
+    fill: var(--ui-jade);
     opacity: 0.85;
   }
 

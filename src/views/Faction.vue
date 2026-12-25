@@ -17,9 +17,10 @@
           </div>
         </section>
 
-        <!-- 门主议事：弹窗只报「有事开会」，玩法说明进页面后再讲一次；
-             放在三个二级页签之外，点「前往飞鹰门」默认落在「任务」页也看得见。 -->
-        <section v-if="unlocked" class="zone">
+        <!-- 门主议事：弹窗只报「有事开会」，玩法说明进页面后再讲一次。
+             2026-12-25：只在「任务」页显示（解锁后默认落点，仍看得见）；
+             切到飞鹰阁 / 内政时不再跟着顶在页首（原先 v-if="unlocked" 三页签常驻）。 -->
+        <section v-if="unlocked && tab === 'task'" class="zone">
           <div class="zone-head">
             <span class="zone-title">门主议事</span>
           </div>

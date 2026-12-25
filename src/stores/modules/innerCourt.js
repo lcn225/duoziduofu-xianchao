@@ -400,8 +400,8 @@ const creditFamilyJobOutput = (store, total, { deferSpiritual = false, workers =
   const parts = []
   if (outs.secular) parts.push(formatSecular(outs.secular))
   if (outs.spiritual) parts.push(formatSpiritual(outs.spiritual))
-  if (outs.herbs) parts.push(`${outs.herbs} 灵植`)
-  if (outs.forgeItems) parts.push(`${outs.forgeItems} 法器`)
+  if (outs.herbs) parts.push(`${Math.round(outs.herbs)} 灵植`)
+  if (outs.forgeItems) parts.push(`${Math.round(outs.forgeItems)} 法器`)
   if (parts.length) {
     const who = workers > 0 ? `${workers} 人当值` : '人口层当值'
     store.pushCourtLog(`家族产业：${who}，入${parts.join('、')}`)
@@ -896,8 +896,9 @@ export const getters = {
           : `${formatAmount(output.spiritual)} 一阶`
       )
     }
-    if (output.herbs) parts.push(`${output.herbs} 灵植`)
-    if (output.forgeItems) parts.push(`${output.forgeItems} 法器`)
+    // 人口层期望词条加成是浮点，日入预览只显示整数（实际入账由余数器凑整，见 familyJobBlockOutputOf）
+    if (output.herbs) parts.push(`${Math.round(output.herbs)} 灵植`)
+    if (output.forgeItems) parts.push(`${Math.round(output.forgeItems)} 法器`)
     return {
       workable: workable.length + layerWorkers,
       workers: workers.length + layerWorkers,

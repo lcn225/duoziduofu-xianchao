@@ -1096,6 +1096,8 @@ check('getter：家族工作汇总计入人口层（可安排 / 当值 / 六岗�
   Number(jobOutSumOf('spiritual').toFixed(2)),
   true
 ])
+// 非百分比数字展示不带小数点：人口层岗位期望加成产生的浮点灵植/法器预览须取整
+check('getter：家族工作日入预览文本不含小数点', summary.outputText.includes('.'), false)
 
 // ================= 九、轮盘 / 成就聚合（第 4 节） =================
 // 1) 层自带可序列化的成就计数快照（与 innerCourtData 字面量同形）
