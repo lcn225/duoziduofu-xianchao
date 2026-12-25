@@ -491,6 +491,9 @@ export const actions = {
     // 2026-11-22 S2：读档完成信号（会话态，不落盘）——
     // 新手引导类弹窗必须等它，否则会在默认 state 上误判成「老档没看过」。
     this.sessionHydrated = true
+    // 批次 26 段 4：读档完成即检查一次渡劫资格弹窗（老档已满修为条补弹；离线报告未确认时由它自己延后）。
+    // 此后 `App.vue` 的 `startClock()` 会先跑一次 `syncClockRealm()`，弹窗已打开时只补持有暂停、不重弹。
+    this.syncTribulationPrompt?.()
   },
   /**
    * 记下一条界面引导已看过（2026-12-03 A2 阶段 4）。

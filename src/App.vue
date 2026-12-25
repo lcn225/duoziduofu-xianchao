@@ -268,6 +268,8 @@
         <monthly-report />
         <!-- 结丹之论（2026-11-06）：**暂停时钟、不可关**，放最后保证盖在突破提示上面 -->
         <dan-lun-notice />
+        <!-- 渡劫首次资格（批次 26 段 4 · 第 3 档第六类）：**暂停时钟、可关（唯一出口「前往主界面」）**，全局挂载 -->
+        <tribulation-notice />
       </n-dialog-provider>
     </n-message-provider>
   </n-config-provider>
@@ -293,6 +295,7 @@
   import AscendedNotice from './components/AscendedNotice.vue'
   import BreakthroughNotice from './components/BreakthroughNotice.vue'
   import DanLunNotice from './components/DanLunNotice.vue'
+  import TribulationNotice from './components/TribulationNotice.vue'
   import ArtUnlockNotice from './components/ArtUnlockNotice.vue'
   import FactionUnlockNotice from './components/FactionUnlockNotice.vue'
   import RavenLetterNotice from './components/RavenLetterNotice.vue'

@@ -6,7 +6,7 @@
 //   · state：`endgame`（`emptyEndgameStateOf()` 的默认形状；老档缺字段由 `deepMerge` 补齐）
 //   · getters：渡劫资格 / 败者终局锁 / 境界展示名 / 默认阵容 / 补给预览
 //   · actions：`normalizeEndgameOnLoad`（读档归一）、`startTribulation`（一场渡劫的同一事务）、
-//     `markTribulationPromptSeen`（首次资格文案已弹，段 4 用）
+//     `markTribulationPromptSeen`（首次资格文案已弹）、`syncTribulationPrompt` / `closeTribulationNotice`（段 4 弹窗）
 //
 // 纪律：
 //   · 模块内不 import `usePlayerStore`（循环依赖），跨模块走 `this.xxx`；
@@ -39,7 +39,13 @@ export const state = () => ({
    * `{ result: null|'victory'|'defeat', promptSeen, endedAtGameSeconds, endedAtRealMs,
    *    party: { offspringIds, petId }, partySnapshot, deaths, report }`
    */
-  endgame: emptyEndgameStateOf()
+  endgame: emptyEndgameStateOf(),
+  /**
+   * 首次资格弹窗当前是否打开（段 4，纯会话 UI 态）。
+   * ⚠ 不放进 `this.endgame`：`normalizeEndgameOnLoad` 用整对象 JSON 比对，多出的键会被当脏值洗掉；
+   * 也不落盘 —— 刷新后 `promptSeen` 已防重、`clearEventPauses()` 清掉旧暂停，不会留「弹窗没了时钟还停着」。
+   */
+  tribulationNoticeVisible: false
 })
 
 export const getters = {
@@ -212,5 +218,40 @@ export const actions = {
     this.endgame.promptSeen = true
     await this.saveData({ force: true })
     return true
+  },
+
+  /**
+   * 首次资格弹窗看门狗（段 4，照丹论 `syncDanLunNotice`）：
+   * `clock.syncClockRealm()` 每 tick 调一次 + `initializePlayer` 读档完成后调一次。
+   *
+   * 触发条件：读档完成 ∧ 资格满足（内功 30 级且修为满条）∧ `!promptSeen` ∧ 未终局 ∧ 非败者锁
+   * ∧ 无未确认离线报告 ∧ 丹论弹窗未开。老档满足资格时 `promptSeen` 默认 false，自然补弹一次。
+   * 命中：打开弹窗 → 暂停时钟（`'tribulationPrompt'`）→ `promptSeen = true` 并 `force` 落盘防重。
+   * 已打开时再调：只补持有事件暂停（防暂停被意外清掉），不重写 `promptSeen`。
+   *
+   * @returns {boolean} 本次是否新打开弹窗
+   */
+  syncTribulationPrompt() {
+    if (!this.sessionHydrated) return false
+    if (this.endgameLocked || this.endgame?.result) return false
+    if (this.tribulationNoticeVisible) {
+      this.pauseClockForEvent('tribulationPrompt')
+      return false
+    }
+    if (!this.tribulationEligible || this.endgame?.promptSeen) return false
+    if (this.offlineReport || this.danLunNoticeVisible) return false
+    if (!this.endgame || typeof this.endgame !== 'object') this.endgame = emptyEndgameStateOf()
+    this.tribulationNoticeVisible = true
+    this.pauseClockForEvent('tribulationPrompt')
+    this.markTribulationPromptSeen()
+    return true
+  },
+
+  /** 关闭首次资格弹窗（唯一出口「前往主界面」）：恢复 `'tribulationPrompt'` 事件暂停并关窗 */
+  closeTribulationNotice() {
+    const wasOpen = !!this.tribulationNoticeVisible
+    this.tribulationNoticeVisible = false
+    this.resumeClockFromEvent('tribulationPrompt')
+    return wasOpen
   }
 }

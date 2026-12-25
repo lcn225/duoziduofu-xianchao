@@ -7,6 +7,31 @@
            规则见 UI 视觉规范 §2：区与区 24px，区内子块用 :bordered="false" 的 n-card。
            内容一字未动，只是换了结构。 -->
       <div class="page-stack">
+          <!-- ============ 渡劫终局入口（批次 26 · 段 4 · 拍板 5d）============
+               资格满足（内功 30 级 + 修为满条）且未渡劫 → 顶部出卡；资格不满足**不渲染**（不占位不灰显）；
+               已胜改「已渡劫」灰色不可点；已败整档锁在 `/endgame` 不会停在此页。 -->
+          <section v-if="showTribulationCard" class="zone tribulation-zone">
+            <div class="zone-head">
+              <span class="zone-title">渡劫</span>
+              <n-text depth="3" style="font-size: 12px">{{ tribulationEntryHint }}</n-text>
+            </div>
+            <div class="zone-body">
+              <div class="tribulation-row">
+                <div class="tribulation-copy">
+                  <div class="tribulation-lead">{{ tribulationLead }}</div>
+                  <p class="tribulation-desc">{{ tribulationBody }}</p>
+                </div>
+                <n-button
+                  :type="isTribulationDone ? 'default' : 'primary'"
+                  :disabled="isTribulationDone"
+                  @click="onOpenTribulationPrep"
+                >
+                  {{ isTribulationDone ? '已渡劫' : '整备渡劫' }}
+                </n-button>
+              </div>
+            </div>
+          </section>
+
           <!-- 开局红包：2026-11-20 起**直接入账**（旧「一个月月俸」走 90/10 拆分，
                贡献点与可提现都要练气六层开飞鹰门才看得见，开局等于空头支票） -->
           <n-alert v-if="playerStore.isNewPlayer" type="success" title="开局红包" show-icon>
@@ -692,6 +717,7 @@
   // P43 灵兽同修：首页要显示当前出战灵兽的等级与本级经验进度
   import { petLevelCapOf, petSameSeriesOf, petTierOf, petXpRequirementOf } from '../plugins/petUnit'
   import DayAnimation from '../components/DayAnimation.vue'
+  import { TRIBULATION_TEXTS } from '../plugins/tribulation'
 
   const playerStore = usePlayerStore()
   const message = useMessage()
@@ -866,6 +892,28 @@
       playerStore.isBreakthroughBlocked
   )
   const goCultivation = () => router.push('/cultivation')
+
+  // ---------- 渡劫终局入口卡（批次 26 · 段 4）----------
+  const isTribulationDone = computed(() => playerStore.endgame?.result === 'victory')
+  const showTribulationCard = computed(
+    () =>
+      !playerStore.endgameLocked &&
+      (isTribulationDone.value || (!!playerStore.tribulationEligible && !playerStore.endgame?.result))
+  )
+  const tribulationLead = computed(() =>
+    isTribulationDone.value ? '道已至此，天门已叩。' : TRIBULATION_TEXTS.noticeTitle
+  )
+  const tribulationBody = computed(() =>
+    isTribulationDone.value ? TRIBULATION_TEXTS.victoryBody : TRIBULATION_TEXTS.noticeBody
+  )
+  const tribulationEntryHint = computed(() =>
+    isTribulationDone.value ? '已渡劫' : '金丹圆满 · 此战无论胜负，此档终局'
+  )
+  // 段 5 接 `TribulationPrepModal.vue`（含二次确认后才调 `startTribulation`）；本段不直接开战。
+  const onOpenTribulationPrep = () => {
+    if (isTribulationDone.value) return
+    message.info('渡劫资格已就绪：整备界面（子嗣改选 / 补给确认）将在下一阶段开放。')
+  }
   const bodyCultivationPct = computed(() =>
     playerStore.maxBodyCultivation
       ? Math.round((playerStore.bodyCultivation / playerStore.maxBodyCultivation) * 100)
@@ -1016,6 +1064,32 @@
 </script>
 
 <style scoped>
+  /* 渡劫入口卡（批次 26 段 4）：文案列自适应换行、按钮固定右侧 */
+  .tribulation-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .tribulation-copy {
+    flex: 1 1 320px;
+    min-width: 0;
+  }
+  .tribulation-lead {
+    margin-bottom: 6px;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: var(--ui-gold);
+  }
+  .tribulation-desc {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.75;
+    color: var(--ui-ink-sub);
+  }
+
   /* 双资源 / 修行进度：标签-进度条-数值三列（内功外功多一列境界）。
      用 grid 而不是 `n-space` + `flex: 1 1 auto` —— 后者放进 `.zone-body`（flex 列）后
      进度条会塌成 0 宽（2026-10-31 B5.5 实测）。 */

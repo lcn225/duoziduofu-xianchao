@@ -314,6 +314,9 @@ export const actions = {
      * 挂在同一处：读档 / 离线破境 / 刷新恢复暂停全都自愈，不用在别处再插一次。
      */
     this.syncDanLunNotice()
+    // 渡劫首次资格弹窗（批次 26 段 4）：照丹论挂在同一处，读档 / 离线破境 / 满修为条自愈触发。
+    // 可选调用：verify-weekloop 的最小 mock `this` 上没有该 action，缺省不炸。
+    this.syncTribulationPrompt?.()
     return ascended
   },
 

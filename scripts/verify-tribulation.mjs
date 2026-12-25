@@ -49,6 +49,10 @@ import {
   makeUnit,
   simulateBattle
 } from '../src/plugins/secretRealm.js'
+import {
+  getters as endgameModuleGetters,
+  actions as endgameModuleActions
+} from '../src/stores/modules/endgame.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let passed = 0
@@ -692,6 +696,136 @@ check('契约·段3：Endgame.vue 占位页存在并读 endgame 状态 / 文案�
 check('契约·段3：阵亡来源可传渡劫（recordSecretRealmDeaths 第三参 source，旧调用默认秘境）', secretRealmStoreSrc.includes("recordSecretRealmDeaths(deaths = [], floor = 0, { source = 'secretRealm' } = {})") && secretRealmStoreSrc.includes("source: source === 'tribulation' ? 'tribulation' : 'secretRealm'") && /killerName: death\.killerName \|\| null,\s*\n\s*source/.test(secretRealmStoreSrc), true)
 check('契约·段3：markOffspringFallen 认 source：渡劫写「陨落于天劫」、旧路径不变', innerCourtStoreSrc.includes("markOffspringFallen(id, { atSeconds = null, floor = null, killerName = null, source = 'secretRealm' } = {})") && innerCourtStoreSrc.includes("'陨落于天劫'") && innerCourtStoreSrc.includes('陨落于秘境·难度'), true)
 check('契约·段3：英烈祠列表对渡劫牌位显示「陨落于天劫」', innerCourtViewSrc.includes("m.source === 'tribulation'") && innerCourtViewSrc.includes('陨落于天劫'), true)
+
+// ================= 十四、段 4 入口与首次弹窗（2026-12-25） =================
+// 两部分：
+//  ① 行为断言（Node 直跑 `endgame` actions 真身 + 最小 mock this）：资格边界 / 防重 / 暂停与恢复 / 延后再补弹；
+//  ② 静态接线契约：`clock.syncClockRealm` / `initializePlayer` / `App.vue` / `TribulationNotice.vue` / `Day.vue`。
+// 注：与全库 verify 一致，不读 gitignored 的 `design/`；《模块解锁方针》§四 登记由人工 + `check:docs` 核对。
+const clockSrc = readSrc('src/stores/modules/clock.js')
+const noticeViewSrc = readSrc('src/components/TribulationNotice.vue')
+const dayViewSrc = readSrc('src/views/Day.vue')
+
+const makePromptCtx = (overrides = {}) => {
+  const calls = { pause: [], resume: [], saves: [] }
+  const ctx = {
+    sessionHydrated: true,
+    level: 30,
+    cultivation: 100,
+    maxCultivation: 100,
+    bodyLevel: 1,
+    offlineReport: null,
+    danLunNoticeVisible: false,
+    tribulationNoticeVisible: false,
+    endgameLocked: false,
+    endgame: emptyEndgameStateOf(),
+    pauseClockForEvent(reason) { calls.pause.push(reason) },
+    resumeClockFromEvent(reason) { calls.resume.push(reason) },
+    async saveData(options) { calls.saves.push(options) },
+    ...overrides
+  }
+  // getter 按 this 实时算（不能对象展开把 getter 求值成死值）
+  Object.defineProperty(ctx, 'tribulationEligible', {
+    configurable: true,
+    get() { return endgameModuleGetters.tribulationEligible.call(this) }
+  })
+  ctx.markTribulationPromptSeen = () => endgameModuleActions.markTribulationPromptSeen.call(ctx)
+  ctx.sync = () => endgameModuleActions.syncTribulationPrompt.call(ctx)
+  ctx.close = () => endgameModuleActions.closeTribulationNotice.call(ctx)
+  return { ctx, calls }
+}
+
+check('行为·段4：未读档完成（sessionHydrated=false）即使资格满足也不弹不暂停', (() => {
+  const { ctx, calls } = makePromptCtx({ sessionHydrated: false })
+  return ctx.sync() === false && ctx.tribulationNoticeVisible === false && calls.pause.length === 0 && ctx.endgame.promptSeen === false
+})(), true)
+check('行为·段4：资格边界 29 级满条 / 30 级未满条 / 仅外功满 均不弹不暂停', (() => {
+  const cases = [
+    { level: 29, cultivation: 100, maxCultivation: 100, bodyLevel: 30 },
+    { level: 30, cultivation: 99, maxCultivation: 100, bodyLevel: 30 },
+    { level: 29, cultivation: 50, maxCultivation: 100, bodyLevel: 30 }
+  ]
+  return cases.every(over => {
+    const { ctx, calls } = makePromptCtx(over)
+    return ctx.sync() === false && ctx.tribulationNoticeVisible === false && calls.pause.length === 0 && calls.saves.length === 0
+  })
+})(), true)
+check('行为·段4：首次满足资格 → 开弹 + pause(tribulationPrompt) + promptSeen 置真 + force 落盘', (() => {
+  const { ctx, calls } = makePromptCtx()
+  const opened = ctx.sync()
+  return opened === true && ctx.tribulationNoticeVisible === true && json(calls.pause) === json(['tribulationPrompt']) && ctx.endgame.promptSeen === true && json(calls.saves) === json([{ force: true }])
+})(), true)
+check('行为·段4：弹窗开着时重复 tick 只补持有暂停，不重写 promptSeen / 不重复落盘', (() => {
+  const { ctx, calls } = makePromptCtx()
+  ctx.sync()
+  const again = ctx.sync()
+  return again === false && ctx.tribulationNoticeVisible === true && calls.pause.length === 2 && calls.saves.length === 1
+})(), true)
+check('行为·段4：关窗（前往主界面）→ 关 visible + resume(tribulationPrompt)，之后再 tick 不重弹', (() => {
+  const { ctx, calls } = makePromptCtx()
+  ctx.sync()
+  const closed = ctx.close()
+  const after = ctx.sync()
+  return closed === true && ctx.tribulationNoticeVisible === false && json(calls.resume) === json(['tribulationPrompt']) && after === false && ctx.tribulationNoticeVisible === false
+})(), true)
+check('行为·段4：promptSeen 已为 true（含老档已弹过）→ 不弹不暂停', (() => {
+  const { ctx, calls } = makePromptCtx()
+  ctx.endgame.promptSeen = true
+  return ctx.sync() === false && ctx.tribulationNoticeVisible === false && calls.pause.length === 0
+})(), true)
+check('行为·段4：老档缺 endgame / promptSeen 默认 false 且资格已满 → 补弹一次', (() => {
+  const { ctx } = makePromptCtx({ endgame: undefined })
+  const first = ctx.sync()
+  const second = ctx.sync()
+  return first === true && ctx.endgame.promptSeen === true && second === false
+})(), true)
+check('行为·段4：离线报告未确认 → 先不弹也不消耗 promptSeen；报告确认后补弹', (() => {
+  const { ctx } = makePromptCtx({ offlineReport: { pausedByFall: false } })
+  const blocked = ctx.sync()
+  const notConsumed = ctx.endgame.promptSeen === false
+  ctx.offlineReport = null
+  const after = ctx.sync()
+  return blocked === false && notConsumed === true && after === true && ctx.tribulationNoticeVisible === true
+})(), true)
+check('行为·段4：丹论弹窗开着 → 暂不叠弹；丹论关闭后补弹', (() => {
+  const { ctx } = makePromptCtx({ danLunNoticeVisible: true })
+  const blocked = ctx.sync()
+  ctx.danLunNoticeVisible = false
+  const after = ctx.sync()
+  return blocked === false && after === true
+})(), true)
+check('行为·段4：败者锁 / 已败 result / 已胜 result / 已终局 → 一律不弹', (() => {
+  const cases = [
+    { endgameLocked: true },
+    { endgame: { ...emptyEndgameStateOf(), result: 'defeat' } },
+    { endgame: { ...emptyEndgameStateOf(), result: 'victory' } }
+  ]
+  return cases.every(over => {
+    const { ctx, calls } = makePromptCtx(over)
+    return ctx.sync() === false && ctx.tribulationNoticeVisible === false && calls.pause.length === 0
+  })
+})(), true)
+check('行为·段4：未打开时调用 closeTribulationNotice → 安全关闭且不抛错', (() => {
+  const { ctx } = makePromptCtx()
+  return ctx.close() === false && ctx.tribulationNoticeVisible === false
+})(), true)
+check('契约·段4：tribulationNoticeVisible 在 state 顶层，不在 endgame 内（防归一 JSON 比对洗掉）', /tribulationNoticeVisible:\s*false/.test(endgameSrc) && !json(emptyEndgameStateOf()).includes('tribulationNoticeVisible'), true)
+check('契约·段4：clock.syncClockRealm 在 syncDanLunNotice 后调 syncTribulationPrompt（可选链兼容最小 mock）', /this\.syncDanLunNotice\(\)[\s\S]{0,260}this\.syncTribulationPrompt\?\.\(\)[\s\S]{0,40}return ascended/.test(clockSrc), true)
+check('契约·段4：initializePlayer 在 sessionHydrated=true（正常路径末尾）后调一次 syncTribulationPrompt，败者早退不调', (() => {
+  const fnStart = persistSrc.indexOf('async initializePlayer() {')
+  const fnEnd = persistSrc.indexOf('markHintSeen(', fnStart)
+  const body = persistSrc.slice(fnStart, fnEnd)
+  const calls = body.split('syncTribulationPrompt').length - 1
+  const tailIdx = body.lastIndexOf('this.sessionHydrated = true')
+  const callIdx = body.indexOf('this.syncTribulationPrompt?.()')
+  return calls === 1 && tailIdx > 0 && callIdx > tailIdx
+})(), true)
+check('契约·段4：App.vue import 并在 <dan-lun-notice /> 后挂载 <tribulation-notice />', appSrc.includes("import TribulationNotice from './components/TribulationNotice.vue'") && appSrc.includes('<tribulation-notice />') && appSrc.indexOf('<tribulation-notice />') > appSrc.indexOf('<dan-lun-notice />'), true)
+check('契约·段4：TribulationNotice 读 TRIBULATION_TEXTS 三字段、禁遮罩/ESC/叉关闭、唯一按钮回主界面并恢复时钟', noticeViewSrc.includes('texts.noticeTitle') && noticeViewSrc.includes('texts.noticeBody') && noticeViewSrc.includes('texts.noticeAction') && noticeViewSrc.includes(':closable="false"') && noticeViewSrc.includes(':mask-closable="false"') && noticeViewSrc.includes(':close-on-esc="false"') && noticeViewSrc.includes("playerStore.closeTribulationNotice()") && noticeViewSrc.includes("router.push('/')"), true)
+check('契约·段4：TribulationNotice 不直接开战、不改库存数值（onUnmounted 只释放 tribulationPrompt）', !noticeViewSrc.includes('startTribulation') && !noticeViewSrc.includes('takeUnits') && noticeViewSrc.includes("playerStore.resumeClockFromEvent('tribulationPrompt')"), true)
+check('契约·段4：Day.vue 顶部「渡劫」卡资格判定 = 非终局锁 ∧（未渡劫有资格 ∨ 已胜），读 TRIBULATION_TEXTS 引子', dayViewSrc.includes('const showTribulationCard = computed(') && dayViewSrc.includes('!playerStore.endgameLocked') && dayViewSrc.includes('playerStore.tribulationEligible') && dayViewSrc.includes("!playerStore.endgame?.result") && dayViewSrc.includes('TRIBULATION_TEXTS.noticeTitle') && dayViewSrc.includes('TRIBULATION_TEXTS.noticeBody'), true)
+check('契约·段4：Day.vue 卡片根节点 v-if=showTribulationCard，按钮有「整备渡劫 / 已渡劫」与 disabled 态，本段不直接调 startTribulation', /<section v-if="showTribulationCard" class="zone tribulation-zone">/.test(dayViewSrc) && dayViewSrc.includes("'整备渡劫'") && dayViewSrc.includes("'已渡劫'") && /:disabled="isTribulationDone"/.test(dayViewSrc) && !dayViewSrc.includes('startTribulation('), true)
+check('契约·段4：Day.vue 渡劫卡位于 page-stack 最顶部（开局红包与修行状态之前）', dayViewSrc.indexOf('class="zone tribulation-zone"') < dayViewSrc.indexOf('title="开局红包"') && dayViewSrc.indexOf('class="zone tribulation-zone"') > dayViewSrc.indexOf('class="page-stack"'), true)
 
 // ================= 汇总 =================
 console.log('')
