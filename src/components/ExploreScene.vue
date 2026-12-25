@@ -1,5 +1,6 @@
 <template>
   <div
+    ref="rootEl"
     class="explore-scene"
     :class="{ paused: pausedEffective, checker, reduced }"
     :style="styleVars"
@@ -8,7 +9,7 @@
     <!-- 远景：首尾不相接（色差 193），靠「正图 + 镜像图」交替消接缝 -->
     <div class="track far">
       <img
-        v-for="i in 4"
+        v-for="i in copyCounts.far"
         :key="`far-${i}`"
         :src="assets.far"
         :class="{ flip: farMirror && i % 2 === 0 }"
@@ -17,9 +18,10 @@
       />
     </div>
 
-    <!-- 近景：底部 15% 有内容（地平线 + 松树），首尾基本相接，正常重复 -->
+    <!-- 近景：底部 15% 有内容（地平线 + 松树），首尾基本相接，正常重复。
+         张数按「半个轨道必须盖住整个场景宽」动态算，否则近景放大/速度快时右边缘会露白再跳回 -->
     <div class="track near">
-      <img v-for="i in 4" :key="`near-${i}`" :src="assets.near" alt="" draggable="false" />
+      <img v-for="i in copyCounts.near" :key="`near-${i}`" :src="assets.near" alt="" draggable="false" />
     </div>
 
     <!-- 人物：原地循环（走路 / 骑猪 / 御盾）。必须是带真 alpha 的 webm（黑底 + screen 混合在 Chrome 里不生效） -->
@@ -57,26 +59,35 @@
   const props = defineProps({
     /** 人物皮肤：walk 练气步行 / pig 筑基骑黑猪 / float 金丹御盾飞行（由调用方按境界给；未知名回落 walk） */
     skin: { type: String, default: 'walk' },
-    /** 场景高度 px（2026-12-25 用户重新调好：360） */
-    sceneHeight: { type: Number, default: 360 },
-    /** 远景速度 px/s（慢） */
-    farSpeed: { type: Number, default: 18 },
-    /** 近景速度 px/s（快） */
-    nearSpeed: { type: Number, default: 44 },
+    /** 场景高度 px（2026-12-25 用户重新调定：220，1028 宽基准） */
+    sceneHeight: { type: Number, default: 220 },
+    /** 远景速度 px/s（慢；2026-12-25 调定为 36） */
+    farSpeed: { type: Number, default: 36 },
+    /** 近景速度 px/s（快；2026-12-25 二次调定为 480） */
+    nearSpeed: { type: Number, default: 480 },
     /** 远景在场景高度上的放大倍数 */
     farScale: { type: Number, default: 1 },
-    /** 近景在场景高度上的放大倍数（>1 让树更近、重复感更弱；2026-12-25 调定为 2.2） */
-    nearScale: { type: Number, default: 2.2 },
-    /** 人物显示高度 px（2026-12-25 用户重新调好：138） */
-    heroHeight: { type: Number, default: 138 },
+    /** 近景在场景高度上的放大倍数（>1 让树更近、重复感更弱；2026-12-25 调定为 1.14） */
+    nearScale: { type: Number, default: 1.14 },
+    /** 人物显示高度 px（2026-12-25 用户重新调定：94，1028 宽基准） */
+    heroHeight: { type: Number, default: 94 },
     /** 人物横向位置（相对场景宽度的百分比） */
     heroX: { type: Number, default: 46 },
-    /** 脚底离场景底边的高度（占场景高度百分比；2026-12-25 调定为 8） */
-    heroGround: { type: Number, default: 8 },
+    /** 脚底离场景底边的高度（占场景高度百分比；2026-12-25 调定为 26） */
+    heroGround: { type: Number, default: 26 },
     /** 人物是否水平翻转（素材默认朝右，朝右才对） */
     heroFlip: { type: Boolean, default: false },
     /** 远景是否镜像拼接（far.png 已裁掉左边缘白边，默认直接拼即可） */
     farMirror: { type: Boolean, default: false },
+    /**
+     * 御盾浮空（float 皮肤）程序位移（2026-12-25 调参页参数化；默认 = 探索页线上值）：
+     * 上下浮动幅度 px（0 ↔ -amp 连续缓动，像呼吸一样）/ 周期 s
+     */
+    floatBobAmp: { type: Number, default: 4 },
+    floatBobDur: { type: Number, default: 5.2 },
+    /** 前后微摆幅度 px（±amp，连续缓动）/ 周期 s */
+    floatSwayAmp: { type: Number, default: 9 },
+    floatSwayDur: { type: Number, default: 8.4 },
     /** 外部暂停（事件触发时停背景用；本轮测试页手动开关） */
     paused: { type: Boolean, default: false },
     /** 调试：隐藏背景铺棋盘格，用来看人物到底透不透明 */
@@ -87,8 +98,27 @@
   const FOOT_GAP = 0.066
 
   const heroEl = ref(null)
+  const rootEl = ref(null)
   const hidden = ref(false)
   const reduced = ref(false)
+  /** 场景实际宽度：用来算两层卷轴各要铺几张图（盖满 + 1 张余量） */
+  const sceneW = ref(typeof window !== 'undefined' ? Math.min(window.innerWidth, 1120) : 1120)
+  /**
+   * 轨道张数（偶数，前一半是 1 个循环单元，动画位移 -50% 正好换一组）：
+   * 每张宽 = 场景高 × 放大倍数 × 素材宽高比；要求「半条轨道 ≥ 场景宽」，否则不铺满时
+   * 右边缘会出现空缺、等回环才「刷出来」（2026-12-25 用户反馈近景快时露白）。
+   * 2026-12-25 定参后场景 220 / 近景放大 1.14 只要 2 张/半（4 张）→ 半轨 972px < 场景 1120px，
+   * 末端必露 148px 白边；现在按 ceil(场景宽/单张宽)+1 算，默认 8 张近景、6 张远景。
+   */
+  const copyCounts = computed(() => {
+    const vw = Math.max(1, sceneW.value)
+    const farW = Math.max(1, props.sceneHeight * props.farScale * FAR_RATIO)
+    const nearW = Math.max(1, props.sceneHeight * props.nearScale * NEAR_RATIO)
+    return {
+      far: 2 * (Math.ceil(vw / farW) + 1),
+      near: 2 * (Math.ceil(vw / nearW) + 1)
+    }
+  })
 
   // 皮肤未知名（比如以后传了还没做的）一律回落 walk，别把 <video> 弄成空 src
   const heroAsset = computed(() => HERO_SKINS[props.skin] || HERO_SKINS.walk)
@@ -110,7 +140,12 @@
       '--near-scale': String(props.nearScale),
       '--hero-h': `${props.heroHeight}px`,
       '--hero-x': `${props.heroX}%`,
-      '--hero-bottom': `calc(${props.heroGround}% - ${(props.heroHeight * FOOT_GAP).toFixed(2)}px)`
+      '--hero-bottom': `calc(${props.heroGround}% - ${(props.heroHeight * FOOT_GAP).toFixed(2)}px)`,
+      // 御盾浮空位移（样式动画读这些变量；非 float 皮肤不生效）
+      '--float-bob-full': `${-Math.max(0, props.floatBobAmp)}px`,
+      '--float-sway-amp': `${Math.max(0, props.floatSwayAmp)}px`,
+      '--float-bob-dur': `${Math.max(0.1, props.floatBobDur)}s`,
+      '--float-sway-dur': `${Math.max(0.1, props.floatSwayDur)}s`
     }
   })
 
@@ -144,13 +179,23 @@
   }
 
   let mq = null
+  let rootRo = null
   const onMotionChange = e => {
     reduced.value = e.matches
+  }
+  const measureScene = () => {
+    const w = rootEl.value?.clientWidth
+    if (w > 0) sceneW.value = w
   }
 
   onMounted(() => {
     document.addEventListener('visibilitychange', onVisibility)
     hidden.value = document.hidden
+    measureScene()
+    if (typeof ResizeObserver !== 'undefined' && rootEl.value) {
+      rootRo = new ResizeObserver(measureScene)
+      rootRo.observe(rootEl.value)
+    }
     if (window.matchMedia) {
       mq = window.matchMedia('(prefers-reduced-motion: reduce)')
       reduced.value = mq.matches
@@ -161,6 +206,7 @@
 
   onBeforeUnmount(() => {
     document.removeEventListener('visibilitychange', onVisibility)
+    rootRo?.disconnect()
     mq?.removeEventListener?.('change', onMotionChange)
     // 摘 src 让 Chrome 立刻放开解码器（只 pause 有时会吊住）
     const v = heroEl.value
@@ -254,42 +300,32 @@
   }
 
   /* 御盾浮空（金丹）：程序只做整体缓慢位移，素材本身是原地循环。
-     值按 138px 基准调：上下 1px 台阶 -2px 顶（5.2s 一周期），前后微摆 ±3px（8.4s，与上下错开），
-     steps(1, end) 保持整像素硬跳，避免小数值 translate 把像素画重采样发虚。 */
+     默认值按 1028 宽基准调：上下 4px（5.2s 一周期）、前后微摆 ±9px（8.4s，与上下错开）。
+     用连续缓动（sine in-out）在 0 与 -amp / +amp 之间往返：端点速度为零，像呼吸一样平滑起伏；
+     ⚠ 2026-12-25 之前用 steps(1,end) 整像素台阶，用户反馈「完全是瞬移」，别再改回台阶。
+     幅度 / 周期走 props → CSS 变量（调参页 #/animtest?skin=float 可现场拖），默认即线上值。 */
   .hero-wrap.float {
-    animation: float-bob 5.2s steps(1, end) infinite;
+    animation: float-bob var(--float-bob-dur, 5.2s) cubic-bezier(0.37, 0, 0.63, 1) infinite;
   }
   .hero-wrap.float .hero {
-    animation: float-sway 8.4s steps(1, end) infinite;
+    animation: float-sway var(--float-sway-dur, 8.4s) cubic-bezier(0.37, 0, 0.63, 1) infinite;
   }
   @keyframes float-bob {
     0%,
     100% {
       translate: 0 0;
     }
-    25% {
-      translate: 0 -1px;
-    }
     50% {
-      translate: 0 -2px;
-    }
-    75% {
-      translate: 0 -1px;
+      translate: 0 var(--float-bob-full, -4px);
     }
   }
   @keyframes float-sway {
     0%,
     100% {
-      translate: 3px 0;
-    }
-    25% {
-      translate: 0 0;
+      translate: var(--float-sway-amp, 9px) 0;
     }
     50% {
-      translate: -3px 0;
-    }
-    75% {
-      translate: 0 0;
+      translate: calc(var(--float-sway-amp, 9px) * -1) 0;
     }
   }
   /* 浮空：影子更小更淡（离地约一个盾高）；速度感主力仍是远景 / 近景卷轴滚动 */

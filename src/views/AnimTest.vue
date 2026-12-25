@@ -28,6 +28,10 @@
               :hero-ground="heroGround"
               :hero-flip="heroFlip"
               :far-mirror="farMirror"
+              :float-bob-amp="floatBobAmp"
+              :float-bob-dur="floatBobDur"
+              :float-sway-amp="floatSwayAmp"
+              :float-sway-dur="floatSwayDur"
               :paused="paused"
               :checker="checker"
             />
@@ -38,6 +42,7 @@
               滑杆的值会存到浏览器本地，刷新不丢。
               ⚠ 默认开「等比缩放」：舞台宽基准 {{ TUNED_STAGE_WIDTH }}px（就是之前调好时的舞台），
               滑杆填基准值，探索页会按实际卡片宽度乘同一个系数 k —— 你现在看到的画面 = 探索页同宽下的画面。
+              选「金丹 · 御盾飞行」后，可再调上下浮动 / 前后微摆的幅度与周期（实际像素）。
             </n-text>
           </template>
         </n-card>
@@ -54,7 +59,7 @@
             <n-grid-item>
               <div class="field">
                 <span class="label">近景速度 <b>{{ nearSpeed }}</b> px/s<template v-if="autoScale">（基准）</template></span>
-                <n-slider v-model:value="nearSpeed" :min="10" :max="180" :step="2" />
+                <n-slider v-model:value="nearSpeed" :min="10" :max="480" :step="2" />
               </div>
             </n-grid-item>
 
@@ -100,6 +105,47 @@
               </div>
             </n-grid-item>
 
+            <!-- 御盾浮空专属（2026-12-25 参数化）：实际像素，不随等比缩放乘 k -->
+            <n-grid-item>
+              <div class="field">
+                <span class="label">
+                  御盾上下浮动 <b>{{ floatBobAmp }}</b> px
+                  <em v-if="skin !== 'float'" class="off-tag">仅御盾飞行皮肤</em>
+                </span>
+                <n-slider v-model:value="floatBobAmp" :min="0" :max="8" :step="1" :disabled="skin !== 'float'" />
+              </div>
+            </n-grid-item>
+
+            <n-grid-item>
+              <div class="field">
+                <span class="label">
+                  御盾浮动周期 <b>{{ floatBobDur.toFixed(1) }}</b> s
+                  <em v-if="skin !== 'float'" class="off-tag">仅御盾飞行皮肤</em>
+                </span>
+                <n-slider v-model:value="floatBobDur" :min="2" :max="10" :step="0.2" :disabled="skin !== 'float'" />
+              </div>
+            </n-grid-item>
+
+            <n-grid-item>
+              <div class="field">
+                <span class="label">
+                  御盾前后微摆 <b>±{{ floatSwayAmp }}</b> px
+                  <em v-if="skin !== 'float'" class="off-tag">仅御盾飞行皮肤</em>
+                </span>
+                <n-slider v-model:value="floatSwayAmp" :min="0" :max="10" :step="1" :disabled="skin !== 'float'" />
+              </div>
+            </n-grid-item>
+
+            <n-grid-item>
+              <div class="field">
+                <span class="label">
+                  御盾微摆周期 <b>{{ floatSwayDur.toFixed(1) }}</b> s
+                  <em v-if="skin !== 'float'" class="off-tag">仅御盾飞行皮肤</em>
+                </span>
+                <n-slider v-model:value="floatSwayDur" :min="3" :max="12" :step="0.2" :disabled="skin !== 'float'" />
+              </div>
+            </n-grid-item>
+
             <n-grid-item>
               <div class="field toggles">
                 <span class="label">人物皮肤（探索页按境界自动切：练气走路 / 筑基骑猪 / 金丹御盾）</span>
@@ -140,7 +186,20 @@
 
           <div class="json-row">
             <span class="label">当前参数（发我这份就行）</span>
-            <n-input :value="paramsJson" readonly size="small" />
+            <div class="json-line">
+              <n-input
+                ref="jsonInput"
+                :value="paramsJson"
+                type="textarea"
+                :autosize="{ minRows: 2, maxRows: 4 }"
+                readonly
+                size="small"
+                class="json-box"
+              />
+              <n-button size="small" @click="copyParams">{{ copyState || '复制' }}</n-button>
+              <n-button size="small" secondary @click="resetDefaults">恢复默认</n-button>
+            </div>
+            <span class="json-tip">复制按钮不可用时可点上面文本框全选后 Ctrl+C（全文自动换行，不用横向拖）。</span>
           </div>
         </n-card>
       </div>
@@ -158,16 +217,26 @@
    * 支持 URL 参数，让 shot.mjs 能截到确定的形态（无头浏览器不能点按）：
    *   #/animtest?scene=260&hero=110&ground=13&far=18&near=60&x=46&checker=1
    */
-  const STORE_KEY = 'animtest:v1'
+  /**
+   * 2026-12-25 v2：默认值换成用户最终调定的一组（far 36 / near 480 / scene 220 / hero 94 /
+   * ground 26 / nearScale 1.14 / 浮空 4px·5.2s、±9px·8.4s），并已回填探索页 SCENE_BASE。
+   * 换键是因为旧 v1 存的 near=180 是上限卡住的值（当时滑杆 max=180），继续读旧键会盖掉新默认。
+   */
+  const STORE_KEY = 'animtest:v2'
   const DEFAULTS = {
-    far: 18,
-    near: 44,
-    scene: 360,
-    hero: 138,
-    ground: 8,
+    far: 36,
+    near: 480,
+    scene: 220,
+    hero: 94,
+    ground: 26,
     x: 46,
     farScale: 1,
-    nearScale: 2.2,
+    nearScale: 1.14,
+    // 御盾浮空（float）：上下浮动幅度/周期、前后微摆幅度/周期（实际像素，探索页线上默认值）
+    floatBob: 4,
+    floatBobDur: 5.2,
+    floatSway: 9,
+    floatSwayDur: 8.4,
     paused: false,
     checker: false,
     farMirror: false,
@@ -203,6 +272,11 @@
   const heroX = ref(pick('x'))
   const farScale = ref(pick('farScale'))
   const nearScale = ref(pick('nearScale'))
+  // 御盾浮空（float 皮肤）：URL ?bob=4&bobDur=5.2&sway=9&swayDur=8.4
+  const floatBobAmp = ref(pick('floatBob', 'bob'))
+  const floatBobDur = ref(pick('floatBobDur', 'bobDur'))
+  const floatSwayAmp = ref(pick('floatSway', 'sway'))
+  const floatSwayDur = ref(pick('floatSwayDur', 'swayDur'))
   const paused = ref(pickFlag('paused'))
   const checker = ref(pickFlag('checker'))
   const farMirror = ref(pickFlag('farMirror'))
@@ -251,9 +325,81 @@
       x: heroX.value,
       farScale: farScale.value,
       nearScale: nearScale.value,
+      floatBob: floatBobAmp.value,
+      floatBobDur: +floatBobDur.value.toFixed(1),
+      floatSway: floatSwayAmp.value,
+      floatSwayDur: +floatSwayDur.value.toFixed(1),
       autoScale: autoScale.value
     })
   )
+
+  // 调参页工具：复制参数 / 恢复默认（恢复不会改当前皮肤）
+  // 2026-12-25：预览内嵌页里 navigator.clipboard 被权限策略拒绝（用户反馈「复制不了」），
+  // 所以先试 Clipboard API，再退 textarea + execCommand，最后兜底选中输入框提示手动 Ctrl+C。
+  const jsonInput = ref(null)
+  const copyState = ref('')
+  let copyTimer = null
+  const flashCopy = text => {
+    copyState.value = text
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => (copyState.value = ''), 1800)
+  }
+  const legacyCopy = text => {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.setAttribute('readonly', '')
+    ta.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0'
+    document.body.appendChild(ta)
+    ta.select()
+    ta.setSelectionRange(0, text.length)
+    let ok = false
+    try {
+      ok = document.execCommand('copy')
+    } catch {
+      ok = false
+    }
+    document.body.removeChild(ta)
+    return ok
+  }
+  const copyParams = async () => {
+    const text = paramsJson.value
+    try {
+      if (window.isSecureContext && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+        flashCopy('已复制')
+        return
+      }
+    } catch {
+      /* 被拒就走下面的退路 */
+    }
+    if (legacyCopy(text)) {
+      flashCopy('已复制')
+      return
+    }
+    jsonInput.value?.focus?.()
+    jsonInput.value?.select?.()
+    flashCopy('已全选，按 Ctrl+C')
+  }
+  onBeforeUnmount(() => clearTimeout(copyTimer))
+  const resetDefaults = () => {
+    farSpeed.value = DEFAULTS.far
+    nearSpeed.value = DEFAULTS.near
+    sceneHeight.value = DEFAULTS.scene
+    heroHeight.value = DEFAULTS.hero
+    heroGround.value = DEFAULTS.ground
+    heroX.value = DEFAULTS.x
+    farScale.value = DEFAULTS.farScale
+    nearScale.value = DEFAULTS.nearScale
+    floatBobAmp.value = DEFAULTS.floatBob
+    floatBobDur.value = DEFAULTS.floatBobDur
+    floatSwayAmp.value = DEFAULTS.floatSway
+    floatSwayDur.value = DEFAULTS.floatSwayDur
+    paused.value = DEFAULTS.paused
+    checker.value = DEFAULTS.checker
+    farMirror.value = DEFAULTS.farMirror
+    heroFlip.value = DEFAULTS.heroFlip
+    autoScale.value = DEFAULTS.autoScale
+  }
 
   // 调完刷页不丢：滑杆值回写本地
   const persist = () => {
@@ -269,6 +415,10 @@
           x: heroX.value,
           farScale: farScale.value,
           nearScale: nearScale.value,
+          floatBob: floatBobAmp.value,
+          floatBobDur: floatBobDur.value,
+          floatSway: floatSwayAmp.value,
+          floatSwayDur: floatSwayDur.value,
           paused: paused.value,
           checker: checker.value,
           farMirror: farMirror.value,
@@ -291,6 +441,10 @@
       heroX,
       farScale,
       nearScale,
+      floatBobAmp,
+      floatBobDur,
+      floatSwayAmp,
+      floatSwayDur,
       paused,
       checker,
       farMirror,
@@ -314,7 +468,8 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    max-width: 1100px;
+    /* 与探索页同宽：外层内容区最大 1200、内边距 16 → 卡片内容区最宽 1120（基准 1028 是旧的调参页宽） */
+    max-width: 1200px;
     margin: 0 auto;
     /* 左右不留内边距：舞台宽度与探索页卡片内容区完全一致（同宽下画面逐像素对得上） */
     padding: 12px 0 24px;
@@ -335,6 +490,12 @@
   .toggles {
     justify-content: space-between;
   }
+  .off-tag {
+    margin-left: 6px;
+    font-style: normal;
+    font-size: 11px;
+    color: #b98a3c;
+  }
   .hint {
     font-size: 12px;
   }
@@ -350,5 +511,18 @@
   .json-row .label {
     font-size: 13px;
     opacity: 0.85;
+  }
+  .json-line {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .json-box {
+    flex: 1;
+    min-width: 0;
+  }
+  .json-tip {
+    font-size: 11px;
+    opacity: 0.65;
   }
 </style>
