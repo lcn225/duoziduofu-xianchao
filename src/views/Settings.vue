@@ -1,7 +1,12 @@
 <template>
   <div class="settings-container">
     <n-card title="游戏设置">
-      <template #header-extra>游戏版本{{ version }}</template>
+      <template #header-extra>
+        <n-space align="center" :size="8" :wrap="false">
+          <span>游戏版本{{ version }}</span>
+          <n-button size="tiny" secondary type="primary" @click="showChangelog = true">更新日志</n-button>
+        </n-space>
+      </template>
       <n-space vertical>
         <n-input-group>
           <n-input v-model:value="newName" placeholder="输入新的道号" clearable :maxlength="maxLength" show-count />
@@ -38,6 +43,37 @@
         </n-space>
       </n-card>
     </n-modal>
+    <!--
+      更新日志（玩家版）：数据源 src/plugins/changelog.js，只放玩家可见内容；
+      最新版本默认展开，旧版本点标题展开 / 收起。
+    -->
+    <n-modal
+      v-model:show="showChangelog"
+      preset="card"
+      title="更新日志"
+      :bordered="false"
+      :style="{ maxWidth: '92vw', width: '640px' }"
+      class="changelog-modal"
+    >
+      <div class="cl-list">
+        <details v-for="(entry, idx) in changelog" :key="entry.version" class="cl-entry" :open="idx === 0">
+          <summary class="cl-summary">
+            <span class="cl-meta">
+              <span class="cl-version">v{{ entry.version }}</span>
+              <span class="cl-date">{{ entry.date }}</span>
+              <span v-if="idx === 0" class="cl-badge">当前版本</span>
+            </span>
+            <span class="cl-title">{{ entry.title }}</span>
+          </summary>
+          <div v-for="section in entry.sections" :key="section.name" class="cl-section">
+            <div class="cl-section-name">{{ section.name }}</div>
+            <ul class="cl-items">
+              <li v-for="(item, i) in section.items" :key="i">{{ item }}</li>
+            </ul>
+          </div>
+        </details>
+      </div>
+    </n-modal>
   </div>
 </template>
 
@@ -47,6 +83,7 @@
   import { useDialog, useMessage } from 'naive-ui'
   import { saveAs } from 'file-saver'
   import { emitResourceShortage } from '../plugins/notice'
+  import { PLAYER_CHANGELOG } from '../plugins/changelog'
 
   const clickCount = ref(0)
   const newName = ref('')
@@ -138,6 +175,8 @@
   }
 
   const qq = ref(false)
+  const showChangelog = ref(false)
+  const changelog = PLAYER_CHANGELOG
 
   // 修改道号
   const handleChangeName = () => {
@@ -171,4 +210,84 @@
   }
 </script>
 
-<style scoped></style>
+<style scoped>
+  .changelog-modal {
+    background: var(--ui-surface);
+  }
+
+  .cl-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 62vh;
+    overflow-y: auto;
+  }
+
+  .cl-entry {
+    padding: 10px 12px;
+    border: 1px solid var(--ui-line);
+    border-radius: 6px;
+    background: var(--ui-paper);
+  }
+
+  .cl-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .cl-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .cl-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .cl-version {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ui-ink);
+  }
+
+  .cl-date {
+    font-size: 12px;
+    color: var(--ui-ink-sub);
+  }
+
+  .cl-badge {
+    padding: 0 6px;
+    font-size: 11px;
+    color: var(--ui-gold);
+    border: 1px solid var(--ui-line-strong);
+    border-radius: 999px;
+  }
+
+  .cl-title {
+    font-size: 13px;
+    color: var(--ui-ink-sub);
+  }
+
+  .cl-section {
+    margin-top: 8px;
+  }
+
+  .cl-section-name {
+    margin-bottom: 2px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ui-gold);
+  }
+
+  .cl-items {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 13px;
+    line-height: 1.75;
+    color: var(--ui-ink);
+  }
+</style>

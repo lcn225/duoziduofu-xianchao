@@ -37,6 +37,8 @@ const SCRIPTS = [
   'verify-monthly.mjs',
   // 2026-12-24：材料按类诊断（玩家反馈第 3 条 · 库存 / 参考日供 / 当前缺口 · 纯展示）
   'verify-material-diagnosis.mjs',
+  // 2026-12-25：版本 / 更新日志一致性（package ↔ README ↔ CHANGELOG ↔ 游戏内玩家版）
+  'verify-changelog.mjs',
   // 2026-11-26：verify-guard 拆槽（断言 / 文档门禁两个槽 + 成败判定）
   'verify-hooks.mjs'
 ]
