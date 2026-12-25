@@ -39,6 +39,8 @@ const SCRIPTS = [
   'verify-material-diagnosis.mjs',
   // 2026-12-25：版本 / 更新日志一致性（package ↔ README ↔ CHANGELOG ↔ 游戏内玩家版）
   'verify-changelog.mjs',
+  // 2026-12-25：渡劫终局（批次 26 · 段 2 纯函数层：资格 / 阵容 / 补给 / Boss / 渡劫战 / 合击帧 / 结局状态）
+  'verify-tribulation.mjs',
   // 2026-11-26：verify-guard 拆槽（断言 / 文档门禁两个槽 + 成败判定）
   'verify-hooks.mjs'
 ]

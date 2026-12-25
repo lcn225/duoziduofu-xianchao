@@ -16,6 +16,7 @@
     "enter-report": "node scripts/enter-report.mjs",
     "sim:fates": "node scripts/sim-fates.mjs",
     "sim:realm": "node scripts/sim-realm.mjs",
+    "sim:tribulation": "node scripts/sim-tribulation.mjs",
     "sim:buff": "node scripts/sim-buff.mjs",
     "audit:materials": "node scripts/audit-materials.mjs",
     "audit:income": "node scripts/audit-income.mjs",

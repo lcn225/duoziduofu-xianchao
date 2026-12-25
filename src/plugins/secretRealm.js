@@ -1050,6 +1050,95 @@ const healthPctOf = unit => {
 }
 
 /**
+ * 天劫 Boss 招式伤害（段 1 标定 / 段 2 渡劫战共用；`bossPattern` 默认 null ⇒ 秘境路径不经过这里）。
+ *
+ * 口径（施工计划 §3.2，2026-12-25）：
+ *   · 伤害 = 天劫攻击力 × 招式倍率（天 0.3 / 地 1.5 / 人 0.2 / 回合末劈 0.1，数值表定）
+ *   · 走同一条承伤公式（防御减伤 / `combatBoost` / `finalDamageReduce`）
+ *   · **不吃暴击 / 连击 / 闪避**（可读条、可控）
+ */
+const tribulationMoveDamageOf = (boss, target, mult) => {
+  let damage = Math.abs(num(boss?.stats?.damage) * num(mult, 0))
+  damage *= 100 / (100 + num(target?.stats?.defense) * (1 + num(target?.stats?.combatBoost)))
+  damage *= 1 - clamp(num(target?.stats?.finalDamageReduce), 0, 1)
+  return Math.max(1, damage)
+}
+
+/** 敌方式天劫招式帧（沿用 attack 帧字段 + `move` 标记，供合击摘要 / 读条 / 文案读） */
+const tribulationMoveFrameOf = ({ boss, round, target, damage, move, stun }) => ({
+  type: 'attack',
+  round,
+  floor: 0,
+  attacker: boss.uid,
+  attackerName: boss.name,
+  attackerMax: boss.stats.maxHealth,
+  target: target.uid,
+  targetName: target.name,
+  targetMax: target.stats.maxHealth,
+  damage,
+  hp: target.currentHealth,
+  lethal: !target.alive,
+  attackerHp: boss.currentHealth,
+  move,
+  ...(stun ? { stun: true } : {}),
+  text:
+    move === 'sky'
+      ? `天式 · 雷云覆顶：${target.name} 受 ${Math.round(damage)} 伤害`
+      : move === 'earth'
+        ? `地式 · 劫火灼身：${target.name} 受 ${Math.round(damage)} 伤害`
+        : move === 'human'
+          ? `人式 · 心魔乱神：${target.name} 受 ${Math.round(damage)} 伤害${stun ? '，心神震荡' : ''}`
+          : `回合末劫雷劈落：${target.name} 受 ${Math.round(damage)} 伤害`
+})
+
+/**
+ * 渡劫回合末回血丹：每位存活且在场我方血量 ≤ 阈值时服 1 粒（有货即扣、每人每回合 1 粒）。
+ * 与 `consumeHealPillsOf` 同口径（单品 `effect.value` 优先、`ratioBonus` 上限 0.15）。
+ * 就地改 `stock[].remaining` 与 `unit.currentHealth`，返回本回合的 `heal` 帧。
+ */
+const tribulationHealPillsOf = ({ allies = [], state = null, round = 0 }) => {
+  const stock = Array.isArray(state?.stock) ? state.stock : []
+  if (!stock.length) return []
+  const threshold = num(state.thresholdPct, HEAL_PILL_TUNING.thresholdPct)
+  const ratioBonus = clamp(num(state.ratioBonus), 0, 0.15)
+  const out = []
+  for (const unit of allies) {
+    if (!unit?.alive || unit.withdrawn) continue
+    const max = num(unit.stats?.maxHealth, 0)
+    if (max <= 0) continue
+    if (num(unit.currentHealth, max) / max > threshold) continue
+    const entry = stock.find(e => num(e?.remaining, 0) > 0)
+    if (!entry) break
+    entry.remaining -= 1
+    const itemRatio = num(entry.effect?.value, 0)
+    const baseRatio = itemRatio > 0 && itemRatio <= 1 ? itemRatio : HEAL_PILL_TUNING.healRatio
+    const before = num(unit.currentHealth, 0)
+    unit.currentHealth = Math.min(max, before + max * Math.min(1, baseRatio * (1 + ratioBonus)))
+    if (Array.isArray(state.spent)) {
+      state.spent.push({
+        itemId: entry.itemId,
+        baseId: entry.baseId,
+        name: entry.name,
+        tier: entry.tier,
+        kind: 'heal',
+        count: 1
+      })
+    }
+    out.push({
+      type: 'heal',
+      round,
+      floor: 0,
+      target: unit.uid,
+      targetName: unit.name,
+      heal: unit.currentHealth - before,
+      hp: unit.currentHealth,
+      text: `${unit.name} 服下回血丹，回复 ${Math.round(unit.currentHealth - before)} 气血`
+    })
+  }
+  return out
+}
+
+/**
  * 自动撤退看**每个人自己**的血量（2026-10-23 用户拍板，改自「全队平均」）。
  *
  * 旧口径：全队平均血量触线 → **整队**回家。结果是「一个脆皮连累全队，
@@ -1070,12 +1159,22 @@ const retreatEligible = unit => unit?.side === 'ally' && unit.source !== 'pet'
  *
  * `withdrawn` 是本场自己退出的桂冈/子嗣（2026-10-23 改：单人退出，不再整队撤退）。
  *
+ * `bossPattern`（可选，**默认 null ⇒ 旧路径逐字节不变**）：渡劫天劫 Boss 的招式表（段 1 标定起）。
+ *   `{ moves:['sky','earth','human'], sky:{mult}, earth:{mult}, human:{mult,count,stunChance}, bolt:{mult},
+ *      healPills:{ stock:[{remaining,effect,...}], thresholdPct, ratioBonus, spent:[] } }`
+ *   · Boss（敌方第一个存活单位）不再普攻，改为按其回合走三式轮转（天：全体；地：战力最高 1 人；
+ *     人：随机 `count` 人 + `stunChance` 眩晕 1 回合，受我方 `stunResist` 减免）
+ *   · 回合末双方仍存活时：随机劈 1 名我方（`bolt`）+ 回血丹按阈值自动服（`healPills`，可选）
+ *   · 三式 / 劈走 `tribulationMoveDamageOf` 同一承伤公式，不吃暴击 / 连击 / 闪避
+ *   · 帧仍是 `type:'attack'` 形状 + `move:'sky'|'earth'|'human'|'bolt'` 标记；回血丹帧 `type:'heal'`
+ *
  * @returns {{ allies, enemies, frames, outcome:'victory'|'defeat'|'retreated', rounds, deaths, withdrawn }}
  */
 export const simulateBattle = (
-  { allies = [], enemies = [], autoRetreatPct = TUNING.autoRetreatDefaultPct, permadeath = false, maxRounds = TUNING.maxRoundsPerBattle } = {},
+  { allies = [], enemies = [], autoRetreatPct = TUNING.autoRetreatDefaultPct, permadeath = false, maxRounds = TUNING.maxRoundsPerBattle, bossPattern = null } = {},
   rng = Math.random
 ) => {
+  const pattern = bossPattern && typeof bossPattern === 'object' ? bossPattern : null
   const frames = []
   let round = 0
   let outcome = 'ongoing'
@@ -1126,6 +1225,48 @@ export const simulateBattle = (
           actorName: actor.name,
           text: `${actor.name} 被震得无法出手`
         })
+        continue
+      }
+      // 渡劫天劫 Boss：按回合走三式轮转，不普攻（`bossPattern` 为 null 时整段不进入）
+      if (pattern && actor.side === 'enemy') {
+        const moves = Array.isArray(pattern.moves) && pattern.moves.length ? pattern.moves : ['sky', 'earth', 'human']
+        const move = moves[(round - 1) % moves.length]
+        const pool = allies.filter(u => u.alive)
+        if (!pool.length) break
+        const hitAlly = (target, mult, withStun = false) => {
+          const damage = tribulationMoveDamageOf(actor, target, mult)
+          target.currentHealth = Math.max(target.currentHealth - damage, 0)
+          if (target.currentHealth <= 0) {
+            target.alive = false
+            target.status = permadeath && target.source === 'offspring' ? 'fallen' : 'ko'
+            killerOf.set(target.uid, actor.name)
+          }
+          const stunned = withStun && target.alive
+          if (stunned) target.stunned = true
+          frames.push(tribulationMoveFrameOf({ boss: actor, round, target, damage, move, stun: stunned }))
+        }
+        if (move === 'sky') {
+          const mult = num(pattern.sky?.mult, 0.3)
+          for (const target of pool) hitAlly(target, mult)
+        } else if (move === 'earth') {
+          const mult = num(pattern.earth?.mult, 1.5)
+          let target = pool[0]
+          for (const u of pool) if (combatPowerOf(u) > combatPowerOf(target)) target = u
+          hitAlly(target, mult)
+        } else if (move === 'human') {
+          const cfg = pattern.human || {}
+          const mult = num(cfg.mult, 0.2)
+          const count = Math.min(Math.max(Math.floor(num(cfg.count, 3)), 1), pool.length)
+          const work = [...pool]
+          for (let i = 0; i < count; i += 1) {
+            const idx = Math.min(Math.floor(num(rng(), 0) * work.length), work.length - 1)
+            const target = work.splice(idx, 1)[0]
+            if (!target) break
+            const chance = clamp(num(cfg.stunChance, 0.3) - num(target.stats.stunResist), 0, 1)
+            const stun = num(rng(), 1) < chance
+            hitAlly(target, mult, stun)
+          }
+        }
         continue
       }
       const foes = (actor.side === 'ally' ? enemies : allies).filter(u => u.alive)
@@ -1204,6 +1345,26 @@ export const simulateBattle = (
         healthPctOf(target) <= num(autoRetreatPct)
       ) {
         if (withdrawAlly(target)) playerWithdrew = true
+      }
+    }
+
+    // 渡劫回合末：双方仍有存活时 —— 随机劈 1 人（`bolt`）+ 回血丹按阈值自动服（`healPills`）
+    if (pattern && enemies.some(u => u.alive) && allies.some(u => u.alive && !u.withdrawn)) {
+      const boss = enemies.find(u => u.alive)
+      if (num(pattern.bolt?.mult, 0) > 0) {
+        const pool = allies.filter(u => u.alive && !u.withdrawn)
+        const target = pool[Math.min(Math.floor(num(rng(), 0) * pool.length), pool.length - 1)]
+        const damage = tribulationMoveDamageOf(boss, target, pattern.bolt.mult)
+        target.currentHealth = Math.max(target.currentHealth - damage, 0)
+        if (target.currentHealth <= 0) {
+          target.alive = false
+          target.status = permadeath && target.source === 'offspring' ? 'fallen' : 'ko'
+          killerOf.set(target.uid, boss.name)
+        }
+        frames.push(tribulationMoveFrameOf({ boss, round, target, damage, move: 'bolt' }))
+      }
+      if (pattern.healPills) {
+        for (const frame of tribulationHealPillsOf({ allies, state: pattern.healPills, round })) frames.push(frame)
       }
     }
 
