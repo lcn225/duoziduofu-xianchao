@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""把 素材/SS 里的精灵图集（PNG + JSON atlas）打包成页面用的 WebM 动画。
+"""把 素材/40-游戏引用/SS 里的精灵图集（PNG + JSON atlas）打包成页面用的 WebM 动画。
 
 用法（在仓库根目录）：
     python scripts/import-anims.py
     python scripts/import-anims.py --height 300 --fps 10 --crf 32
-    python scripts/import-anims.py --src 素材/SS --out src/assets/anim
+    python scripts/import-anims.py --src 素材/40-游戏引用/SS --out src/assets/anim
 
 输入：
     - 每个 .zip 里要有 spritesheet_*.png + *.json（TexturePacker / Phaser 格式）
@@ -21,7 +21,7 @@
 ffmpeg 查找顺序：`--ffmpeg` 参数 → 环境变量 FFMPEG → PATH 里的 ffmpeg
 → `imageio_ffmpeg` 自带的二进制（pip install imageio-ffmpeg）。
 
-新增动画：把 zip 丢进 素材/SS，在 ANIM_KINDS 里加一行（或直接把 zip 命名成英文 kind），
+新增动画：把 zip 丢进 素材/40-游戏引用/SS，在 ANIM_KINDS 里加一行（或直接把 zip 命名成英文 kind），
 重跑本脚本即可；组件不需要改。
 """
 
@@ -52,7 +52,7 @@ ANIM_KINDS = {
     "互动": "interact",
 }
 
-# `素材/webm` 里已经编码好的成片 → kind（2026-10-21 新增 `--from-webm` 模式）。
+# `素材/40-游戏引用/webm` 里已经编码好的成片 → kind（2026-10-21 新增 `--from-webm` 模式）。
 # 命名和 SS 目录不完全一致（「乡间巡视」vs「巡视乡间」、「修炼」vs「练功」），
 # 这里统一兜住；不认识的仍按 ASCII 名当 kind，中文名会被跳过。
 WEBM_KINDS = {
@@ -331,11 +331,11 @@ def write_manifest(entries: dict[str, dict], out_dir: Path) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--src", default="素材/SS", help="SS 素材目录（zip 或已解压目录）")
+    ap.add_argument("--src", default="素材/40-游戏引用/SS", help="SS 素材目录（zip 或已解压目录）")
     ap.add_argument(
         "--from-webm",
         default=None,
-        help="改成从已编码的 webm 目录导入（如 素材/webm）；会与现有 manifest 合并",
+        help="改成从已编码的 webm 目录导入（如 素材/40-游戏引用/webm）；会与现有 manifest 合并",
     )
     ap.add_argument(
         "--only",

@@ -2,7 +2,8 @@
 """
 老虎机（气运轮盘 M0）素材构建 —— 2026-11-28
 
-输入：素材/老虎机/（用户给的原始 PNG，白底 / 黑底）
+输入：素材/40-游戏引用/老虎机/（用户给的原始 PNG，白底 / 黑底）
+      素材/20-中间/老虎机/（三张抠图件：主框架 / 手柄底座 / 拉杆手柄）
 输出：src/assets/slot/
   · frame.webp        主框架（自带透明）
   · lever-base.webp   拉杆底座（自带透明）
@@ -23,7 +24,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, '素材', '老虎机')
+SRC = os.path.join(ROOT, '素材', '40-游戏引用', '老虎机')
+CUT = os.path.join(ROOT, '素材', '20-中间', '老虎机')
 OUT = os.path.join(ROOT, 'src', 'assets', 'slot')
 
 BAND_FILES = {
@@ -96,7 +98,7 @@ def key_white_background(img, tol=60):
 
 
 def build_frame():
-    src = Image.open(os.path.join(SRC, '老虎机主框架抠图.png')).convert('RGBA')
+    src = Image.open(os.path.join(CUT, '老虎机主框架抠图.png')).convert('RGBA')
     # 显示宽度 440px，2 倍屏 880 足够；再大只是白烧流量
     save_webp(src, 'frame.webp', max_w=880, quality=88)
     # ---- 量 9 个槽位：亮且低饱和 = 宣纸内芯；金色描边饱和度高，会被排除 ----
@@ -150,9 +152,9 @@ def build_frame():
 def build_parts():
     # 抠图四周有一圈很淡的阴影（alpha 8~120），默认按 8 裁不掉 ⇒
     # 图片盒子会比可见底座大一圈，组件按盒子对齐就会「悬空」。这里按可见不透明度 128 裁紧。
-    base = Image.open(os.path.join(SRC, '手柄底座抠图.png')).convert('RGBA')
+    base = Image.open(os.path.join(CUT, '手柄底座抠图.png')).convert('RGBA')
     save_webp(trim_alpha(base, thresh=128), 'lever-base.webp', max_w=560, quality=88)
-    lever = Image.open(os.path.join(SRC, '拉杆手柄抠图.png')).convert('RGBA')
+    lever = Image.open(os.path.join(CUT, '拉杆手柄抠图.png')).convert('RGBA')
     save_webp(trim_alpha(lever, thresh=128), 'lever.webp', max_h=800, quality=88)
 
 
