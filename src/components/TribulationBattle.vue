@@ -62,7 +62,7 @@
         </div>
       </section>
 
-      <!-- 结束后成果条：插在天劫与我方之间，突出本次战果 -->
+      <!-- 结束后战果卡：整块插在天劫与我方之间，突出成果、一目了然 -->
       <section v-if="finished" class="stage-card result-card">
         <div class="result-main">
           <span class="result-label">我方总伤</span>
@@ -72,6 +72,38 @@
           {{ report.rounds }} 回合 · Boss 剩血 {{ formatAmount(report.bossRemainingHp) }} /
           {{ formatAmount(report.bossMaxHp) }}（剩 {{ bossRemainingPct.toFixed(1) }}%）
         </div>
+        <n-alert :type="isVictory ? 'success' : 'error'" show-icon :bordered="false" style="margin-top: 10px">
+          {{ isVictory ? texts.victoryBody : texts.defeatBody }}
+        </n-alert>
+        <n-descriptions :column="2" size="small" bordered label-placement="left" style="margin-top: 12px">
+          <n-descriptions-item label="结果">
+            <n-text :type="isVictory ? 'success' : 'error'" strong>
+              {{ isVictory ? texts.victoryTitle : texts.defeatTitle }}
+            </n-text>
+          </n-descriptions-item>
+          <n-descriptions-item label="总回合数">{{ report.rounds }} 回合</n-descriptions-item>
+          <n-descriptions-item label="Boss 剩血">
+            {{ formatAmount(report.bossRemainingHp) }} / {{ formatAmount(report.bossMaxHp) }}
+            <n-text depth="3" style="font-size: 12px">（剩 {{ bossRemainingPct.toFixed(1) }}%）</n-text>
+          </n-descriptions-item>
+          <n-descriptions-item :label="texts.permadeathLabel" :span="2">
+            <span v-if="!report.deaths.length">无</span>
+            <div v-else class="name-chips">
+              <n-tag
+                v-for="(d, i) in report.deaths"
+                :key="`${d.refId}-${i}`"
+                size="small"
+                type="error"
+                :bordered="false"
+              >
+                {{ d.name }}（亡于{{ d.killerName || '天劫' }}）
+              </n-tag>
+            </div>
+          </n-descriptions-item>
+          <n-descriptions-item label="补给消耗" :span="2">
+            {{ spentText }}
+          </n-descriptions-item>
+        </n-descriptions>
       </section>
 
       <!-- 我方总血条 + 头像行 -->
@@ -135,42 +167,6 @@
             <span class="log-round">R{{ line.round }}</span>{{ line.text }}
           </div>
         </div>
-      </section>
-
-      <!-- 战报概要（自然播完后展示；数据来自已落盘的 endgame.report） -->
-      <section v-if="finished" class="stage-card summary-card">
-        <n-alert :type="isVictory ? 'success' : 'error'" show-icon :bordered="false">
-          {{ isVictory ? texts.victoryBody : texts.defeatBody }}
-        </n-alert>
-        <n-descriptions :column="2" size="small" bordered label-placement="left" style="margin-top: 12px">
-          <n-descriptions-item label="结果">
-            <n-text :type="isVictory ? 'success' : 'error'" strong>
-              {{ isVictory ? texts.victoryTitle : texts.defeatTitle }}
-            </n-text>
-          </n-descriptions-item>
-          <n-descriptions-item label="总回合数">{{ report.rounds }} 回合</n-descriptions-item>
-          <n-descriptions-item label="Boss 剩血">
-            {{ formatAmount(report.bossRemainingHp) }} / {{ formatAmount(report.bossMaxHp) }}
-            <n-text depth="3" style="font-size: 12px">（剩 {{ bossRemainingPct.toFixed(1) }}%）</n-text>
-          </n-descriptions-item>
-          <n-descriptions-item :label="texts.permadeathLabel" :span="2">
-            <span v-if="!report.deaths.length">无</span>
-            <div v-else class="name-chips">
-              <n-tag
-                v-for="(d, i) in report.deaths"
-                :key="`${d.refId}-${i}`"
-                size="small"
-                type="error"
-                :bordered="false"
-              >
-                {{ d.name }}（亡于{{ d.killerName || '天劫' }}）
-              </n-tag>
-            </div>
-          </n-descriptions-item>
-          <n-descriptions-item label="补给消耗" :span="2">
-            {{ spentText }}
-          </n-descriptions-item>
-        </n-descriptions>
       </section>
     </div>
 

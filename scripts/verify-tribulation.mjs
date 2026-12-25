@@ -1134,7 +1134,7 @@ check(
   '文案·段6：原 13 键齐全且新增键全非空，胜后写「元婴」、全表不写「已渡劫」',
   ['noticeTitle', 'noticeBody', 'noticeAction', 'promptTitle', 'promptBody', 'confirmText', 'confirmOk',
     'confirmCancel', 'victoryTitle', 'victoryBody', 'defeatTitle', 'defeatBody', 'reportTitle',
-    'noticeHint', 'promptExtra', 'victorySummaryNote', 'defeatNotice', 'summaryTitle', 'summaryTimeHint',
+    'noticeHint', 'promptExtra', 'defeatNotice', 'summaryTitle', 'summaryTimeHint',
     'milestonesTitle', 'readonlyLineageTitle', 'readonlyOffspringTitle', 'readonlyHint', 'restartButton',
     'restartConfirm', 'importButton', 'backHome', 'viewSummary', 'permadeathLabel'
   ].every(k => typeof TRIBULATION_TEXTS[k] === 'string' && TRIBULATION_TEXTS[k].trim().length > 0) &&
@@ -1147,9 +1147,9 @@ check(
   !TRIBULATION_TEXTS.defeatBody.includes('家族仍在') &&
     !TRIBULATION_TEXTS.defeatBody.includes('香火未绝') &&
     !Object.values(TRIBULATION_TEXTS).some(t => t.includes('此战无论胜负，此档终局')) &&
-    TRIBULATION_TEXTS.confirmText.includes('打完就定了') &&
+    TRIBULATION_TEXTS.confirmText.includes('天门一开') &&
     TRIBULATION_TEXTS.defeatNotice.includes('封卷') &&
-    TRIBULATION_TEXTS.victorySummaryNote.includes('不可再叩天门'),
+    !Object.prototype.hasOwnProperty.call(TRIBULATION_TEXTS, 'victorySummaryNote'),
   true
 )
 check(
@@ -1175,7 +1175,8 @@ check(
   endgameViewSrc.includes('playerStore.endgame?.result === \'victory\'') &&
     endgameViewSrc.includes('texts[isVictory ? \'victoryTitle\' : \'defeatTitle\']') &&
     endgameViewSrc.includes('texts[isVictory ? \'victoryBody\' : \'defeatBody\']') &&
-    endgameViewSrc.includes('texts[isVictory ? \'victorySummaryNote\' : \'defeatNotice\']') &&
+    endgameViewSrc.includes('v-if="!isVictory"') &&
+    endgameViewSrc.includes('texts.defeatNotice') &&
     endgameViewSrc.includes('texts.summaryTitle') &&
     endgameViewSrc.includes('texts.summaryTimeHint'),
   true
@@ -1277,7 +1278,7 @@ check(
     prepModalSrc.includes('label="阵容"') &&
     prepModalSrc.includes('label="补给"') &&
     prepModalSrc.includes('此战无撤退保护，子嗣陨落不可复生；胜则仙途再续，败则仙途断绝。') &&
-    TRIBULATION_TEXTS.confirmText.includes('打完就定了'),
+    TRIBULATION_TEXTS.confirmText.includes('天门一开') && TRIBULATION_TEXTS.confirmText.includes('导出存档'),
   true
 )
 check(
@@ -1343,6 +1344,39 @@ check(
   !Object.values(TRIBULATION_TEXTS).some(t => t.includes('倒地未陨') || t.includes('已渡劫')) &&
     TRIBULATION_TEXTS.defeatBody.includes('仙途止此') &&
     TRIBULATION_TEXTS.defeatNotice.includes('封卷'),
+  true
+)
+
+// ================= 十八、二次实测反馈修正（2026-12-25 用户实测 6 条） =================
+const offlineStoreSrc = readSrc('src/stores/modules/offline.js')
+check(
+  '实测2·二次确认改古风仙气（天门/道痕/导出存档），胜后冗余提示 victorySummaryNote 已删',
+  TRIBULATION_TEXTS.confirmText.includes('天门一开') &&
+    TRIBULATION_TEXTS.confirmText.includes('道痕') &&
+    TRIBULATION_TEXTS.confirmText.includes('导出存档') &&
+    !TRIBULATION_TEXTS.confirmText.includes('打完就定了') &&
+    !Object.prototype.hasOwnProperty.call(TRIBULATION_TEXTS, 'victorySummaryNote') &&
+    !endgameViewSrc.includes('victorySummaryNote'),
+  true
+)
+check(
+  '实测2·离线报告境界读展示名（胜后元婴，不再显示金丹十层）',
+  offlineStoreSrc.includes('realm: this.realmDisplayName || this.realm ||'),
+  true
+)
+check(
+  '实测2·战果卡整块（我方总伤 + 结果 / 回合 / Boss 剩血 / 阵亡 / 补给）插在天劫与我方之间，无底部重复概要',
+  (() => {
+    const bossAt = battleViewSrc.indexOf('class="stage-card boss-card"')
+    const resultAt = battleViewSrc.indexOf('class="stage-card result-card"')
+    const allyAt = battleViewSrc.indexOf('ally-total-head')
+    const logAt = battleViewSrc.indexOf('class="log-list"')
+    return bossAt > 0 && resultAt > bossAt && allyAt > resultAt && logAt > allyAt &&
+      battleViewSrc.slice(resultAt, allyAt).includes('label="结果"') &&
+      battleViewSrc.slice(resultAt, allyAt).includes('label="总回合数"') &&
+      battleViewSrc.slice(resultAt, allyAt).includes('label="补给消耗"') &&
+      !battleViewSrc.includes('summary-card')
+  })(),
   true
 )
 

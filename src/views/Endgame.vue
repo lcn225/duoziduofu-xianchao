@@ -21,8 +21,8 @@
 
       <div class="endgame-body">
         <p class="endgame-lead">{{ texts[isVictory ? 'victoryBody' : 'defeatBody'] }}</p>
-        <n-alert :type="isVictory ? 'success' : 'warning'" show-icon :bordered="false">
-          {{ texts[isVictory ? 'victorySummaryNote' : 'defeatNotice'] }}
+        <n-alert v-if="!isVictory" type="warning" show-icon :bordered="false">
+          {{ texts.defeatNotice }}
         </n-alert>
 
         <!-- 总结块：两结局共用 -->

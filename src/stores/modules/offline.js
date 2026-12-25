@@ -765,7 +765,8 @@ export const actions = {
       offspring: list.length,
       rooted: list.filter(child => child?.hasRoot).length,
       level: num(this.level),
-      realm: this.realm || '',
+      // 胜后元婴不落 level（境界表止于 30 级金丹十层），报告读展示名免得显示「金丹十层」
+      realm: this.realmDisplayName || this.realm || '',
       /** A1-3：四属性面板快照 —— 报告里的「攻 20.8（+3.6）」就靠它做差 */
       panel: { ...(this.combatPanel || {}) },
       cultivation: num(this.cultivation),

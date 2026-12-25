@@ -96,12 +96,11 @@ export const TRIBULATION_TEXTS = Object.freeze({
   promptTitle: '三才幡阵 · 叩问天门',
   promptBody: '三才幡阵已列，静候天门一开。',
   promptExtra: '正在探索或秘境挂机也可直接渡劫；回放期间仙途时间暂停。',
-  confirmText: '这一战打完就定了，点下去马上结算；不放心的话，先导出存档留个底。',
+  confirmText: '天门一开，便无退路；此役一了，仙途立判。若心下尚有未安，可先导出存档，留存此刻道痕，再叩关门。',
   confirmOk: '叩问天门',
   confirmCancel: '再作准备',
   victoryTitle: '渡劫成功',
   victoryBody: '劫雷散尽，紫气东来。元婴初成，仙途自此开阔。',
-  victorySummaryNote: '元婴初成，仙途仍可继续；此战已定，不可再叩天门。',
   defeatTitle: '身死道消',
   defeatBody: '天威难测，此身已尽。仙途止此，唯余旧卷供后人凭吊。',
   defeatNotice:
