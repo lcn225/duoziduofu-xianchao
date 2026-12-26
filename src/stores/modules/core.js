@@ -227,6 +227,8 @@ export const actions = {
       if (typeof this.checkStoryRavenLetters === 'function' && !isBreakthroughSilent()) {
         this.checkStoryRavenLetters()
       }
+      // 成就关键事件检查（2026-12-26 #55）：突破成功即时判一次（离线重放批处理期间自动静默）
+      this.checkAchievementsNow?.()
       this.saveData()
       return true
     }
@@ -254,6 +256,8 @@ export const actions = {
         panelBefore,
         panelAfter: panelSnapshotOf(this)
       })
+      // 成就关键事件检查（2026-12-26 #55）：外功突破成功即时判一次
+      this.checkAchievementsNow?.()
       this.saveData()
       return true
     }

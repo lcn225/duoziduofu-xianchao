@@ -218,7 +218,7 @@
     { key: 'sky', label: '【天式 · 雷云覆顶】' },
     { key: 'earth', label: '【地式 · 劫火灼身】' },
     { key: 'human', label: '【人式 · 心魔乱神】' },
-    { key: 'bolt', label: '【回合末 · 劫雷劈落】' },
+    { key: 'bolt', label: '【劫雷 · 追魂灭顶】' },
     { key: 'passive', label: '【九霄诛逆】' }
   ]
   const activeMoveTip = ref(null)

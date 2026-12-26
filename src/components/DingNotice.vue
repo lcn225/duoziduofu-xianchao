@@ -35,9 +35,9 @@
   const visible = ref(false)
   const text = ref(formatNoticeText())
   const kind = ref('ding')
-  // 有喜 / 老九到货 = success；讣告 / 陨落 / 资源不足 = warning（第 2 档横幅，不暂停时钟）
+  // 有喜 / 老九到货 / 成就达成 = success；讣告 / 陨落 / 资源不足 = warning（第 2 档横幅，不暂停时钟）
   const alertType = computed(() =>
-    kind.value === 'ding' || kind.value === 'broker' ? 'success' : 'warning'
+    kind.value === 'ding' || kind.value === 'broker' || kind.value === 'achievement' ? 'success' : 'warning'
   )
   // 横幅队列（2026-12-24 金丹点检）：**正在展示时，后来的先排队、不打断当前这条**。
   // 原来每条新通知都直接改 text 并重置 6 秒计时 —— 金丹下每 4 秒一条讣告，

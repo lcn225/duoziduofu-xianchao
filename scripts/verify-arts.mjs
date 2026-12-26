@@ -52,6 +52,7 @@ import {
   takeOfflineMaterialUnits,
   lockedBaseIdsOf,
   diagnoseArtRecipesOf,
+  diagnoseRecipeShortageOf,
   artRecipeOptionsOf,
   upgradedBaseOf,
   buildRecipeOutput,
@@ -1039,6 +1040,44 @@ check(
   diagShort.rows.every(row => (row.status === 'ready') === planMaterialsOf(row.recipe, bagShort).ok),
   true
 )
+// #54（2026-12-26）：单条诊断（镇守页只看当前排班配方）+ 可做批数（百艺页卡片预估产量）
+const diagOneReady = diagnoseRecipeShortageOf(recipeById('forge_lingteng'), bagShort)
+const diagOneMissing = diagnoseRecipeShortageOf(recipeById('forge_huiguang'), bagShort)
+const diagOneMissingRow = diagRowOf(diagShort, 'forge_huiguang')
+check('单条诊断：料齐为 ready、无缺料文案', [diagOneReady.status, diagOneReady.shortageText], [
+  'ready',
+  ''
+])
+check(
+  '单条诊断：缺料为 missing、带缺料文案',
+  [diagOneMissing.status, diagOneMissing.shortageText],
+  ['missing', '金属 1/2']
+)
+check(
+  '单条诊断：缺料明细（type/need/have/short）与全量诊断同口径',
+  [diagOneMissing.missing, diagOneMissingRow.missing],
+  [
+    [{ type: '金属', need: 2, have: 1, short: 1 }],
+    [{ type: '金属', need: 2, have: 1, short: 1 }]
+  ]
+)
+check('单条诊断：空配方返回 null', diagnoseRecipeShortageOf(null, bagShort), null)
+check('可做批数：缺料配方为 0', diagOneMissingRow.batches, 0)
+check('可做批数：料齐配方 = craftableCountOf', diagRowOf(diagShort, 'forge_lingteng').batches, 1)
+check(
+  '可做批数：全量诊断与 craftableCountOf 逐条一致',
+  diagFull.rows.every(row => row.batches === craftableCountOf(row.recipe, bagFull)),
+  true
+)
+check(
+  '可做批数：ready 的配方至少 1 批、missing 的为 0 批',
+  [
+    diagFull.rows.filter(r => r.status === 'ready').every(r => r.batches >= 1),
+    diagShort.missingRows.every(r => r.batches === 0)
+  ],
+  [true, true]
+)
+
 const optsOfShort = artRecipeOptionsOf(diagShort, row => row.recipe.name)
 check('缺料选项：可做排在最前', optsOfShort[0].status, 'ready')
 check('缺料选项：可做带 ✓ 前缀', optsOfShort[0].label.startsWith('✓ '), true)
@@ -1098,6 +1137,17 @@ const src = readFileSync(join(root, 'src/plugins/arts.js'), 'utf8')
 check('纯函数层：不 import vue', /from ['"]vue['"]/.test(src), false)
 check('纯函数层：不 import pinia', /from ['"]pinia['"]/.test(src), false)
 check('纯函数层：不 import store', /stores\//.test(src), false)
+
+// #54（2026-12-26）：配方配置单点化（镇守页只读 + 跳转，百艺页卡片为唯一选择器）
+const dayViewSrc = readFileSync(join(root, 'src/views/Day.vue'), 'utf8')
+const artsViewSrc = readFileSync(join(root, 'src/views/Arts.vue'), 'utf8')
+check('镇守页：不再有配方下拉（无 n-select / setArtRecipe）', /<n-select|setArtRecipe/.test(dayViewSrc), false)
+check('镇守页：缺料横幅带去百艺页入口', /goArts\(stop\.art\)/.test(dayViewSrc), true)
+check('镇守页：周批与排班行都带有去百艺换配方入口', /goArts\(row\.art\)/.test(dayViewSrc), true)
+check('镇守页：只看当前排班配方做单条诊断', /diagnoseRecipeShortageOf/.test(dayViewSrc), true)
+check('百艺页：取消排班下拉（无 n-select）', /<n-select/.test(artsViewSrc), false)
+check('百艺页：图鉴卡片为唯一选择器', /v-for="entry in view\.cards"/.test(artsViewSrc), true)
+check('百艺页：缺料卡排班需确认（弹出 dialog）', /dialog\.warning/.test(artsViewSrc), true)
 
 // ================= 汇总 =================
 if (LIST) {

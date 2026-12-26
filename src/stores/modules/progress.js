@@ -6,6 +6,9 @@ import {
   danLunSnapshotOf,
   pickDanLunCandidatesOf
 } from '../../plugins/danLun.js'
+import { checkAchievements } from '../../plugins/achievements.js'
+import { emitNotice } from '../../plugins/notice.js'
+import { isPlainStore } from './plainStore.js'
 
 // 进度与统计：解锁项、成就、以及成就判定要读的各类计数器
 export const state = () => ({
@@ -59,6 +62,30 @@ export const getters = {
 }
 
 export const actions = {
+  /**
+   * 成就统一检查入口（2026-12-26 #55）：日结 / 读档 / 关键事件后调。
+   *
+   * 纯函数 `checkAchievements(this)` 只往 `completedAchievements` 追加 id；
+   * 这里负责**一次落盘**（有新增才调一次 `saveData()`，不再每条成就写一次盘）
+   * 与**第 2 档横幅通知**（多条目合并成一条；离线重放批处理期间静默，避免刷屏）。
+   *
+   * @param {{ save?: boolean, notify?: boolean }} [options]
+   * @returns {Array<object>} 本次新完成的成就条目
+   */
+  checkAchievementsNow({ save = true, notify = true } = {}) {
+    const newly = checkAchievements(this)
+    if (!newly.length) return newly
+    // 离线重放跑在影子 store（`isPlainStore`）上：只判不弹，避免一次重放刷几十条横幅
+    if (notify && !isPlainStore(this)) {
+      emitNotice({
+        kind: 'achievement',
+        items: newly.map(item => ({ name: item.name, description: item.description }))
+      })
+    }
+    if (save) this.saveData()
+    return newly
+  },
+
   /** 记住走过的探索图（去重）。`startExploration` 里调 */
   noteVisitedLocation(locationId) {
     const id = String(locationId || '')

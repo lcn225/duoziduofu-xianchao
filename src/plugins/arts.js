@@ -1476,29 +1476,97 @@ export const lockedBaseIdsOf = (recipe, items = []) => {
  * @param {{knownRecipeIds?:string[], realmTier?:string, activeRecipeId?:string}} opts
  * @returns {{rows:Array, readyRows:Array, missingRows:Array, activeRow:Object|null, alternatives:Array}}
  *   row = { recipe, recipeId, status:'ready'|'missing', missing:[{type,need,have,short}],
- *           shortageText, lockedBaseIds }
+ *           shortageText, batches, lockedBaseIds };
+ *   `batches` = 按当前库存够做几批（0 = 缺料；与 `craftableCountOf` 同口径，一次汇总不逐条扫包）
  *   alternatives 仅在 activeRow 缺料时给出：当前库存可直接开工的候选，
  *   按「产物阶位接近当前配方 → 同阶优先」排，供玩家手动确认更换（不自动替玩家换）。
  */
+/**
+ * 单条配方缺料诊断（#54，2026-12-26）：与 `diagnoseArtRecipesOf` 的 row 同形（另带 `plan`）。
+ *
+ * 给镇守页「只看当前排班这一条」用 —— 每次只算 1 条 `planMaterialsOf`，
+ * 不做逐配方全量诊断（守 168× 口径：主界面 4 艺 × 1 条，完整诊断只在百艺页）。
+ */
+export const diagnoseRecipeShortageOf = (recipe, items = []) => {
+  if (!recipe) return null
+  const plan = planMaterialsOf(recipe, items)
+  const missing = (plan.missing || []).map(m => ({
+    type: m.type,
+    need: m.need,
+    have: m.have,
+    short: Math.max(0, m.need - m.have)
+  }))
+  return {
+    recipe,
+    recipeId: recipe.id,
+    status: missing.length ? 'missing' : 'ready',
+    missing,
+    shortageText: missing.map(m => `${m.type} ${m.have}/${m.need}`).join('、'),
+    plan
+  }
+}
+
+/**
+ * 按 `type` × 阶汇总可用件数（一次遍历，供多配方批量估算「够做几批」）。
+ * 口径同 `craftableCountOf`：按 `type` 匹配、阶 ≤ 配方阶。
+ */
+const materialTierTotalsOf = items => {
+  const totals = new Map()
+  const add = (type, tier, units) => {
+    if (!type || units <= 0) return
+    let buckets = totals.get(type)
+    if (!buckets) {
+      buckets = new Map()
+      totals.set(type, buckets)
+    }
+    const key = Math.max(0, Number(tier) || 0)
+    buckets.set(key, (buckets.get(key) || 0) + units)
+  }
+  const bag = offlineMaterialBag
+  if (bag) {
+    for (const list of bag.byType.values()) {
+      for (const entry of list) add(entry.item.type, entry.item.tier, entry.units - entry.consumed)
+    }
+  } else {
+    for (const item of materialsOf(items)) add(item.type, item.tier, unitsOf(item))
+  }
+  return totals
+}
+
+/** 由 type×阶汇总算「现有库存够做几批」（口径同 `craftableCountOf`） */
+const batchesFromTotalsOf = (recipe, totals) => {
+  const cap = materialTierCapOf(recipe)
+  const needByType = new Map()
+  for (const input of recipe?.inputs || []) {
+    const type = input?.type
+    const count = Math.max(0, Math.floor(Number(input?.count) || 0))
+    if (!type || count <= 0) continue
+    needByType.set(type, (needByType.get(type) || 0) + count)
+  }
+  if (!needByType.size) return 0
+  let runs = Infinity
+  for (const [type, need] of needByType.entries()) {
+    let have = 0
+    for (const [tier, units] of totals.get(type) || []) {
+      if (tier <= cap) have += units
+    }
+    runs = Math.min(runs, Math.floor(have / need))
+  }
+  return Number.isFinite(runs) ? Math.max(runs, 0) : 0
+}
+
 export const diagnoseArtRecipesOf = (art, items = [], opts = {}) => {
   const known = Array.isArray(opts.knownRecipeIds) ? new Set(opts.knownRecipeIds) : null
   const realmTier = opts.realmTier || 'qi'
+  const totals = materialTierTotalsOf(items)
   const rows = recipesOfArt(art)
     .filter(recipe => recipeAvailableAtOf(recipe, realmTier) && (!known || known.has(recipe.id)))
     .map(recipe => {
-      const plan = planMaterialsOf(recipe, items)
-      const missing = (plan.missing || []).map(m => ({
-        type: m.type,
-        need: m.need,
-        have: m.have,
-        short: Math.max(0, m.need - m.have)
-      }))
+      const { plan, ...row } = diagnoseRecipeShortageOf(recipe, items)
       return {
-        recipe,
-        recipeId: recipe.id,
-        status: missing.length ? 'missing' : 'ready',
-        missing,
-        shortageText: missing.map(m => `${m.type} ${m.have}/${m.need}`).join('、'),
+        ...row,
+        /** 按当前库存够做几批（0 = 缺料）；百艺页卡片「预估产量」用它 */
+        batches: batchesFromTotalsOf(recipe, totals),
         lockedBaseIds: [...new Set(plan.plan.map(entry => entry.baseId).filter(Boolean))]
       }
     })

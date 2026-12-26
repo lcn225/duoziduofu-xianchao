@@ -205,6 +205,8 @@ export const actions = {
       deaths,
       report: battle.report
     }
+    // 成就检查（2026-12-26 #55）：胜则「渡劫成功」与结局一并落同一次盘；不另弹横幅（结局页已展示）
+    this.checkAchievementsNow?.({ save: false, notify: false })
     // 当场落盘：不能等 15 秒节流窗口（刷新一次会回到「未渡劫」）
     await this.saveData({ force: true })
     return { ok: true, result, frames: battle.frames, report: battle.report, spent: battle.spent }

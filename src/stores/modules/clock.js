@@ -230,6 +230,9 @@ export const actions = {
         // 批次 22-B（2026-12-25）：日结时补查「飞鹰门传讯」（后建鸦巢补发 / 读档漏发兜底）。
         // 只在已建迅风鸦巢舍时发；未送过的步一次补齐，`faction.story.sent` 幂等。
         this.checkStoryRavenLetters?.()
+        // 成就统一检查（2026-12-26 #55）：读数全走现值，一次检查全表；有新解锁才一次落盘 + 一条横幅。
+        // 离线重放不走 day 钩子（读档末尾 initializePlayer 会补判一次），不在 168× 热路径里。
+        this.checkAchievementsNow?.()
       })
       /**
        * 模块六：月俸（2026-10-21）。

@@ -396,7 +396,7 @@
                 :bordered="false"
                 type="warning"
               >
-                {{ legacyTraitLabel(t) }} · 得自 {{ t.fromChildName }}
+                {{ legacyTraitLabelOf(t) }} · 得自 {{ t.fromChildName }}
               </n-tag>
             </n-space>
             <span class="hint">
@@ -465,12 +465,7 @@
       title="丹论"
       :style="{ maxWidth: '92vw', width: '420px' }"
     >
-      <div v-if="playerStore.danLun" class="danlun-detail">
-        <div class="danlun-detail-name">{{ playerStore.danLun.name }}</div>
-        <div class="danlun-detail-verse">论曰：{{ playerStore.danLun.verse }}</div>
-        <p v-for="(line, index) in playerStore.danLun.lines" :key="index">{{ line }}</p>
-        <div class="danlun-detail-source">· {{ playerStore.danLun.source }}</div>
-      </div>
+      <DanLunDetail :dan-lun="playerStore.danLun" />
     </n-modal>
 
     <!-- 通用心法说明（2026-12-24）：拿到通用心法后首次进本页弹一次，可关、不暂停时钟 -->
@@ -531,6 +526,8 @@
   import HarmonyRadar from '../components/HarmonyRadar.vue'
   import SwitchList from '../components/SwitchList.vue'
   import GangTraitsPanel from '../components/GangTraitsPanel.vue'
+  import DanLunDetail from '../components/DanLunDetail.vue'
+  import { legacyTraitLabelOf } from '../plugins/characterDetail'
   import {
     QI_ARTS,
     QI_ART_MAP,
@@ -553,7 +550,6 @@
   } from '../plugins/harmony'
   import { artEffectTextOf, artEffectDecayingOf } from '../plugins/artEffects'
   import { landTierName, tierName } from '../plugins/tiers'
-  import { ART_KINDS } from '../plugins/innerCourtData'
   import { elementName } from '../plugins/wuxing'
   import { getRealmName } from '../plugins/realm'
   import { secondsPerGameHourOf } from '../plugins/gameClock'
@@ -598,17 +594,6 @@
   const legacyTraits = computed(() => playerStore.practice?.legacyTraits || [])
 
   /** 传承词条的一句话（P60：按通道分流，闲趣标「无效果」） */
-  const legacyTraitLabel = t => {
-    const pct = value => `${Math.round((Number(value) || 0) * 100)}%`
-    if (!t?.type || t.type === 'cultivation') return `${t?.name || '词条'}（修行 ${pct(t?.effect)}）`
-    if (t.type === 'combat') return `${t?.name || '词条'}（战力 ${pct(t.effect)}）`
-    if (t.type === 'art') return `${t?.name || '词条'}（${ART_KINDS[t.artKind] || '功法'}熟练 ${pct(t.effect)}）`
-    if (t.type === 'specialty') {
-      return `${t?.name || '词条'}（${t.specialty?.key || ''}装备 ×${Math.round(1 + (Number(t.effect) || 0))}）`
-    }
-    return `${t?.name || '词条'}（无效果）`
-  }
-
   /** 门槛不达标时，把「还差多少」和「哪一维最值得练」说清楚 */
   const gateHintDimension = computed(() => playerStore.bestImprovement)
 
@@ -962,31 +947,6 @@
 
   .danlun-empty {
     font-size: 13px;
-    color: var(--ui-ink-sub);
-  }
-
-  .danlun-detail-name {
-    font-size: 17px;
-    letter-spacing: 0.12em;
-    color: var(--ui-gold);
-    margin-bottom: 10px;
-  }
-
-  .danlun-detail-verse {
-    font-size: 14px;
-    line-height: 1.8;
-    margin-bottom: 12px;
-  }
-
-  .danlun-detail p {
-    margin: 0;
-    font-size: 14px;
-    line-height: 1.9;
-  }
-
-  .danlun-detail-source {
-    margin-top: 10px;
-    font-size: 12px;
     color: var(--ui-ink-sub);
   }
 

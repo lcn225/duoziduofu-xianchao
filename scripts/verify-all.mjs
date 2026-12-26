@@ -41,6 +41,10 @@ const SCRIPTS = [
   'verify-changelog.mjs',
   // 2026-12-25：渡劫终局（批次 26 · 段 2 纯函数层：资格 / 阵容 / 补给 / Boss / 渡劫战 / 合击帧 / 结局状态）
   'verify-tribulation.mjs',
+  // 2026-12-26：#55 成就系统（数据驱动进度 / 旧硬伤回归 / 扩充分组 / 统一入口）
+  'verify-achievements.mjs',
+  // 2026-12-26：#49 人物详情纯函数拆解（属性来历 / 战斗百分比 / 词条汇总 / 丹论）
+  'verify-character-detail.mjs',
   // 2026-11-26：verify-guard 拆槽（断言 / 文档门禁两个槽 + 成败判定）
   'verify-hooks.mjs'
 ]

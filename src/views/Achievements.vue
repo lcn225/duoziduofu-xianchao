@@ -47,52 +47,36 @@
 
 <script setup>
   import { usePlayerStore } from '../stores/player'
-  import { achievements, getAchievementProgress } from '../plugins/achievements'
-  import { ref, onMounted } from 'vue'
+  import {
+    achievements,
+    getAchievementProgress,
+    ACHIEVEMENT_CATEGORY_NAMES
+  } from '../plugins/achievements'
+  import { onMounted } from 'vue'
   import { useMessage } from 'naive-ui'
-  import { checkAchievements } from '../plugins/achievements'
 
   const playerStore = usePlayerStore()
   const message = useMessage()
 
-  // 检查成就完成情况
+  // 成就检查已改为日结 / 读档 / 关键事件后的统一入口（#55）；
+  // 成就页挂载时只留兜底：调一次统一入口并提示本次新完成的条目（不再逐条写盘）。
   onMounted(() => {
-    const newlyCompletedAchievements = checkAchievements(playerStore)
-    // 显示新完成的成就
-    newlyCompletedAchievements.forEach(achievement => {
+    const newlyCompleted = playerStore.checkAchievementsNow?.({ notify: false }) || []
+    newlyCompleted.forEach(achievement => {
       message.success(`恭喜解锁新成就：${achievement.name}！\n\n${achievement.description}`, { duration: 3000 })
     })
   })
 
-  // 获取成就类别名称
-  // 注意：必须定义在 achievementCategories 之前。后者在 setup 阶段就用 .map() 同步调用了它，
-  // 而 const 存在暂时性死区，声明前调用会直接抛 ReferenceError 把整个页面打挂
-  const getCategoryName = category => {
-    const categoryNames = {
-      equipment: '装备成就',
-      dungeon_explore: '秘境探索',
-      dungeon_combat: '秘境战斗',
-      cultivation: '修炼成就',
-      breakthrough: '突破成就',
-      exploration: '探索成就',
-      collection: '收集成就',
-      resources: '资源成就',
-      alchemy: '炼丹成就'
-    }
-    return categoryNames[category] || '其他成就'
-  }
-
-  // 获取所有成就类别
-  // 过滤掉已废弃的成就（对应被压缩掉的境界，永远无法达成）
+  // 获取所有成就类别（显示名统一从 achievements.js 取；过滤已废弃成就）
   const achievementCategories = Object.entries(achievements).map(([key, value]) => ({
     key,
-    name: getCategoryName(key),
+    name: ACHIEVEMENT_CATEGORY_NAMES[key] || '其他成就',
     achievements: value.filter(a => !a.deprecated)
   }))
 
   // 检查成就是否完成
   const isAchievementCompleted = achievementId => {
-    return playerStore.completedAchievements.includes(achievementId)
+    return (playerStore.completedAchievements || []).includes(achievementId)
   }
 
   // 显示成就详情（2026-10-21 起成就不再发奖励，只展示名称与描述）

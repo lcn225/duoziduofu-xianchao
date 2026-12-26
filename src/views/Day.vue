@@ -487,15 +487,23 @@
                         筑基后开放
                       </n-tag>
                     </div>
+                    <!-- #54（2026-12-26）：配方配置归百艺页，这里只读展示当前排班 + 单条缺料状态 -->
                     <div v-if="row.unlocked && row.recipe" class="art-recipe-line">
                       <n-text depth="3" style="font-size: 12px">周批配方</n-text>
-                      <n-select
-                        size="small"
-                        style="width: 420px"
-                        :value="row.recipeId"
-                        :options="row.options"
-                        @update:value="playerStore.setArtRecipe(row.art, $event)"
-                      />
+                      <n-text style="font-size: 13px">
+                        {{ row.recipe.name }}（T{{ row.recipe.tier }}）
+                      </n-text>
+                      <n-tag
+                        v-if="row.diag"
+                        size="tiny"
+                        :bordered="false"
+                        :type="row.diag.status === 'ready' ? 'success' : 'warning'"
+                      >
+                        {{ row.diag.status === 'ready' ? '✓ 可做' : `✗ 缺 ${row.diag.shortageText}` }}
+                      </n-tag>
+                      <n-button text size="tiny" type="primary" @click="goArts(row.art)">
+                        去百艺换配方 →
+                      </n-button>
                     </div>
                   </div>
                 </div>
@@ -545,6 +553,24 @@
                       {{ weekReport.eveningTimes }} 次 · 互动 {{ weekReport.eveningInteractions }} 人次
                     </n-descriptions-item>
                   </n-descriptions>
+                  <!-- #54：周批缺料不会停排班，而是把轮次静默回流修炼 —— 周报里必须显式说出来 -->
+                  <n-alert
+                    v-if="weekShortageReturn.length"
+                    type="warning"
+                    :bordered="false"
+                    size="small"
+                  >
+                    <template #header>因缺料回流修炼</template>
+                    <div class="shortage-stop-line">
+                      <span>
+                        {{ weekShortageReturn.map(item => `${item.label} ${item.rounds} 轮`).join('、') }}
+                        因排班配方缺料没能做成，已改回修炼（可在百艺页换配方或补料）。
+                      </span>
+                      <n-button text size="tiny" type="warning" @click="goArts()">
+                        去百艺页调整 →
+                      </n-button>
+                    </div>
+                  </n-alert>
                   <n-text depth="3" style="font-size: 12px">
                     封地产出与内宅添丁 / 婚配 / 寿终见「内宅 → 内宅周报」；这里只列主角的修行结算。
                   </n-text>
@@ -605,7 +631,8 @@
                 </n-checkbox>
               </n-space>
 
-              <!-- #38 A 口径：缺料自动取消勾选后的页内提示（不加导航红点） -->
+              <!-- #38 A 口径：缺料自动取消勾选后的页内提示（不加导航红点）
+                   #54（2026-12-26）：每条补「去百艺页调整」入口（换配方 / 补料都在百艺页） -->
               <n-alert
                 v-if="shortageStops.length"
                 type="warning"
@@ -613,9 +640,14 @@
                 size="small"
               >
                 <template #header>已停止排班（缺料）</template>
-                <div v-for="stop in shortageStops" :key="stop.art">
-                  {{ ART_LABELS[stop.art] || stop.art }}「{{ stop.recipeName }}」缺
-                  {{ stop.shortageText }} —— 请换配方或补料后重新勾选排班。
+                <div v-for="stop in shortageStops" :key="stop.art" class="shortage-stop-line">
+                  <span>
+                    {{ ART_LABELS[stop.art] || stop.art }}「{{ stop.recipeName }}」缺
+                    {{ stop.shortageText }} —— 请去百艺页换配方或补料后再回来勾选。
+                  </span>
+                  <n-button text size="tiny" type="warning" @click="goArts(stop.art)">
+                    去百艺页调整 →
+                  </n-button>
                 </div>
               </n-alert>
 
@@ -649,16 +681,21 @@
                     筑基后开放
                   </n-tag>
                 </div>
+                <!-- #54（2026-12-26）：配方配置统一归百艺页；这里只读展示当前排班配方 +
+                     单条状态灯（每艺 1 次 planMaterialsOf，不做逐配方全量诊断） -->
                 <div v-if="row.unlocked && row.recipe" class="art-recipe-line">
                   <n-text depth="3" style="font-size: 12px">排班配方</n-text>
-                  <!-- 主界面只做排班选择，不做缺料诊断（逐配方扫背包太贵）；缺料提示走顶部「已停止排班」横幅 -->
-                  <n-select
-                    size="small"
-                    style="width: 420px"
-                    :value="row.recipeId"
-                    :options="row.options"
-                    @update:value="playerStore.setArtRecipe(row.art, $event)"
-                  />
+                  <n-text style="font-size: 13px">
+                    {{ row.recipe.name }}（T{{ row.recipe.tier }}）
+                  </n-text>
+                  <n-tag
+                    v-if="row.diag"
+                    size="tiny"
+                    :bordered="false"
+                    :type="row.diag.status === 'ready' ? 'success' : 'warning'"
+                  >
+                    {{ row.diag.status === 'ready' ? '✓ 可做' : `✗ 缺 ${row.diag.shortageText}` }}
+                  </n-tag>
                   <n-progress
                     v-if="row.progress"
                     type="line"
@@ -669,6 +706,9 @@
                   <n-text v-if="row.progress" depth="3" style="font-size: 12px">
                     {{ Math.round(row.progress.ratio * 100) }}%
                   </n-text>
+                  <n-button text size="tiny" type="primary" @click="goArts(row.art)">
+                    去百艺换配方 →
+                  </n-button>
                 </div>
               </div>
 
@@ -706,6 +746,7 @@
   import { useRouter } from 'vue-router'
   import { useMessage } from 'naive-ui'
   import { usePlayerStore } from '../stores/player'
+  import { useUiStore } from '../stores/ui'
   import {
     formatClock,
     formatCountdown,
@@ -721,7 +762,12 @@
   } from '../plugins/weekLoop.js'
   import { STARTING_GIFT } from '../plugins/salary.js'
   import { BATH_ELEMENTS, BATH_ELEMENT_LABELS } from '../plugins/bath.js'
-  import { ARTS, ART_LABELS, TUNING as ARTS_TUNING } from '../plugins/arts.js'
+  import {
+    ARTS,
+    ART_LABELS,
+    TUNING as ARTS_TUNING,
+    diagnoseRecipeShortageOf
+  } from '../plugins/arts.js'
   // P43 灵兽同修：首页要显示当前出战灵兽的等级与本级经验进度
   import { petLevelCapOf, petSameSeriesOf, petTierOf, petXpRequirementOf } from '../plugins/petUnit'
   import DayAnimation from '../components/DayAnimation.vue'
@@ -730,8 +776,15 @@
   import { TRIBULATION_TEXTS } from '../plugins/tribulation'
 
   const playerStore = usePlayerStore()
+  const uiStore = useUiStore()
   const message = useMessage()
   const router = useRouter()
+
+  /** #54：跳去百艺页配这个艺的配方（带页签，落到该艺的卡片面） */
+  const goArts = art => {
+    if (art) uiStore.setSubTab('arts', art)
+    router.push('/arts')
+  }
 
   /**
    * 开局红包文案：金额真源在 plugins/salary.js 的 `STARTING_GIFT`
@@ -846,18 +899,16 @@
   const shortageStops = computed(() => playerStore.arts?.shortageStops || [])
 
   /**
-   * 百艺四行（A1，2026-12-23）：未解锁只显示锁态；这里只留「勾选 + 当前排班 + 进度」。
+   * 百艺四行（A1，2026-12-23；#54，2026-12-26 改口径）：未解锁只显示锁态；
+   * 这里只留「勾选 + 当前排班配方（只读）+ 状态灯 + 进度」，**配方配置统一归百艺页**。
    *
-   * ⚠ **不做缺料诊断**：逐配方配平要扫全背包（168× 每渲染 33 个配方），
-   *   缺料提示走顶部 `shortageStops` 横幅（下一 tick 自动停并写明缺什么），
-   *   完整诊断只在百艺页按需计算。
+   * ⚠ **不做逐配方全量诊断**（168× 每渲染 33 条配方）：只对**当前排班那一条**做单条诊断
+   *   （每艺 1 次 `planMaterialsOf`），给 ✓可做 / ✗缺 X 的状态灯；完整诊断与换配方在百艺页。
+   *   缺料自动停排的提示走顶部 `shortageStops` 横幅。
    */
   const artRows = computed(() =>
     ARTS.map(art => {
       const recipe = playerStore.activeRecipeOf(art)
-      const usable = playerStore
-        .artRecipeViewOf(art)
-        .filter(entry => entry.state === 'known' && entry.realmOk)
       return {
         art,
         label: ART_LABELS[art] || art,
@@ -866,16 +917,23 @@
         skill: playerStore.proficiencyOf(art),
         recipe,
         recipeId: recipe?.id || null,
+        diag: recipe ? diagnoseRecipeShortageOf(recipe, playerStore.items || []) : null,
         progress: recipe ? playerStore.recipeProgressOf(recipe, art) : null,
-        options: usable.map(entry => ({
-          label: `${entry.recipe.name}（T${entry.recipe.tier}）`,
-          value: entry.recipe.id
-        })),
         stamina: ARTS_TUNING.staminaPerHour[art] || 0,
         focus: ARTS_TUNING.focusPerDay[art] || 0
       }
     })
   )
+
+  /** #54：上周周批因缺料回流修炼的艺（周批缺料不停排班，只在周报里显式列出） */
+  const weekShortageReturn = computed(() => {
+    const artReport = weekReport.value?.art || {}
+    return ARTS.map(art => ({
+      art,
+      label: ART_LABELS[art] || art,
+      rounds: Number(artReport[art]?.roundsToCultivation) || 0
+    })).filter(item => item.rounds > 0)
+  })
 
   const staminaPct = computed(() =>
     playerStore.staminaMax ? Math.round((playerStore.stamina / playerStore.staminaMax) * 100) : 0
@@ -1371,6 +1429,14 @@
     align-items: center;
     gap: 8px;
     margin-top: 6px;
+  }
+
+  /* #54：缺料横幅每行（文案 + 去百艺页按钮），窄屏换行不挤 */
+  .shortage-stop-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
   }
 
   .patrol-hint {

@@ -283,6 +283,8 @@ export const actions = {
     this.explorationCount += eventSlots
     this.eventTriggered += eventSlots
     this.noteExplorationLocationEvents(eventSlots)
+    // 成就关键事件检查（2026-12-26 #55）：探索计数 / 掉落即时判一次（离线批处理期间自动静默）
+    this.checkAchievementsNow?.()
   },
 
   /**

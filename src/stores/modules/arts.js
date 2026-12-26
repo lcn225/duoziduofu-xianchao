@@ -719,6 +719,8 @@ export const actions = {
     if (!this.arts.craftedRecipes.includes(recipe.id)) this.arts.craftedRecipes.push(recipe.id)
     // 制作心得（#4 批次 2）：20 个完成批 = 1 张该艺残页
     this.noteCraftCompletion(art)
+    // 成就关键事件检查（2026-12-26 #55）：百艺每完成一批即时判一次（离线批处理期间自动静默）
+    this.checkAchievementsNow?.()
 
     this.saveData()
     return { completed: true, product, recipe, progress: step }
@@ -801,6 +803,8 @@ export const actions = {
       if (!this.arts.craftedRecipes.includes(recipe.id)) this.arts.craftedRecipes.push(recipe.id)
       // 制作心得按批一次结算（每 20 批 1 张该艺残页）
       this.noteCraftCompletions(art, res.completions)
+      // 成就关键事件检查（2026-12-26 #55）：周批结出货后即时判一次
+      this.checkAchievementsNow?.()
     }
 
     this.saveData()

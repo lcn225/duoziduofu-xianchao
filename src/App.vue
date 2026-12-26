@@ -131,89 +131,10 @@
                     class="status-progress"
                   />
 
+                  <!-- #49（2026-12-26）：详情面板按需挂载 —— 折叠时 v-if 不创建实例、不求值（护 168×） -->
                   <n-collapse-transition :show="showDetail">
-                    <div class="status-detail">
-                        <n-divider>基础属性</n-divider>
-                        <n-descriptions bordered :column="2">
-                          <n-descriptions-item label="生命值">
-                            {{ (playerStore.totalHealth || 0).toFixed(0) }}
-                          </n-descriptions-item>
-                          <n-descriptions-item label="攻击力">
-                            {{ (playerStore.combatPanel.attack || 0).toFixed(0) }}
-                          </n-descriptions-item>
-                          <n-descriptions-item label="防御力">
-                            {{ (playerStore.totalDefense || 0).toFixed(0) }}
-                          </n-descriptions-item>
-                          <n-descriptions-item label="速度">
-                            {{ (playerStore.combatPanel.speed || 0).toFixed(0) }}
-                          </n-descriptions-item>
-                        </n-descriptions>
-                        <n-divider>战斗属性</n-divider>
-                        <n-descriptions bordered :column="3">
-                          <n-descriptions-item label="暴击率">
-                            {{ (playerStore.combatRateStats.critRate * 100).toFixed(1) }}%
-                          </n-descriptions-item>
-                          <n-descriptions-item label="连击率">
-                            {{ (playerStore.combatRateStats.comboRate * 100).toFixed(1) }}%
-                          </n-descriptions-item>
-                          <n-descriptions-item label="反击率">
-                            {{ (playerStore.combatRateStats.counterRate * 100).toFixed(1) }}%
-                          </n-descriptions-item>
-                          <n-descriptions-item label="眩晕率">
-                            {{ (playerStore.combatRateStats.stunRate * 100).toFixed(1) }}%
-                          </n-descriptions-item>
-                          <n-descriptions-item label="闪避率">
-                            {{ (playerStore.combatRateStats.dodgeRate * 100).toFixed(1) }}%
-                          </n-descriptions-item>
-                          <n-descriptions-item label="吸血率">
-                            {{ (playerStore.combatRateStats.vampireRate * 100).toFixed(1) }}%
-                          </n-descriptions-item>
-                        </n-descriptions>
-                        <n-divider>战斗抗性</n-divider>
-                        <n-descriptions bordered :column="3">
-                          <n-descriptions-item label="抗暴击">
-                            {{ (playerStore.combatRateStats.critResist * 100 || 0).toFixed(1) }}%
-                          </n-descriptions-item>
-                          <n-descriptions-item label="抗连击">
-                            {{ (playerStore.combatRateStats.comboResist * 100 || 0).toFixed(1) }}%
-                          </n-descriptions-item>
-                          <n-descriptions-item label="抗反击">
-                            {{ (playerStore.combatRateStats.counterResist * 100 || 0).toFixed(1) }}%
-                          </n-descriptions-item>
-                          <n-descriptions-item label="抗眩晕">
-                            {{ (playerStore.combatRateStats.stunResist * 100 || 0).toFixed(1) }}%
-                          </n-descriptions-item>
-                          <n-descriptions-item label="抗闪避">
-                            {{ (playerStore.combatRateStats.dodgeResist * 100 || 0).toFixed(1) }}%
-                          </n-descriptions-item>
-                          <n-descriptions-item label="抗吸血">
-                            {{ (playerStore.combatRateStats.vampireResist * 100 || 0).toFixed(1) }}%
-                          </n-descriptions-item>
-                        </n-descriptions>
-                        <n-divider>特殊属性</n-divider>
-                        <n-descriptions bordered :column="4">
-                          <n-descriptions-item label="强化治疗">
-                            {{ (playerStore.combatRateStats.healBoost * 100 || 0).toFixed(1) }}%
-                          </n-descriptions-item>
-                          <n-descriptions-item label="强化爆伤">
-                            {{ (playerStore.combatRateStats.critDamageBoost * 100 || 0).toFixed(1) }}%
-                          </n-descriptions-item>
-                          <n-descriptions-item label="弱化爆伤">
-                            {{ (playerStore.combatRateStats.critDamageReduce * 100 || 0).toFixed(1) }}%
-                          </n-descriptions-item>
-                          <n-descriptions-item label="最终增伤">
-                            {{ (playerStore.combatRateStats.finalDamageBoost * 100 || 0).toFixed(1) }}%
-                          </n-descriptions-item>
-                          <n-descriptions-item label="最终减伤">
-                            {{ (playerStore.combatRateStats.finalDamageReduce * 100 || 0).toFixed(1) }}%
-                          </n-descriptions-item>
-                          <n-descriptions-item label="战斗属性提升">
-                            {{ (playerStore.combatRateStats.combatBoost * 100 || 0).toFixed(1) }}%
-                          </n-descriptions-item>
-                          <n-descriptions-item label="战斗抗性提升">
-                            {{ (playerStore.combatRateStats.resistanceBoost * 100 || 0).toFixed(1) }}%
-                          </n-descriptions-item>
-                        </n-descriptions>
+                    <div v-if="showDetail" class="status-detail">
+                      <CharacterDetailPanel />
                     </div>
                   </n-collapse-transition>
                 </n-card>
@@ -300,6 +221,7 @@
   import RavenLetterNotice from './components/RavenLetterNotice.vue'
   import MonthlyReport from './components/MonthlyReport.vue'
   import MainNav from './components/MainNav.vue'
+  import CharacterDetailPanel from './components/CharacterDetailPanel.vue'
 
   const router = useRouter()
   const route = useRoute()

@@ -488,7 +488,11 @@ export const actions = {
       this.grantStarterPet({ save: false })
       await this.saveData({ force: true })
     }
-    // 2026-11-22 S2：读档完成信号（会话态，不落盘）——
+    // 成就统一检查（2026-12-26 #55）：读档 / 离线重放 / 迁移后的补判入口。
+    // 不弹横幅（避免读档瞬间刷屏），有新解锁才补一次 force 落盘。
+    const newlyAchieved = this.checkAchievementsNow?.({ save: false, notify: false }) || []
+    if (newlyAchieved.length) await this.saveData({ force: true })
+    // 2026-11-22 读档完成信号（会话态，不落盘）——
     // 新手引导类弹窗必须等它，否则会在默认 state 上误判成「老档没看过」。
     this.sessionHydrated = true
     // 批次 26 段 4：读档完成即检查一次渡劫资格弹窗（老档已满修为条补弹；离线报告未确认时由它自己延后）。

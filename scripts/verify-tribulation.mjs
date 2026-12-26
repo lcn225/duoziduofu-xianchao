@@ -1270,8 +1270,8 @@ check(
   true
 )
 check(
-  '契约·段6：成就「渡劫成功」入境界组，条件读 endgame.result 且无奖励（全局已不发奖）',
-  /id:\s*'tribulation_victory'[\s\S]{0,160}name:\s*'渡劫成功'[\s\S]{0,160}description:\s*'渡过天劫，元婴初成'[\s\S]{0,120}condition:\s*player\s*=>\s*player\.endgame\?\.result\s*===\s*'victory'/.test(achievementsSrc) &&
+  '契约·段6：成就「渡劫成功」入境界组，进度读 endgame.result 且无奖励（全局已不发奖）',
+  /id:\s*'tribulation_victory'[\s\S]{0,160}name:\s*'渡劫成功'[\s\S]{0,160}description:\s*'渡过天劫，元婴初成'[\s\S]{0,160}current:\s*player\s*=>\s*\(player\?\.endgame\?\.result\s*===\s*'victory'\s*\?\s*1\s*:\s*0\)/.test(achievementsSrc) &&
     !/id:\s*'tribulation_victory'[\s\S]{0,260}reward/.test(achievementsSrc),
   true
 )
@@ -1487,7 +1487,7 @@ check(
   battleViewSrc.includes("label: '【天式 · 雷云覆顶】'") &&
     battleViewSrc.includes("label: '【地式 · 劫火灼身】'") &&
     battleViewSrc.includes("label: '【人式 · 心魔乱神】'") &&
-    battleViewSrc.includes("label: '【回合末 · 劫雷劈落】'") &&
+    battleViewSrc.includes("label: '【劫雷 · 追魂灭顶】'") &&
     battleViewSrc.includes("label: '【九霄诛逆】'") &&
     !battleViewSrc.includes('被动 · 【九霄诛逆】') &&
     battleViewSrc.includes('【天劫】剩血') &&
@@ -1496,7 +1496,7 @@ check(
     endgameViewSrc.includes('【天劫】剩血') &&
     !endgameViewSrc.includes('Boss 剩血') &&
     tribSrc.includes("sky: '【天式 · 雷云覆顶】'") &&
-    tribSrc.includes("bolt: '【劫雷劈落】'") &&
+    tribSrc.includes("bolt: '【劫雷 · 追魂灭顶】'") &&
     tribSrc.includes('天劫施展${MOVE_NAMES[move] || move}') &&
     compactFramesOf(rot.frames).some(f => f.text && f.text.includes('【天式 · 雷云覆顶】')),
   true
@@ -1518,6 +1518,19 @@ check(
       battleViewSrc.includes("m.key === 'passive' ? passiveTriggered")
     )
   })(),
+  true
+)
+
+// 快办批-1 · #52 招式改名：【回合末 · 劫雷劈落】→【劫雷 · 追魂灭顶】
+const secretRealmPlainSrc = readSrc('src/plugins/secretRealm.js')
+check(
+  '#52 招式改名：招式条 / MOVE_NAMES / 原始战斗帧文案统一新名【劫雷 · 追魂灭顶】，旧名「劫雷劈落」清零',
+  battleViewSrc.includes("label: '【劫雷 · 追魂灭顶】'") &&
+    tribSrc.includes("bolt: '【劫雷 · 追魂灭顶】'") &&
+    secretRealmPlainSrc.includes('劫雷 · 追魂灭顶：${target.name} 受 ${Math.round(damage)} 伤害') &&
+    !battleViewSrc.includes('劫雷劈落') &&
+    !tribSrc.includes('劫雷劈落') &&
+    !secretRealmPlainSrc.includes('劫雷劈落'),
   true
 )
 

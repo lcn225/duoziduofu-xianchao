@@ -67,20 +67,27 @@
                 </n-tag>
               </n-space>
 
-              <!-- 排班与进度 -->
+              <!-- 当前排班与进度（#54：配方唯一选择器 = 下方图鉴卡片，不再用下拉） -->
               <div class="arts-row">
-                <n-text depth="3" style="font-size: 12px">排班配方</n-text>
-                <n-select
+                <n-text depth="3" style="font-size: 12px">当前排班</n-text>
+                <n-text v-if="view.current" style="font-size: 13px">
+                  {{ view.current.name }}（T{{ view.current.tier }} · {{ view.current.rounds }} 轮 / 批）
+                </n-text>
+                <n-text v-else depth="3" style="font-size: 12px">
+                  未选配方 —— 在下方图鉴里点一张可做卡片
+                </n-text>
+                <n-tag
+                  v-if="view.activeDiag"
                   size="small"
-                  style="width: 360px"
-                  :value="view.current?.id || null"
-                  :options="view.options"
-                  :disabled="!view.options.length"
-                  @update:value="playerStore.setArtRecipe(view.art, $event)"
-                />
-                <n-checkbox :checked="readyOnly" @update:checked="readyOnly = $event">
-                  只看可做
-                </n-checkbox>
+                  :bordered="false"
+                  :type="view.activeDiag.status === 'ready' ? 'success' : 'warning'"
+                >
+                  {{
+                    view.activeDiag.status === 'ready'
+                      ? '✓ 可做'
+                      : `✗ 缺 ${view.activeDiag.shortageText}`
+                  }}
+                </n-tag>
                 <template v-if="view.progress">
                   <n-progress
                     type="line"
@@ -92,9 +99,6 @@
                     {{ Math.round(view.progress.ratio * 100) }}% · {{ view.current.rounds }} 轮
                   </n-text>
                 </template>
-                <n-text v-if="!view.options.length" depth="3" style="font-size: 12px">
-                  本艺暂无可用配方
-                </n-text>
               </div>
 
               <!-- 材料与配方锁 -->
@@ -143,12 +147,30 @@
                 </div>
               </div>
 
-              <!-- 配方图鉴 -->
+              <!-- 配方图鉴：唯一配方选择器（#54：卡片点选替代下拉） -->
               <div>
-                <n-text depth="3" style="font-size: 12px">配方图鉴（点已学卡片即可设为排班）</n-text>
+                <div class="arts-row">
+                  <n-text depth="3" style="font-size: 12px">
+                    配方图鉴（点可做卡片即可设为排班；缺料卡需确认）
+                  </n-text>
+                  <n-checkbox :checked="readyOnly" @update:checked="readyOnly = $event">
+                    只看可做
+                  </n-checkbox>
+                </div>
+                <n-text
+                  v-if="!view.cards.length"
+                  depth="3"
+                  style="font-size: 12px; display: block; margin-top: 6px"
+                >
+                  {{
+                    readyOnly
+                      ? '本艺当前没有可做配方（取消「只看可做」可看缺料 / 未解锁卡片）'
+                      : '本艺暂无配方'
+                  }}
+                </n-text>
                 <div class="recipe-grid">
                   <div
-                    v-for="entry in view.recipes"
+                    v-for="entry in view.cards"
                     :key="entry.recipe.id"
                     class="recipe-card"
                     :class="{
@@ -171,6 +193,15 @@
                     <div class="recipe-line">
                       {{ effectTextOf(entry.recipe.effect) || '凡俗杂物' }} · 产
                       {{ outputTierOf(entry.recipe) }} 阶
+                    </div>
+                    <!-- #54：决策信息 —— 按现有料能做几批 / 预估产出 / 每批耗时 -->
+                    <div v-if="entry.state === 'known' && entry.diag" class="recipe-line">
+                      <template v-if="entry.diag.batches > 0">
+                        按现有料可做 {{ entry.diag.batches }} 批 · 预估产出
+                        {{ entry.diag.batches * outputCountOf(entry.recipe) }} 件
+                      </template>
+                      <template v-else>按现有料：0 批（缺料）</template>
+                      · 每批约 {{ batchMinutesOf(entry.recipe, view.skill) }} 分钟
                     </div>
                     <div v-if="entry.state === 'fragment'" class="recipe-line">
                       残页 {{ entry.fragmentsHave }}/{{ entry.fragmentsNeed }}
@@ -230,15 +261,17 @@
   import { computed, ref } from 'vue'
   import { usePlayerStore } from '../stores/player'
   import { useUiStore } from '../stores/ui'
+  import { useDialog } from 'naive-ui'
   import {
     ART_LABELS,
     ARTS,
     TUNING as ARTS_TUNING,
-    artRecipeOptionsOf,
     diagnoseArtRecipesOf,
     effectTextOf,
     lockedBaseIdsOf,
-    planMaterialsOf
+    outputCountOf,
+    planMaterialsOf,
+    requiredSecondsOf
   } from '../plugins/arts.js'
   import { itemById } from '../plugins/items.js'
   import DayAnimation from '../components/DayAnimation.vue'
@@ -247,6 +280,7 @@
   const ART_ANIM = { forge: 'forge', alchemy: 'alchemy', talisman: 'talisman' }
 
   const playerStore = usePlayerStore()
+  const dialog = useDialog()
 
   /**
    * 2026-11-19 零散 #7b：四艺已提升到导航第二行，页内页签条隐藏。
@@ -266,14 +300,42 @@
   const outputTierOf = recipe =>
     recipe?.output?.kind === 'crafted' ? Number(recipe.tier) || 1 : (Number(recipe?.tier) || 1) + 1
 
-  /** #38：只看可做（四艺共用），切换后下拉即时收窄 */
+  /** #38：只看可做（四艺共用）；#54 改过滤图鉴卡片（下拉已取消） */
   const readyOnly = ref(false)
   const shortageStops = computed(() => playerStore.arts?.shortageStops || [])
 
-  /** 点图鉴卡片或候选按钮，手动确认换配方（不替玩家自动改） */
+  /** 每批预计耗时（分钟）：走真源 `requiredSecondsOf`（已含熟练度降耗时） */
+  const batchMinutesOf = (recipe, skill) =>
+    Math.max(1, Math.round(requiredSecondsOf(recipe, skill?.exp || 0) / 60))
+
+  /**
+   * 点图鉴卡片或候选按钮，手动确认换配方（不替玩家自动改）。
+   * #54：缺料卡不直接排班 —— 排了小循环也会在下一 tick 被自动停，
+   * 先确认一次（金丹周批允许故意排缺料配方，所以不硬禁）。
+   */
   const pickRecipe = (view, recipeId) => {
     const entry = view.recipes.find(item => item.recipe.id === recipeId)
-    if (entry?.state === 'known') playerStore.setArtRecipe(view.art, recipeId)
+    if (entry?.state !== 'known') return
+    if (entry.diag?.status === 'missing' && !entry.active) {
+      dialog.warning({
+        title: '该配方当前缺料',
+        content: `「${entry.recipe.name}」缺 ${entry.diag.shortageText}。设为排班后，小循环会在下一次检查时因缺料自动停止排班；确定仍要设为排班配方？`,
+        positiveText: '仍要排班',
+        negativeText: '取消',
+        onPositiveClick: () => playerStore.setArtRecipe(view.art, recipeId)
+      })
+      return
+    }
+    playerStore.setArtRecipe(view.art, recipeId)
+  }
+
+  /** 卡片排序：可做 → 缺料 → 残页 / 境界 / 熟练度锁（同档保持配方表原顺序） */
+  const cardRankOf = entry => {
+    if (entry.state === 'known') return entry.diag?.status === 'ready' ? 0 : 1
+    if (entry.state === 'fragment') return 2
+    if (entry.state === 'realm') return 3
+    if (entry.state === 'skill') return 4
+    return 5
   }
 
   const stateLabelOf = entry => {
@@ -330,10 +392,9 @@
       : []
     const fragments = recipes.reduce((sum, entry) => sum + entry.fragmentsHave, 0)
     const crafted = Number(playerStore.arts?.crafted?.[art]) || 0
-    const allOptions = artRecipeOptionsOf(
-      diag,
-      row => `${row.recipe.name}（${row.recipe.rounds} 轮）`
-    )
+    const cards = recipes
+      .filter(entry => !readyOnly.value || (entry.state === 'known' && entry.diag?.status === 'ready'))
+      .sort((a, b) => cardRankOf(a) - cardRankOf(b))
     return {
       art,
       label: ART_LABELS[art] || art,
@@ -351,9 +412,8 @@
       lockedNames,
       activeDiag: diag.activeRow,
       alternatives: diag.alternatives,
-      options: readyOnly.value
-        ? allOptions.filter(opt => opt.status === 'ready')
-        : allOptions,
+      /** 图鉴卡片（可做在前；「只看可做」时只剩可做卡） */
+      cards,
       /** 某类材料缺多少（0 = 够） */
       missingFor: type => {
         const miss = (plan.missing || []).find(item => item.type === type)

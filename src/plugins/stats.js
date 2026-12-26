@@ -147,6 +147,94 @@ export function playerPanel({ level = 1, innate = {}, artifact = {}, pet = {}, b
 }
 
 /**
+ * 桂冈四属性 → 单通道词条映射（词条 v2 M4 第 2 批）。
+ *
+ * 与 `combatPanelStagesOf` / 人物详情拆解共用：键是四属性，值是 `gangTraitBonusOf` 的通道名。
+ * 改四维单通道映射时只改这里。
+ */
+export const COMBAT_PANEL_SINGLE_CHANNELS = {
+  health: 'u_max_health',
+  attack: 'u_damage',
+  defense: 'u_defense',
+  speed: 'u_speed'
+}
+
+/**
+ * 桂冈四属性真值 + 各层来历拆解（**战斗面板公式的唯一真源**，#49 2026-12-26）。
+ *
+ * 按顺序返回：
+ *   `终值 = (本体 × 境界乘区 + 装备 + 灵宠 + 炼体) × (1+传承战力) × (1+桂冈战力词条)
+ *            × (1+非心法功法) × (1+四维单通道)`
+ *
+ * `stages[key]` 是给人物详情「属性来历」用的逐层明细；`panel` 是给战斗 / 顶栏的终值。
+ * **以后改四维公式（新增加区乘区 / 改顺序）只改本函数**：
+ *   · `attributes.js` 的 `combatPanel` 与 `characterDetail` 都读这里；
+ *   · 改完跑 `scripts/verify-character-detail.mjs`（会校验「各层能拼回终值」与旧值回归）。
+ *
+ * `artifact` 传的是**已套专精 / 器诀系数后的 `artifactPanel`**（不是原始 `artifactBonuses`）；
+ * 反推本体扣哪一份由调用方用 `innateAttributesOf` 负责（见 attributes.js `innateAttributes`）。
+ *
+ * @param {{
+ *   level?: number, innate?: object, artifact?: object, pet?: object, body?: object,
+ *   legacyCombatBonus?: number, gangCombatBonus?: number,
+ *   nonArtEffects?: object, singleChannels?: object
+ * }} p
+ * @returns {{ panel: object, stages: object, realmMultiplier: number, speedMultiplier: number }}
+ */
+export function combatPanelStagesOf({
+  level = 1,
+  innate = {},
+  artifact = {},
+  pet = {},
+  body = {},
+  legacyCombatBonus = 0,
+  gangCombatBonus = 0,
+  nonArtEffects = {},
+  singleChannels = {}
+} = {}) {
+  const panel = playerPanel({ level, innate, artifact, pet, body })
+  const realmMult = realmPanelMultiplierOf(level)
+  const speedMult = speedMultiplierOf(level)
+  const legacy = Number(legacyCombatBonus) || 0
+  const gang = Number(gangCombatBonus) || 0
+  const combatMult = (1 + legacy) * (1 + gang)
+  const stages = {}
+  for (const key of BASE_ATTRIBUTE_KEYS) {
+    const mult = key === 'speed' ? speedMult : realmMult
+    const innateValue = Number(innate[key]) || 0
+    const innateScaled = innateValue * mult
+    const artifactValue = Number(artifact[key]) || 0
+    const petValue = Number(pet[key]) || 0
+    const bodyValue = Number(body[key]) || 0
+    const baseSum = panel[key]
+    const nonArt = Number(nonArtEffects?.[key]) || 0
+    const single = Number(singleChannels?.[key]) || 0
+    // 乘区连乘顺序与旧版 `panel[key] *= combatMult * (1 + art[key]) * (1 + single[key])` 保持一致
+    const multiplier = combatMult * (1 + nonArt) * (1 + single)
+    const final = baseSum * multiplier
+    stages[key] = {
+      key,
+      innate: innateValue,
+      realmMultiplier: mult,
+      innateScaled,
+      artifact: artifactValue,
+      pet: petValue,
+      body: bodyValue,
+      baseSum,
+      legacyCombatBonus: legacy,
+      gangCombatBonus: gang,
+      combatMult,
+      nonArtBonus: nonArt,
+      singleChannelBonus: single,
+      multiplier,
+      final
+    }
+    panel[key] = final
+  }
+  return { panel, stages, realmMultiplier: realmMult, speedMultiplier: speedMult }
+}
+
+/**
  * 炼体加成（**唯一真源**，2026-11-25 从绝对值改成本体百分比）。
  *
  *   生命 + = floor(本体生命 × pct)      本体生命 = innate.health × 大境界基数 × 小境界乘数（按外功层）

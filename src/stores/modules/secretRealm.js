@@ -15,6 +15,7 @@ import {
   buildPlayerUnit,
   consumableTraitBonusOf,
   floorKind,
+  killCountsOf,
   chestTierOfDifficulty,
   clampStartFloor,
   difficultyProgressOf,
@@ -666,27 +667,30 @@ export const actions = {
     // ⚠ 这里**不切模式、不释放暂停**：让玩家留在秘境页看结果/回放。
     //   切回镇守由「回镇守」按钮或离开页面触发，届时 switchIdleMode 会释放暂停。
     //   读档时若 run 已 finished，resetIdleRuntime 会自动回镇守。
+    // 成就关键事件检查（2026-12-26 #55）：通层 / 击杀 / 结算可能触发成就，一次检查统一落盘
+    this.checkAchievementsNow?.()
     this.saveData()
   },
 
-  /** 用 frames 里的致死攻击统计击杀；敌人 uid 以 enemy: 开头 */
+  /**
+   * 用 frames 里的致死攻击统计击杀；敌人 uid 以 `enemy:` 开头。
+   *
+   * 口径（2026-12-26 #55 修正）：`floorKind` 只有 `normal / boss / bigBoss` 三档 ——
+   *   · `boss`（每 5 层守关者）在战斗里显示为「精英」→ 计入 `dungeonEliteKills`；
+   *   · `bigBoss`（每 50 层大 Boss）显示为「首领」→ 计入 `dungeonBossKills`；
+   *   · `dungeonTotalKills` 记全部击杀（含精英 / 首领）。
+   * 旧实现把 `bossKills`（两类之和）同时加进精英与 BOSS 两个计数，语义错位。
+   * 老档里的旧计数值不迁移（只增不减）；老档已完成的成就照旧保留。
+   */
   recordSecretRealmKills(frames = []) {
-    let kills = 0
-    let bossKills = 0
-    for (const frame of frames) {
-      if (frame.type !== 'attack' || !frame.lethal) continue
-      if (String(frame.target).startsWith('enemy:')) {
-        kills += 1
-        if (floorKind(frame.floor) !== 'normal') bossKills += 1
-      }
-    }
+    const { kills, eliteKills, bossKills } = killCountsOf(frames)
     this.secretRealm.stats.kills += kills
     this.dungeonTotalKills += kills
+    this.dungeonEliteKills += eliteKills
     this.dungeonBossKills += bossKills
-    this.dungeonEliteKills += bossKills
     // 记录到 run 上，供 finish 时更新成就字段
     if (this.secretRealm.run) {
-      this.secretRealm.run.lastKills = { kills, bossKills }
+      this.secretRealm.run.lastKills = { kills, eliteKills, bossKills }
     }
   },
 

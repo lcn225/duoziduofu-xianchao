@@ -473,11 +473,34 @@ export const formatResourceText = ({
   }
 }
 
+/**
+ * 成就达成横幅（第 2 档横幅，不暂停时钟；2026-12-26 #55 起）。
+ *
+ * 单条：`成就达成 · 名称` + 描述；一次解锁多条合并成一条（`成就达成 · N 项` + 名称列表），
+ * 不逐条刷屏。本文件不 import 业务模块，payload 只要 `{ items: [{ name, description }] }`。
+ */
+export const formatAchievementText = (payload = {}) => {
+  const rows = (Array.isArray(payload?.items) ? payload.items : [])
+    .filter(item => item?.name)
+    .map(item => ({ name: String(item.name), description: String(item.description || '') }))
+  const list = rows.length ? rows : payload?.name ? [{ name: String(payload.name), description: String(payload.description || '') }] : []
+  if (!list.length) return { title: '', message: '', rollCall: '' }
+  if (list.length === 1) {
+    return { title: `成就达成 · ${list[0].name}`, message: list[0].description, rollCall: '' }
+  }
+  return {
+    title: `成就达成 · ${list.length} 项`,
+    message: list.map(item => item.name).join('、'),
+    rollCall: ''
+  }
+}
+
 /** 统一入口：调用方给 payload，UI 拿到 { title, message, rollCall, actions? } */
 export const formatNoticeText = (payload = {}) => {
   if (payload.kind === 'obituary') return formatObituaryText(payload)
   if (payload.kind === 'fall') return formatFallText(payload)
   if (payload.kind === 'broker') return formatBrokerText(payload)
   if (payload.kind === 'resource') return formatResourceText(payload)
+  if (payload.kind === 'achievement') return formatAchievementText(payload)
   return formatDingText(payload)
 }

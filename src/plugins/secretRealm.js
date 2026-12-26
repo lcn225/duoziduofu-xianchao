@@ -204,6 +204,29 @@ export const floorKind = floor => {
 }
 
 /**
+ * 从战斗帧统计击杀（2026-12-26 #55 抽成纯函数，store 与断言共用）。
+ *
+ * 口径：敌人 uid 以 `enemy:` 开头、`type === 'attack'` 且 `lethal` 才计 1 次击杀；
+ *   · `boss` 层（每 5 层守关者，战斗里显示「精英」）→ `eliteKills`
+ *   · `bigBoss` 层（每 50 层大 Boss，显示「首领」）→ `bossKills`
+ *   · `kills` = 全部击杀（含精英 / 首领）
+ */
+export const killCountsOf = (frames = []) => {
+  let kills = 0
+  let eliteKills = 0
+  let bossKills = 0
+  for (const frame of Array.isArray(frames) ? frames : []) {
+    if (!frame || frame.type !== 'attack' || !frame.lethal) continue
+    if (!String(frame.target).startsWith('enemy:')) continue
+    kills += 1
+    const kind = floorKind(frame.floor)
+    if (kind === 'bigBoss') bossKills += 1
+    else if (kind === 'boss') eliteKills += 1
+  }
+  return { kills, eliteKills, bossKills }
+}
+
+/**
  * 扫荡上限 = **当前难度内**最后一个已通关的 Boss 层（卡 15 → 10；通 15 → 15）。
  * ⚠ 封顶 50：老档的 `highestBossCleared` 可能超过 50（旧结构 55/60 也有 Boss），
  *   不夹住的话扫荡会打出本难度不存在的层数。
@@ -1111,7 +1134,7 @@ const tribulationMoveFrameOf = ({ boss, round, target, damage, move, stun }) => 
         ? `地式 · 劫火灼身：${target.name} 受 ${Math.round(damage)} 伤害`
         : move === 'human'
           ? `人式 · 心魔乱神：${target.name} 受 ${Math.round(damage)} 伤害${stun ? '，心神震荡' : ''}`
-          : `回合末劫雷劈落：${target.name} 受 ${Math.round(damage)} 伤害`
+          : `劫雷 · 追魂灭顶：${target.name} 受 ${Math.round(damage)} 伤害`
 })
 
 /**

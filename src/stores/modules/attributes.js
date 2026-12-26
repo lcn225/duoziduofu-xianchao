@@ -15,10 +15,13 @@ import {
   generateEquipment
 } from '../../plugins/equipment.js'
 import {
+  COMBAT_PANEL_SINGLE_CHANNELS,
+  combatPanelStagesOf,
   innateAttributesOf,
-  playerPanel,
   realmPanelMultiplierOf
 } from '../../plugins/stats.js'
+// #49 人物详情纯函数拆解（属性来历 / 战斗属性来源 / 词条汇总 / 丹论）
+import { buildCharacterDetailOf } from '../../plugins/characterDetail.js'
 import { specialtyCoefForType } from '../../plugins/innerCourt.js'
 // 词条新制 M4 第 2 批（2026-12-24）：桂冈战斗百分比 19 条通道 → 战斗属性字段
 import { mergeGangCombatRatesOf } from '../../plugins/traitRoll.js'
@@ -190,30 +193,57 @@ export const getters = {
    * 只影响对应那一维（生命 / 攻击 / 防御 / 速度）。
    */
   combatPanel() {
-    const panel = playerPanel({
+    // 公式唯一真源：stats.js 的 combatPanelStagesOf（#49 2026-12-26 抽出，拆解与终值共用）
+    const bonusOf = channel => Number(this.gangTraitBonusOf?.(channel)) || 0
+    const singleChannels = {}
+    for (const [attr, channel] of Object.entries(COMBAT_PANEL_SINGLE_CHANNELS)) {
+      singleChannels[attr] = bonusOf(channel)
+    }
+    return combatPanelStagesOf({
       level: this.level,
       innate: this.innateAttributes,
       artifact: this.artifactPanel,
       pet: this.activePet?.combatAttributes || {},
-      body: this.bodyBonus
-    })
+      body: this.bodyBonus,
+      legacyCombatBonus: this.legacyCombatBonus,
+      gangCombatBonus: bonusOf('u_combat'),
+      nonArtEffects: this.nonArtEffects || {},
+      singleChannels
+    }).panel
+  },
+
+  /**
+   * 人物详情拆解（#49，2026-12-26）：顶栏「详细信息」展开时按需读取，纯函数计算。
+   * 不新增存档字段；不展开时不求值（视图侧用 `v-if="showDetail"` 闸住，护 168×）。
+   */
+  characterDetail() {
     const bonusOf = channel => Number(this.gangTraitBonusOf?.(channel)) || 0
-    const combatMult = (1 + (Number(this.legacyCombatBonus) || 0)) * (1 + bonusOf('u_combat'))
-    const art = this.nonArtEffects || {}
-    // 四维单通道：各乘各的，缺省 0 → 乘 1（无词条行为与旧版完全一致）
-    const single = {
-      health: bonusOf('u_max_health'),
-      attack: bonusOf('u_damage'),
-      defense: bonusOf('u_defense'),
-      speed: bonusOf('u_speed')
+    const singleChannels = {}
+    for (const [attr, channel] of Object.entries(COMBAT_PANEL_SINGLE_CHANNELS)) {
+      singleChannels[attr] = bonusOf(channel)
     }
-    const artActive = art.attack || art.speed || art.health || art.defense
-    const singleActive = single.health || single.attack || single.defense || single.speed
-    if (combatMult === 1 && !artActive && !singleActive) return panel
-    for (const key of Object.keys(panel)) {
-      panel[key] *= combatMult * (1 + (Number(art[key]) || 0)) * (1 + (single[key] || 0))
-    }
-    return panel
+    return buildCharacterDetailOf({
+      level: this.level,
+      baseAttributes: this.baseAttributes,
+      artifactBonuses: this.artifactBonuses,
+      artifactPanel: this.artifactPanel,
+      petAttributes: this.activePet?.combatAttributes || {},
+      bodyBonus: this.bodyBonus,
+      legacyCombatBonus: this.legacyCombatBonus,
+      gangCombatBonus: bonusOf('u_combat'),
+      nonArtEffects: this.nonArtEffects || {},
+      singleChannels,
+      combatRateBase: {
+        ...this.combatAttributes,
+        ...this.combatResistance,
+        ...this.specialAttributes
+      },
+      gangChannels: this.gangTraitRawByChannel || {},
+      robbedTraits: this.practice?.robbedTraits || [],
+      legacyTraits: this.practice?.legacyTraits || [],
+      realmTier: this.realmTier,
+      danLun: this.danLun
+    })
   },
 
   /**

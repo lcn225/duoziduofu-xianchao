@@ -1220,19 +1220,26 @@ check(
   [[100, 0], [75, 1]]
 )
 const attributesSrc2 = readFileSync(join(root, 'src/stores/modules/attributes.js'), 'utf8')
+// #49（2026-12-26）：四属性公式抽到 stats.js 的 combatPanelStagesOf，单通道映射表也随迁
+const statsSrc2 = readFileSync(join(root, 'src/plugins/stats.js'), 'utf8')
 const secretRealmPluginSrc = readFileSync(join(root, 'src/plugins/secretRealm.js'), 'utf8')
 const secretRealmStoreSrc = readFileSync(join(root, 'src/stores/modules/secretRealm.js'), 'utf8')
 const offlineStoreSrc = readFileSync(join(root, 'src/stores/modules/offline.js'), 'utf8')
 const factionStoreSrc = readFileSync(join(root, 'src/stores/modules/faction.js'), 'utf8')
 const appSrc = readFileSync(join(root, 'src/App.vue'), 'utf8')
+// #49（2026-12-26）：顶栏战斗属性改由 CharacterDetailPanel 读 characterDetail（同一合并函数）
+const characterDetailPanelSrc = readFileSync(join(root, 'src/components/CharacterDetailPanel.vue'), 'utf8')
 check(
   'M4-2·接线：combatRateStats 读 gangTraitRawByChannel；快照与顶栏都改读它；四维通道进 combatPanel',
   [
     /combatRateStats\(\)\s*\{\s*return mergeGangCombatRatesOf/.test(attributesSrc2) ||
       /mergeGangCombatRatesOf\(\s*\{[^}]*combatAttributes[^}]*\},\s*this\.gangTraitRawByChannel\s*\)/.test(attributesSrc2),
-    ['u_max_health', 'u_damage', 'u_defense', 'u_speed'].every(ch => attributesSrc2.includes(`'${ch}'`)),
+    ['u_max_health', 'u_damage', 'u_defense', 'u_speed'].every(
+      ch => statsSrc2.includes(`'${ch}'`) || attributesSrc2.includes(`'${ch}'`)
+    ) && /COMBAT_PANEL_SINGLE_CHANNELS/.test(attributesSrc2) && /combatPanelStagesOf\(\{/.test(attributesSrc2),
     /\.\.\.this\.combatRateStats/.test(secretRealmStoreSrc),
-    appSrc.includes('playerStore.combatRateStats.')
+    appSrc.includes('playerStore.combatRateStats.') ||
+      (appSrc.includes('CharacterDetailPanel') && characterDetailPanelSrc.includes('playerStore.characterDetail'))
   ],
   [true, true, true, true]
 )
