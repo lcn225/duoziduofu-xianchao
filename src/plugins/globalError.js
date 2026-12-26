@@ -4,11 +4,13 @@
 //   app.config.errorHandler 触发时组件树可能已被 Vue 卸载，走 Vue/Naive UI 的弹窗会跟着一起消失；
 //   只有直接挂在 body 上的原生层才能在渲染崩溃时依然可见 —— 这正是「不白屏」的关键。
 //
-// 导出存档直接读 GameDB('playerData') 的原始加密串，**不经过 store 的 exportData()**：
+// 导出存档直接读 GameDB('playerData') 的原始加密数据，**不经过 store 的 exportData()**：
 //   崩溃源往往就在 store 里，走 store 可能二次抛错；GameDB 自带内存缓存，抢救进度更稳。
+//   库里是二进制密文（新档）或 base64 文本（老档），导出时统一转回 `vux2:` 文本。
 // 不展示堆栈给玩家（与 saveStatus 口径一致），完整信息只进 console 方便诊断。
 
 import { GameDB } from '../stores/db'
+import { cipherToSaveText } from './crypto'
 
 const SAVE_KEY = 'playerData'
 const THROTTLE_MS = 3000
@@ -25,7 +27,7 @@ const setMsg = text => {
 /** 导出最近一次保存的存档（加密串原样下载）。 */
 const exportSave = async () => {
   try {
-    const data = await GameDB.getData(SAVE_KEY)
+    const data = cipherToSaveText(await GameDB.getData(SAVE_KEY))
     if (!data) {
       setMsg('这个标签页里没有可导出的存档（它可能还没加载存档）。')
       return

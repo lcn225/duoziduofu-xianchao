@@ -16,6 +16,7 @@
 // 存档落点：子嗣对象上的 `achievementIds: string[]`（只存 id，别存对象）。
 
 import { isUsefulSecondaryOf } from './traitRoll.js'
+import { fateDefOf } from './items.js'
 
 /** 成就在家族树 / 子嗣详情里的展示顺序 */
 export const OFFSPRING_ACHIEVEMENT_CLASSES = [
@@ -83,11 +84,15 @@ const traitSignalOf = child => {
   }
 }
 
-/** 本命品类集合（老档只有 `fate` 单件，兼容读） */
+/** 本命品类集合（B②：fates 存 id 字符串，老档单件 fate / 完整对象兼容，统一经 fateDefOf 解析） */
 const fateCategoriesOf = child => {
-  const fates = Array.isArray(child?.fates) && child.fates.length ? child.fates : child?.fate ? [child.fate] : []
+  const refs =
+    Array.isArray(child?.fates) && child.fates.length ? child.fates : child?.fate ? [child.fate] : []
   const set = new Set()
-  for (const fate of fates) if (fate?.category) set.add(fate.category)
+  for (const ref of refs) {
+    const fate = fateDefOf(ref)
+    if (fate?.category) set.add(fate.category)
+  }
   return set
 }
 

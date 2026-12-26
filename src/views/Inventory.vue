@@ -495,11 +495,14 @@
             </section>
             <n-modal v-model:show="showBatchReleaseConfirm" preset="dialog" title="批量放生确认" style="width: 600px">
               <p>
-                确定要放生{{ releaseFilterLabel() }}的未出战灵宠吗？此操作不可撤销。
+                确定要放生{{ releaseFilterLabel() }}的未出战灵宠共
+                <b>{{ batchReleaseCount }}</b> 只吗？此操作不可撤销。
               </p>
               <n-space justify="end" style="margin-top: 16px">
                 <n-button size="small" @click="showBatchReleaseConfirm = false">取消</n-button>
-                <n-button size="small" type="error" @click="batchReleasePets">确认放生</n-button>
+                <n-button size="small" type="error" :disabled="batchReleaseCount === 0" @click="batchReleasePets">
+                  确认放生
+                </n-button>
               </n-space>
             </n-modal>
             <!-- 强化 = 吞噬（2026-11-18：用户反馈吞噬藏在详情弹窗里，找不到） -->
@@ -843,6 +846,19 @@
         </div>
       </div>
       <n-empty description="没有任何装备" v-else></n-empty>
+    </n-space>
+  </n-modal>
+  <!-- 批量卖出装备确认 -->
+  <n-modal v-model:show="showBatchSellEquipConfirm" preset="dialog" title="批量卖出确认" style="width: 600px">
+    <p>
+      确定卖出{{ batchSellEquipQualityLabel }}的{{ equipmentTypes[selectedEquipmentType] }}共
+      <b>{{ batchSellEquipCount }}</b> 件吗？卖出后折算为强化石，此操作不可撤销。
+    </p>
+    <n-space justify="end" style="margin-top: 16px">
+      <n-button size="small" @click="showBatchSellEquipConfirm = false">取消</n-button>
+      <n-button size="small" type="warning" :disabled="batchSellEquipCount === 0" @click="confirmBatchSellEquipments">
+        确认卖出
+      </n-button>
     </n-space>
   </n-modal>
   <!-- 装备详情弹窗 -->
@@ -1242,6 +1258,14 @@
       ? `${petQualityInfoOf({ quality: selected }).name}成色`
       : petTierNameOf({ tier: selected })
   }
+  // 批量放生确认框：预览将放生的未出战灵宠只数（与 batchReleasePets 同一筛选口径）
+  const batchReleaseCount = computed(
+    () =>
+      (playerStore.items || []).filter(
+        item =>
+          item?.type === 'pet' && item.id !== playerStore.activePet?.id && matchesPetFilter(item)
+      ).length
+  )
 
   // 过滤后的灵宠列表
   const filteredPets = computed(() => {
@@ -1338,6 +1362,7 @@
 
   // 批量放生函数（#35：筛选维度统一走 matchesPetFilter，按阶筛时不会误放全部）
   const batchReleasePets = () => {
+    const releasedCount = batchReleaseCount.value
     playerStore.items = playerStore.items.filter(
       item =>
         item.type !== 'pet' ||
@@ -1345,7 +1370,7 @@
         !matchesPetFilter(item)
     )
     showBatchReleaseConfirm.value = false
-    message.success(`已放生${releaseFilterLabel()}的未出战灵宠`)
+    message.success(`已放生${releaseFilterLabel()}的未出战灵宠 ${releasedCount} 只`)
   }
 
   // 显示灵宠详情
@@ -1589,6 +1614,7 @@
 
   // 装备列表相关
   const showEquipmentModal = ref(false)
+  const showBatchSellEquipConfirm = ref(false)
   const selectedEquipmentType = ref('')
   const selectedQuality = ref('all')
   const currentEquipmentPage = ref(1)
@@ -1648,8 +1674,19 @@
     currentEquipmentPage.value = 1
   }
 
-  // 批量卖出装备
-  const batchSellEquipments = async () => {
+  // 批量卖出装备：先弹确认框（显示部位 / 品质 / 将卖出的件数，筛选与结算规则不变）
+  const batchSellEquipCount = computed(() =>
+    filteredEquipmentList.value.reduce((sum, item) => sum + unitsOf(item), 0)
+  )
+  const batchSellEquipQualityLabel = computed(
+    () => qualityOptions.value.find(option => option.value === selectedQuality.value)?.label || '全部品质'
+  )
+  const batchSellEquipments = () => {
+    if (!batchSellEquipCount.value) return
+    showBatchSellEquipConfirm.value = true
+  }
+  const confirmBatchSellEquipments = async () => {
+    showBatchSellEquipConfirm.value = false
     const result = await playerStore.batchSellEquipments(
       selectedQuality.value === 'all' ? null : selectedQuality.value,
       selectedEquipmentType.value

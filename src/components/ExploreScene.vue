@@ -59,22 +59,27 @@
   const props = defineProps({
     /** 人物皮肤：walk 练气步行 / pig 筑基骑黑猪 / float 金丹御盾飞行（由调用方按境界给；未知名回落 walk） */
     skin: { type: String, default: 'walk' },
-    /** 场景高度 px（2026-12-25 用户重新调定：220，1028 宽基准） */
+    /**
+     * 以下布局默认值 = 2026-12-26 #50 调定后的「练气步行 walk」一套（1028px 宽舞台基准）。
+     * 三皮肤各有自己的一套（走路慢、骑猪中速、御盾最快且人物更小、离地更高），
+     * 探索页按皮肤传全套（`Exploration.vue` 的 `SCENE_BASE_BY_SKIN`），这里的默认只作兜底。
+     */
+    /** 场景高度 px（#50 三皮肤都是 220） */
     sceneHeight: { type: Number, default: 220 },
-    /** 远景速度 px/s（慢；2026-12-25 调定为 36） */
-    farSpeed: { type: Number, default: 36 },
-    /** 近景速度 px/s（快；2026-12-25 二次调定为 480） */
-    nearSpeed: { type: Number, default: 480 },
-    /** 远景在场景高度上的放大倍数 */
-    farScale: { type: Number, default: 1 },
-    /** 近景在场景高度上的放大倍数（>1 让树更近、重复感更弱；2026-12-25 调定为 1.14） */
-    nearScale: { type: Number, default: 1.14 },
-    /** 人物显示高度 px（2026-12-25 用户重新调定：94，1028 宽基准） */
+    /** 远景速度 px/s（walk 9 / pig 28 / float 60） */
+    farSpeed: { type: Number, default: 9 },
+    /** 近景速度 px/s（walk 20 / pig 108 / float 480） */
+    nearSpeed: { type: Number, default: 20 },
+    /** 远景在场景高度上的放大倍数（三皮肤都是 1.06） */
+    farScale: { type: Number, default: 1.06 },
+    /** 近景在场景高度上的放大倍数（walk 2.14 / pig 2.14 / float 1.42） */
+    nearScale: { type: Number, default: 2.14 },
+    /** 人物显示高度 px（walk 94 / pig 104 / float 78） */
     heroHeight: { type: Number, default: 94 },
-    /** 人物横向位置（相对场景宽度的百分比） */
+    /** 人物横向位置（相对场景宽度的百分比；三皮肤都是 46） */
     heroX: { type: Number, default: 46 },
-    /** 脚底离场景底边的高度（占场景高度百分比；2026-12-25 调定为 26） */
-    heroGround: { type: Number, default: 26 },
+    /** 脚底离场景底边的高度（占场景高度百分比；walk 8 / pig 10 / float 30） */
+    heroGround: { type: Number, default: 8 },
     /** 人物是否水平翻转（素材默认朝右，朝右才对） */
     heroFlip: { type: Boolean, default: false },
     /** 远景是否镜像拼接（far.png 已裁掉左边缘白边，默认直接拼即可） */
@@ -108,7 +113,8 @@
    * 每张宽 = 场景高 × 放大倍数 × 素材宽高比；要求「半条轨道 ≥ 场景宽」，否则不铺满时
    * 右边缘会出现空缺、等回环才「刷出来」（2026-12-25 用户反馈近景快时露白）。
    * 2026-12-25 定参后场景 220 / 近景放大 1.14 只要 2 张/半（4 张）→ 半轨 972px < 场景 1120px，
-   * 末端必露 148px 白边；现在按 ceil(场景宽/单张宽)+1 算，默认 8 张近景、6 张远景。
+   * 末端必露 148px 白边；现在按 ceil(场景宽/单张宽)+1 算（2026-12-26 #50 调参后远景放大 1.06、
+   * 近景放大 1.42~2.14：默认 1120 舞台下远景 6 张、近景 6~8 张）。
    */
   const copyCounts = computed(() => {
     const vw = Math.max(1, sceneW.value)

@@ -82,24 +82,52 @@ const base64ToBytes = text => {
   return bytes
 }
 
+/** 任意二进制视图（Uint8Array / 其他 TypedArray / ArrayBuffer）→ Uint8Array；其他类型返回 null */
+const toBytes = value => {
+  if (value instanceof Uint8Array) return value
+  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+  if (value instanceof ArrayBuffer) return new Uint8Array(value)
+  return null
+}
+
+const encryptPackedBytes = async (subtle, key, text) => {
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(IV_BYTES))
+  const body = new Uint8Array(
+    await subtle.encrypt({ name: 'AES-GCM', iv }, key, textEncoder.encode(text))
+  )
+  const packed = new Uint8Array(iv.length + body.length)
+  packed.set(iv, 0)
+  packed.set(body, iv.length)
+  return packed
+}
+
+const decryptPackedBytes = async packed => {
+  if (!packed || packed.length <= IV_BYTES) return null
+  const subtle = subtleOf()
+  const key = subtle ? await deriveKey() : null
+  if (!key) {
+    console.error('当前环境不支持 WebCrypto，解不开二进制密文')
+    return null
+  }
+  const plain = await subtle.decrypt(
+    { name: 'AES-GCM', iv: packed.subarray(0, IV_BYTES) },
+    key,
+    packed.subarray(IV_BYTES)
+  )
+  return textDecoder.decode(plain)
+}
+
 /**
- * 加密一段**明文文本**。
- * @returns 密文字符串；失败返回 null（调用方据此报错，不要把 null 写进库）
+ * 加密一段**明文文本**成库里存的密文（2026-12-26 存储层二进制）。
+ * WebCrypto 可用时返回 `Uint8Array`（iv + 密文与 tag，省掉 base64 的 +33% 膨胀）；
+ * 不可用（file://）时退回 CryptoJS 字符串（老格式，读档照样认得）。
+ * @returns {Uint8Array | string | null} 失败返回 null（调用方据此报错，不要把 null 写进库）
  */
-export const encryptText = async text => {
+export const encryptCipher = async text => {
   try {
     const subtle = subtleOf()
     const key = subtle ? await deriveKey() : null
-    if (key) {
-      const iv = globalThis.crypto.getRandomValues(new Uint8Array(IV_BYTES))
-      const body = new Uint8Array(
-        await subtle.encrypt({ name: 'AES-GCM', iv }, key, textEncoder.encode(text))
-      )
-      const packed = new Uint8Array(iv.length + body.length)
-      packed.set(iv, 0)
-      packed.set(body, iv.length)
-      return SAVE_FORMAT_V2 + bytesToBase64(packed)
-    }
+    if (key) return await encryptPackedBytes(subtle, key, text)
     return CryptoJS.AES.encrypt(text, PASSPHRASE).toString()
   } catch (error) {
     console.error('数据加密失败:', error)
@@ -108,31 +136,48 @@ export const encryptText = async text => {
 }
 
 /**
- * 解密一段密文文本（新老两种格式都能吃）。
+ * 加密一段**明文文本**成可读文本（`vux2:` + base64 / 老 CryptoJS 串）。
+ * 仅用于导出与测试；写入 IndexedDB 用 `encryptCipher`（存二进制）。
+ * @returns 密文字符串；失败返回 null（调用方据此报错，不要把 null 写进库）
+ */
+export const encryptText = async text => {
+  const cipher = await encryptCipher(text)
+  if (cipher == null) return null
+  if (typeof cipher === 'string') return cipher
+  return SAVE_FORMAT_V2 + bytesToBase64(cipher)
+}
+
+/**
+ * 把库里的密文还原成导出文本：二进制 → `vux2:` + base64；字符串（老档 / CryptoJS 回退）原样返回。
+ * @returns 文本；无密文 / 不认识的类型返回 null
+ */
+export const cipherToSaveText = cipher => {
+  if (cipher == null) return null
+  if (typeof cipher === 'string') return cipher
+  const bytes = toBytes(cipher)
+  if (!bytes) return null
+  return SAVE_FORMAT_V2 + bytesToBase64(bytes)
+}
+
+/**
+ * 解密一段密文（二进制 / `vux2:` 文本 / 老 CryptoJS 文本都能吃）。
  * @returns 明文；失败返回 null（含口令错、格式坏、被截断）
  */
 export const decryptText = async encrypted => {
-  if (typeof encrypted !== 'string' || !encrypted) return null
+  if (encrypted == null) return null
   try {
-    if (encrypted.startsWith(SAVE_FORMAT_V2)) {
-      const subtle = subtleOf()
-      const key = subtle ? await deriveKey() : null
-      if (!key) {
-        console.error('当前环境不支持 WebCrypto，解不开 v2 格式存档')
-        return null
+    if (typeof encrypted === 'string') {
+      if (!encrypted) return null
+      if (encrypted.startsWith(SAVE_FORMAT_V2)) {
+        return await decryptPackedBytes(base64ToBytes(encrypted.slice(SAVE_FORMAT_V2.length)))
       }
-      const packed = base64ToBytes(encrypted.slice(SAVE_FORMAT_V2.length))
-      if (packed.length <= IV_BYTES) return null
-      const plain = await subtle.decrypt(
-        { name: 'AES-GCM', iv: packed.subarray(0, IV_BYTES) },
-        key,
-        packed.subarray(IV_BYTES)
-      )
-      return textDecoder.decode(plain)
+      // 老档：CryptoJS（纯 JS，只在读到老档的那一刻付一次这个钱）
+      const bytes = CryptoJS.AES.decrypt(encrypted, PASSPHRASE)
+      return bytes.toString(CryptoJS.enc.Utf8) || null
     }
-    // 老档：CryptoJS（纯 JS，只在读到老档的那一刻付一次这个钱）
-    const bytes = CryptoJS.AES.decrypt(encrypted, PASSPHRASE)
-    return bytes.toString(CryptoJS.enc.Utf8) || null
+    const packed = toBytes(encrypted)
+    if (!packed) return null
+    return await decryptPackedBytes(packed)
   } catch (error) {
     console.error('数据解密失败:', error)
     return null

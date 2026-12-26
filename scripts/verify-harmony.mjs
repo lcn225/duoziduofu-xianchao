@@ -125,7 +125,8 @@ import {
   vesselArtBonusMapOf,
   vesselArtBonusForTypeOf,
   artEffectDecayingOf,
-  artEffectTextOf
+  artEffectTextOf,
+  statsOf
 } from '../src/plugins/artEffects.js'
 import { isTierAtLeast, LAND_OUTPUT } from '../src/plugins/tiers.js'
 // 桂冈四属性（《装备系统》§十 /《数值真值表》§5.10，P36 第 2 步 2026-10-23）
@@ -378,13 +379,13 @@ const base = buildInitialPractice()
 const T1_MAX_HOURS = qiArtCumulativeHoursOf(10)
 const HOURS_T1_MAX = T1_MAX_HOURS * 3600
 const MAX_ENTRY = { practiceSeconds: HOURS_T1_MAX }
-// ---------- 功法库 90 本（2026-10-31 落盘）----------
-check('功法库 = 90 本', QI_ARTS.length, 90)
-check('功法 id 唯一', new Set(QI_ARTS.map(a => a.id)).size, 90)
+// ---------- 功法库 91 本（2026-10-31 落盘；2026-12-26 快办批-2 补御兽诀）----------
+check('功法库 = 91 本', QI_ARTS.length, 91)
+check('功法 id 唯一', new Set(QI_ARTS.map(a => a.id)).size, 91)
 check(
-  '四阶分布 25 / 28 / 22 / 15',
+  '四阶分布 26 / 28 / 22 / 15',
   [1, 2, 3, 4].map(t => QI_ARTS.filter(a => a.tier === t).length).join('/'),
-  '25/28/22/15'
+  '26/28/22/15'
 )
 check('每本 grade 都在十六档表里', QI_ARTS.every(a => !!ART_GRADES[a.grade]), true)
 check(
@@ -3751,6 +3752,36 @@ check('炼体 text 双通道', artEffectTextOf(QI_ART_MAP.jingang_lianti, { prac
 check('攻击原始 0.6 > cap×0.7 → 提示递减', artEffectDecayingOf(0.6, 'attack'), true)
 check('攻击原始 0.5 → 不提示', artEffectDecayingOf(0.5, 'attack'), false)
 check('速度 cap 更小，0.45 就算递减', artEffectDecayingOf(0.45, 'speed'), true)
+
+// ---------- 8z-2. 御兽诀（2026-12-26 快办批-2）：法术类 + `effectBase` 单本覆盖 ----------
+const YUSHOU = QI_ART_MAP.yushou_jue
+check('御兽诀：法术类 / 练气中品 / 兽灵根', [YUSHOU.category, YUSHOU.grade, YUSHOU.elements.join(',')].join('|'), '法术|qi_mid|beast')
+check('御兽诀：单本 effectBase 只给灵宠经验 10%', JSON.stringify(statsOf(YUSHOU)), JSON.stringify({ petXp: 0.10 }))
+check('★御兽诀满级灵宠经验 = 0.10 × 1.12 = 0.112', artEffectMaxOf(YUSHOU, 'petXp').toFixed(4), '0.1120')
+check('★御兽诀满级不给攻击（覆盖法术类基准 5%）', artEffectMaxOf(YUSHOU, 'attack'), 0)
+check('御兽诀 5 级 = 满级一半', artEffectMaxOf(YUSHOU, 'petXp') * 0.5, artEffectValueOf(YUSHOU, { practiceSeconds: qiArtCumulativeHoursOf(5) * 3600 }, 'petXp'))
+check('御兽诀 1 级 = 满级的 1/10（学过就有）', artEffectValueOf(YUSHOU, { practiceSeconds: 0 }, 'petXp').toFixed(4), '0.0112')
+check('statsOf 回归：普通法术仍走类别基准 攻击 5%', JSON.stringify(statsOf(SPELL_LOW)), JSON.stringify({ attack: 0.05 }))
+check('petXp 软上限 cap = 0.5', EFFECT_TUNING.softCap.petXp, 0.5)
+const withYushou = {
+  ...base,
+  qiArts: {
+    ...base.qiArts,
+    known: { ...base.qiArts.known, yushou_jue: MAX_ENTRY }
+  }
+}
+check(
+  '★御兽诀满级套软上限后实际灵宠经验（0.5×(1−e^(−0.112/0.5))）',
+  nonArtEffectsOf(withYushou).petXp.toFixed(4),
+  (0.5 * (1 - Math.exp(-0.112 / 0.5))).toFixed(4)
+)
+check(
+  '御兽诀不给四属性（全 0）',
+  NON_ART_STATS.every(k => nonArtRawEffectsOf(withYushou)[k] === 0),
+  true
+)
+check('御兽诀 text = 灵宠经验 +11.2%', artEffectTextOf(YUSHOU, MAX_ENTRY), '灵宠经验 +11.2%')
+check('开局（无御兽诀）灵宠经验 = 0', nonArtEffectsOf(base).petXp, 0)
 
 // ---------- 9. 静态结构检查：getter 被当成方法调用 ----------
 //

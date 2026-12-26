@@ -27,19 +27,41 @@ import {
   GAME_SECONDS_PER_DAY,
   TUNING,
   buildOffspringIndexOf,
+  clearDeceasedOffspringFieldsOf,
+  DECEASED_RECENT_FULL_GENERATIONS,
+  DECEASED_SKELETON_KEYS,
+  deceasedSkeletonBelowGenerationOf,
+  isDeceasedSkeletonTargetOf,
+  slimDeceasedOffspringToSkeletonOf,
   familyJobAgeLimitsOf,
   familyJobExpectedBonusOf,
   familyJobOutputOf,
   offspringDeathSecondsOf,
-  recoveryDaysOf
+  offspringRootElementsOf,
+  recoveryDaysOf,
+  childFatesOf,
+  fateLabelOf,
+  fateNameOf,
+  offspringCompanionFitOf
 } from '../src/plugins/innerCourt.js'
 import { buildInitialOffspring, newOffspring } from '../src/plugins/innerCourtData.js'
 import { expectedJobSecondaryCountOf } from '../src/plugins/traitRoll.js'
 import {
   birthCountersSnapshotOf,
   buildBirthCountersOf,
-  emptyBirthCountersSnapshotOf
+  emptyBirthCountersSnapshotOf,
+  evaluateOffspringAchievementsOf
 } from '../src/plugins/offspringAchievements.js'
+import {
+  ITEM_POOL,
+  baseSnapshot,
+  fateDefOf,
+  fateIdOf,
+  fateRefOf,
+  fateRefsOf,
+  itemById
+} from '../src/plugins/items.js'
+import { buildFamilyTree, familyTreeToExport } from '../src/plugins/familyTree.js'
 import { lotteryPendingByTierCountOf } from '../src/plugins/lottery.js'
 import { actions as lotteryActions } from '../src/stores/modules/lottery.js'
 import {
@@ -69,6 +91,7 @@ import {
   actions as innerCourtActions,
   getters as innerCourtGetters
 } from '../src/stores/modules/innerCourt.js'
+import { offspringBareStatsOf } from '../src/plugins/secretRealm.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let failures = 0
@@ -1653,6 +1676,776 @@ check('块精算：层未启用返回扩展零对象（含 aliveByDay / rootedBi
   s5OffOut.aliveByDay,
   s5OffOut.rootedBirthAts
 ], [0, 0, 0, 0, 0, [], []])
+
+// ---------- 2026-12-26 B①：子嗣不再写兼容旧字段 fate（= fates[0] 副本）----------
+const b1DefaultChild = newOffspring({ id: 'b1_default' })
+check('B①：newOffspring 模板不再带 fate 字段', 'fate' in b1DefaultChild, false)
+const b1FatesOnlyChild = newOffspring({
+  id: 'b1_fates_only',
+  hasRoot: true,
+  rootCount: 1,
+  roots: ['木'],
+  fates: [{ id: 'b1_fate', name: '测试本命', tier: 5, fateElement: '木' }],
+  realmLevel: 1
+})
+const b1LegacyChild = { ...b1FatesOnlyChild, fate: b1FatesOnlyChild.fates[0] }
+check(
+  'B①：只有 fates 的子嗣战力与带 fate 副本一致',
+  JSON.stringify(offspringBareStatsOf(b1FatesOnlyChild)),
+  JSON.stringify(offspringBareStatsOf(b1LegacyChild))
+)
+const b1StoreSource = readFileSync(new URL('../src/stores/modules/innerCourt.js', import.meta.url), 'utf8')
+check(
+  'B①：出生三条路径都用 withoutLegacyFateOf(roll) 剥离 fate',
+  (b1StoreSource.match(/\.\.\.withoutLegacyFateOf\(roll\)/g) || []).length,
+  3
+)
+check(
+  'B①：洗命/洗灵根/归一化不再写 fate 字段',
+  /child\.fate\s*=|fate:\s*(p\.)?fates/.test(b1StoreSource),
+  false
+)
+check(
+  'B①：读档归一化清理旧档遗留的 fate 副本（无损去重）',
+  /if \('fate' in child\) \{\s*delete child\.fate/.test(b1StoreSource),
+  true
+)
+check(
+  'B②：英烈祠牌位只存第一件本命的引用（childFatesOf 兜底 + fateRefOf 压 id）',
+  /fate: fateRefOf\(childFatesOf\(child\)\[0\] \|\| null\)/.test(
+    readFileSync(new URL('../src/stores/modules/secretRealm.js', import.meta.url), 'utf8')
+  ),
+  true
+)
+
+// ---------- 2026-12-26 B③：已故子嗣清不再用字段（配偶 / 装备 / 词条 / 突破 / roots）----------
+{
+  const deadFixture = newOffspring({
+    id: 'b3_dead_pure',
+    name: '桂已故',
+    gender: 'male',
+    generation: 2,
+    branchNo: 1,
+    status: 'passed_away',
+    hasRoot: true,
+    rootCount: 1,
+    quality: 'top',
+    roots: ['木'],
+    fates: [{ id: 'b3_f1', name: '古木剑', tier: 3, fateElement: '木' }],
+    spouse: { name: '王氏', kind: 'mortal', rank: 1, rootCount: 2, roots: ['火'], birthTime: 0 },
+    spouseStatus: 'pregnant',
+    spouseStatusEndTime: 100,
+    spousePregnancyStartTime: 50,
+    traitSet: { v: 2, quality: 'blue', primary: { id: 'p1', name: '甲' }, secondaries: [] },
+    traits: [{ id: 't_old', name: '旧词条', grade: 'rare', effect: { cultivation: 0.02 } }],
+    realmBreakthroughs: { 1: 10, 11: 20 },
+    equipment: { weapon: { id: 'b3_w', name: '剑', category: '灵器', equipSlot: 'weapon' }, body: null },
+    childrenIds: ['b3_kid']
+  })
+  const firstClear = clearDeceasedOffspringFieldsOf(deadFixture)
+  const afterClearKeys = [
+    'spouse',
+    'spouseStatus',
+    'spouseStatusEndTime',
+    'spousePregnancyStartTime',
+    'equipment',
+    'traitSet',
+    'traits',
+    'realmBreakthroughs',
+    'roots'
+  ].filter(key => key in deadFixture)
+  check('B③ 纯函数：已故清字段命中且返回 true', [firstClear, afterClearKeys], [true, []])
+  check('B③ 纯函数：已故保留家族树 / 展示骨架字段', [
+    deadFixture.id,
+    deadFixture.name,
+    deadFixture.status,
+    deadFixture.gender,
+    deadFixture.hasRoot,
+    deadFixture.rootCount,
+    deadFixture.fates.length,
+    deadFixture.childrenIds.join(',')
+  ], ['b3_dead_pure', '桂已故', 'passed_away', 'male', true, 1, 1, 'b3_kid'])
+  check('B③ 纯函数：二次调用幂等返回 false', clearDeceasedOffspringFieldsOf(deadFixture), false)
+  const aliveFixture = newOffspring({
+    id: 'b3_alive_pure',
+    status: 'alive',
+    spouse: { name: '李氏', rank: 1, rootCount: 1, roots: ['水'], birthTime: 0 },
+    traitSet: { v: 2, quality: 'white', primary: { id: 'p2', name: '乙' }, secondaries: [] },
+    roots: ['水'],
+    fates: [{ id: 'b3_f2', name: '寒泉', tier: 1, fateElement: '水' }]
+  })
+  const aliveBefore = JSON.stringify(aliveFixture)
+  check('B③ 纯函数：在世子嗣不动（返回 false 且逐字节一致）', [
+    clearDeceasedOffspringFieldsOf(aliveFixture),
+    JSON.stringify(aliveFixture)
+  ], [false, aliveBefore])
+
+  check(
+    'B③ 灵根兜底：有 roots 用 roots，无 roots 从 fates 反推（去重保序）',
+    [
+      offspringRootElementsOf({ roots: ['木', '火'], fates: [{ fateElement: '土' }] }),
+      offspringRootElementsOf({
+        fates: [
+          { fateElement: '木' },
+          { fateElement: '火' },
+          { fateElement: '木' }
+        ]
+      }),
+      offspringRootElementsOf({ fate: { fateElement: '金' } }),
+      offspringRootElementsOf({})
+    ],
+    [['木', '火'], ['木', '火'], ['金'], []]
+  )
+  // 兜底必须与真档口径一致：roots 删除后，名册 / 详情 / 家族树仍能拼出同样的元素数组
+  check(
+    'B③ 灵根兜底：已故删 roots 前后元素列表一致',
+    JSON.stringify(offspringRootElementsOf({ roots: ['木'], fates: [{ fateElement: '木' }] })),
+    JSON.stringify(offspringRootElementsOf({ fates: [{ fateElement: '木' }] }))
+  )
+}
+
+{
+  // 读档归一化：老档已故仍带装备 → 先退回背包再清字段；在世子嗣一列不动；二次读档不重复落盘
+  const b3Alive = newOffspring({
+    id: 'b3_norm_alive',
+    name: '桂在世',
+    gender: 'male',
+    generation: 1,
+    branchNo: 1,
+    hasRoot: false,
+    birthTime: NOW - 10 * YEAR,
+    status: 'alive'
+  })
+  const b3DeadGear = {
+    id: 'inst_b3_legacy',
+    baseId: 'sword_b3',
+    name: '旧档遗物剑',
+    category: '灵器',
+    equipSlot: 'weapon',
+    quality: '上',
+    tier: 2
+  }
+  const b3Dead = newOffspring({
+    id: 'b3_norm_dead',
+    name: '桂旧亡',
+    gender: 'male',
+    generation: 1,
+    branchNo: 1,
+    hasRoot: true,
+    rootCount: 1,
+    quality: 'top',
+    roots: ['木'],
+    fates: [{ id: 'b3_f3', name: '古木剑', tier: 3, fateElement: '木' }],
+    birthTime: 0,
+    status: 'passed_away',
+    diedAtSeconds: 100,
+    spouse: { name: '赵氏', kind: 'mortal', rank: 1, rootCount: 0, roots: [], birthTime: 0 },
+    spouseStatus: 'recovering',
+    spouseStatusEndTime: 999,
+    spousePregnancyStartTime: 888,
+    traits: [{ id: 't_b3', name: '旧词条', grade: 'legend' }],
+    traitSet: { v: 2, quality: 'gold', primary: { id: 'p3', name: '丙' }, secondaries: [] },
+    realmBreakthroughs: { 1: 123 },
+    equipment: { weapon: { ...b3DeadGear }, body: null },
+    childrenIds: ['b3_keep_kid']
+  })
+  const b3NormStore = {
+    clockGameTime: NOW,
+    isNewPlayer: true,
+    level: 1,
+    items: [],
+    logs: [],
+    innerCourt: { introShown: true, wives: [], energy: { spentToday: 0 }, log: [] },
+    offspring: { list: [b3Alive, b3Dead], population: emptyPopulationLayer(), gacha: {}, nextChildSeq: 0 },
+    saveData() {}
+  }
+  Object.assign(b3NormStore, innerCourtActions)
+  b3NormStore.pushCourtLog = text => b3NormStore.logs.push(text)
+  const normChanged = innerCourtActions.normalizeInnerCourtOnLoad.call(b3NormStore)
+  check('B③ 归一化：老档已故字段已清 / 在世保持完好 / 返回 true', [
+    normChanged,
+    ['spouse', 'spouseStatus', 'spouseStatusEndTime', 'spousePregnancyStartTime', 'equipment', 'traitSet', 'traits', 'realmBreakthroughs', 'roots'].filter(key => key in b3Dead),
+    ['spouse', 'traitSet', 'traits', 'realmBreakthroughs', 'roots', 'equipment'].every(key => key in b3Alive)
+  ], [true, [], true])
+  check('B③ 归一化：老档已故遗物退回背包（1 件，id 保留）', [
+    b3NormStore.items.length,
+    b3NormStore.items[0]?.id
+  ], [1, 'inst_b3_legacy'])
+  check('B③ 归一化：遗物归包写一条汇总流水', b3NormStore.logs.some(line => line.includes('旧档已故子嗣遗物 1 件已归入背包')), true)
+  check('B③ 归一化：已故保留本命 / 灵根结果 / 子女 id，灵根元素仍可反推', [
+    b3Dead.hasRoot,
+    b3Dead.rootCount,
+    b3Dead.fates.length,
+    b3Dead.childrenIds.join(','),
+    offspringRootElementsOf(b3Dead).join(',')
+  ], [true, 1, 1, 'b3_keep_kid', '木'])
+  check('B③ 归一化：二次调用返回 false（不反复落盘）', innerCourtActions.normalizeInnerCourtOnLoad.call(b3NormStore), false)
+}
+
+{
+  // 死亡结算点：寿终（_retireOffspringAt）与陨落（markOffspringFallen）都清字段
+  const makeB3DeathStore = () => {
+    const store = {
+      clockGameTime: NOW,
+      level: 1,
+      items: [],
+      logs: [],
+      offspring: { list: [] },
+      innerCourt: { wives: [], introShown: true, energy: { spentToday: 0 }, log: [] },
+      secretRealm: { run: null, stats: { deaths: 0 }, shrine: [] },
+      saveData() {}
+    }
+    Object.assign(store, innerCourtActions)
+    store.pushCourtLog = text => store.logs.push(text)
+    return store
+  }
+  const b3RetireStore = makeB3DeathStore()
+  const b3RetireChild = {
+    id: 'b3_retire',
+    name: '桂寿终',
+    gender: 'male',
+    generation: 1,
+    lineage: 'y',
+    fatherId: null,
+    fatherName: '',
+    hasRoot: true,
+    realmLevel: 1,
+    rootCount: 1,
+    quality: '下',
+    roots: ['木'],
+    fates: [{ id: 'b3_f4', name: '古木剑', tier: 1, fateElement: '木' }],
+    birthTime: 0,
+    status: 'alive',
+    cultivation: 0,
+    spouse: { name: '王氏', kind: 'mortal', rank: 1, rootCount: 0, roots: [], birthTime: 0 },
+    spouseStatus: 'recovering',
+    spouseStatusEndTime: 100,
+    spousePregnancyStartTime: 50,
+    traitSet: { v: 2, quality: 'white', primary: { id: 'p4', name: '丁' }, secondaries: [] },
+    traits: [{ id: 't_b3r', name: '旧词条', grade: 'normal' }],
+    realmBreakthroughs: { 1: 10 },
+    equipment: { weapon: { id: 'inst_b3_retire_w', name: '寿终遗物剑', category: '灵器', equipSlot: 'weapon' }, body: null },
+    childrenIds: ['b3_child_of_dead']
+  }
+  b3RetireStore.offspring.list.push(b3RetireChild)
+  innerCourtActions._retireOffspringAt.call(b3RetireStore, b3RetireChild, 80 * YEAR)
+  check('B③ 寿终：清配偶 / 装备 / 词条 / 突破 / roots', [
+    ['spouse', 'spouseStatus', 'spouseStatusEndTime', 'spousePregnancyStartTime', 'equipment', 'traitSet', 'traits', 'realmBreakthroughs', 'roots'].filter(key => key in b3RetireChild),
+    b3RetireStore.items.map(item => item.id).join(',')
+  ], [[], 'inst_b3_retire_w'])
+  check('B③ 寿终：保留身份 / 死因 / 本命 / 后代 id，灵根元素可反推', [
+    b3RetireChild.name,
+    b3RetireChild.status,
+    b3RetireChild.passedAwayAt,
+    b3RetireChild.fates.length,
+    b3RetireChild.childrenIds.join(','),
+    offspringRootElementsOf(b3RetireChild).join(',')
+  ], ['桂寿终', 'passed_away', 80 * YEAR, 1, 'b3_child_of_dead', '木'])
+
+  const b3FallStore = makeB3DeathStore()
+  const b3FallChild = newOffspring({
+    id: 'b3_fallen',
+    name: '桂陨落',
+    gender: 'male',
+    generation: 1,
+    branchNo: 1,
+    hasRoot: true,
+    rootCount: 1,
+    roots: ['火'],
+    fates: [{ id: 'b3_f5', name: '离火剑', tier: 2, fateElement: '火' }],
+    birthTime: 0,
+    status: 'alive',
+    spouse: { name: '钱氏', kind: 'mortal', rank: 1, rootCount: 0, roots: [], birthTime: 0 },
+    spouseStatus: 'pregnant',
+    spouseStatusEndTime: 200,
+    spousePregnancyStartTime: 100,
+    traits: [{ id: 't_b3f', name: '旧词条', grade: 'normal' }],
+    traitSet: { v: 2, quality: 'blue', primary: { id: 'p5', name: '戊' }, secondaries: [] },
+    realmBreakthroughs: { 1: 20 },
+    equipment: { weapon: { id: 'inst_b3_fall_w', name: '陨落遗物剑', category: '灵器', equipSlot: 'weapon' }, body: null }
+  })
+  b3FallStore.offspring.list.push(b3FallChild)
+  const fallenRes = innerCourtActions.markOffspringFallen.call(b3FallStore, 'b3_fallen', {
+    atSeconds: NOW,
+    floor: 3,
+    killerName: '赤炎虎王'
+  })
+  check('B③ 陨落：清配偶 / 装备 / 词条 / 突破 / roots，遗物仍退背包', [
+    fallenRes?.equipment?.length,
+    ['spouse', 'spouseStatus', 'spouseStatusEndTime', 'spousePregnancyStartTime', 'equipment', 'traitSet', 'traits', 'realmBreakthroughs', 'roots'].filter(key => key in b3FallChild),
+    b3FallStore.items.map(item => item.id).join(',')
+  ], [1, [], 'inst_b3_fall_w'])
+  check('B③ 陨落：保留死因 / 本命，灵根元素可反推', [
+    b3FallChild.status,
+    b3FallChild.diedAtSeconds,
+    b3FallChild.deathFloor,
+    b3FallChild.killerName,
+    b3FallChild.fates.length,
+    offspringRootElementsOf(b3FallChild).join(',')
+  ], ['fallen', NOW, 3, '赤炎虎王', 1, '火'])
+}
+
+{
+  // 静态：两条死亡路径 + 归一化都接到清理函数；展示侧走 roots 兜底
+  const b3StoreSrc = readFileSync(new URL('../src/stores/modules/innerCourt.js', import.meta.url), 'utf8')
+  check(
+    'B③ 静态：死亡结算 ×2 + 读档归一化都调用 clearDeceasedOffspringFieldsOf',
+    (b3StoreSrc.match(/clearDeceasedOffspringFieldsOf\(child\)/g) || []).length,
+    3
+  )
+  check(
+    'B③ 静态：归一化先退回遗物再清字段（不吞物品）',
+    /returnOffspringEquipmentOnDeath\(child\)[\s\S]{0,160}?clearDeceasedOffspringFieldsOf\(child\)/.test(b3StoreSrc),
+    true
+  )
+  check(
+    'B③ 静态：家族树 / 名册灵根列 / 详情卡都走 offspringRootElementsOf 兜底',
+    [
+      readFileSync(new URL('../src/plugins/familyTree.js', import.meta.url), 'utf8').includes('offspringRootElementsOf(child)'),
+      readFileSync(new URL('../src/views/offspringColumns.js', import.meta.url), 'utf8').includes('elementNames(offspringRootElementsOf(row))'),
+      readFileSync(new URL('../src/components/OffspringDetail.vue', import.meta.url), 'utf8').includes('offspringRootElementsOf(child.value)')
+    ],
+    [true, true, true]
+  )
+}
+
+// ---------- 2026-12-26 B②：fates 只存底材 id 引用（老档完整快照兼容） ----------
+{
+  const beastBase = ITEM_POOL.find(item => item.category === '灵兽' && item.tier <= 2)
+  const plantBase = ITEM_POOL.find(
+    item =>
+      item.category === '灵植' &&
+      item.tier <= 2 &&
+      item.fateElement !== beastBase.fateElement
+  )
+  const beastSnap = baseSnapshot(beastBase)
+  const plantSnap = baseSnapshot(plantBase)
+  const ids = fateRefsOf([beastSnap, plantSnap])
+  check('B② 纯函数：新抽底材快照落档压成 id 字符串', [
+    ids.every(ref => typeof ref === 'string'),
+    ids.join(','),
+    fateIdOf(beastSnap),
+    fateIdOf(beastBase.id)
+  ], [true, `${beastBase.id},${plantBase.id}`, beastBase.id, beastBase.id])
+  const defFromId = fateDefOf(beastBase.id)
+  const defFromSnap = fateDefOf(beastSnap)
+  check('B② 纯函数：id 解析回底材快照（逐字段含现算 tags）', [
+    JSON.stringify(defFromId) === JSON.stringify(beastSnap),
+    JSON.stringify(defFromSnap) === JSON.stringify(beastSnap)
+  ], [true, true])
+  const legacyMismatch = { ...beastSnap, name: '老种', tier: 1, description: '喀尔出伴兽' }
+  check('B② 纯函数：改写字段的老快照原样保留（不悄悄套当前底材）', [
+    fateRefOf(legacyMismatch) === legacyMismatch,
+    fateDefOf(legacyMismatch) === legacyMismatch,
+    fateDefOf(legacyMismatch).name,
+    fateDefOf(legacyMismatch).tier
+  ], [true, true, '老种', 1])
+  const legacyUnknown = { id: 'crude_iron_rod', name: '粗铁棍', tier: 1, fateElement: 'metal' }
+  check('B② 纯函数：物品池已下架的老本命原样兜底', [
+    fateRefOf(legacyUnknown) === legacyUnknown,
+    fateDefOf(legacyUnknown) === legacyUnknown,
+    fateDefOf('no_such_fate_id')
+  ], [true, true, null])
+
+  const b2RefsChild = newOffspring({
+    id: 'b2_refs',
+    name: '桂引用',
+    hasRoot: true,
+    rootCount: 2,
+    quality: 'high',
+    roots: [beastSnap.fateElement, plantSnap.fateElement],
+    fates: ids,
+    realmLevel: 1
+  })
+  const b2ObjsChild = { ...b2RefsChild, fates: [beastSnap, plantSnap] }
+  check('B② 读取：childFatesOf 解析 id / 对象两种存法结果一致', [
+    JSON.stringify(childFatesOf(b2RefsChild)) === JSON.stringify(childFatesOf(b2ObjsChild)),
+    JSON.stringify(childFatesOf(b2RefsChild)) === JSON.stringify([beastSnap, plantSnap]),
+    fateLabelOf(b2RefsChild),
+    offspringRootElementsOf(b2RefsChild).join(','),
+    fateNameOf(ids[0]),
+    fateNameOf(null)
+  ], [
+    true,
+    true,
+    `${beastSnap.name}、${plantSnap.name}`,
+    `${beastSnap.fateElement},${plantSnap.fateElement}`,
+    beastSnap.name,
+    ''
+  ])
+  check('B② 解析：fates 为空 / 只有老单件 fate / 未知 id 的兜底', [
+    fateLabelOf({ fates: [], fate: null }),
+    fateLabelOf({ fate: { id: 'b2_unknown', name: '旧本命', tier: 2, fateElement: 'metal' } }),
+    fateNameOf('no_such_fate_id') || '—',
+    childFatesOf({ fates: ['no_such_fate_id'] }).length
+  ], ['—', '旧本命', '—', 0])
+
+  check('B② 战力：字符串 id 与完整对象算出的本体四属性一致', [
+    JSON.stringify(offspringBareStatsOf(b2RefsChild)) === JSON.stringify(offspringBareStatsOf(b2ObjsChild)),
+    JSON.stringify(offspringBareStatsOf(b2RefsChild))
+  ], [true, JSON.stringify(offspringBareStatsOf(b2ObjsChild))])
+  check('B② 同参配给：字符串 id 与完整对象契合度一致', [
+    offspringCompanionFitOf(b2RefsChild, [beastBase.id]),
+    offspringCompanionFitOf(b2RefsChild, [beastBase.id]) === offspringCompanionFitOf(b2ObjsChild, [beastBase.id])
+  ], [1, true])
+  const b2AchCounters = buildBirthCountersOf([])
+  check('B② 成就：字符串 id 的本命品类判定与完整对象一致', [
+    evaluateOffspringAchievementsOf(b2RefsChild, b2AchCounters).join(','),
+    evaluateOffspringAchievementsOf(b2RefsChild, b2AchCounters).join(',') ===
+      evaluateOffspringAchievementsOf(b2ObjsChild, b2AchCounters).join(','),
+    evaluateOffspringAchievementsOf({ ...b2RefsChild, fates: [ids[0]] }, buildBirthCountersOf([])).includes('first_beast_fate')
+  ], [
+    evaluateOffspringAchievementsOf(b2ObjsChild, b2AchCounters).join(','),
+    true,
+    true
+  ])
+  const b2Tree = buildFamilyTree({ playerName: '桂冈', wives: [], offspring: [b2RefsChild] })
+  const b2FindNode = (node, type) => {
+    if (!node) return null
+    if (node.type === type) return node
+    for (const c of node.children || []) {
+      const hit = b2FindNode(c, type)
+      if (hit) return hit
+    }
+    return null
+  }
+  const b2ExportNode = b2FindNode(familyTreeToExport(b2Tree).root, 'offspring')
+  check('B② 家族树：导出本命仍只带 name/tier（由 id 解析）', b2ExportNode.fates, [
+    { name: beastSnap.name, tier: beastSnap.tier },
+    { name: plantSnap.name, tier: plantSnap.tier }
+  ])
+
+  const b2NormAlive = newOffspring({
+    ...b2ObjsChild,
+    id: 'b2_norm_alive',
+    gender: 'male',
+    generation: 1,
+    branchNo: 1,
+    birthTime: NOW - 20 * YEAR,
+    status: 'alive'
+  })
+  const b2NormStore = {
+    clockGameTime: NOW,
+    isNewPlayer: true,
+    level: 1,
+    items: [],
+    logs: [],
+    innerCourt: { introShown: true, wives: [], energy: { spentToday: 0 }, log: [] },
+    secretRealm: { shrine: [{ id: 'b2_shrine', fate: { ...beastSnap } }], run: null, stats: { deaths: 0 } },
+    offspring: { list: [b2NormAlive], population: emptyPopulationLayer(), gacha: {}, nextChildSeq: 0 },
+    saveData() {}
+  }
+  Object.assign(b2NormStore, innerCourtActions)
+  b2NormStore.pushCourtLog = text => b2NormStore.logs.push(text)
+  const b2NormChanged = innerCourtActions.normalizeInnerCourtOnLoad.call(b2NormStore)
+  check('B② 归一化：老档 fates 完整对象转 id 字符串 + 牌位 fate 转 id', [
+    b2NormChanged,
+    b2NormAlive.fates.join(','),
+    typeof b2NormAlive.fates[0],
+    b2NormStore.secretRealm.shrine[0].fate
+  ], [true, `${beastBase.id},${plantBase.id}`, 'string', beastBase.id])
+  check('B② 归一化：转换后展示 / 灵根仍一致，二次调用返回 false', [
+    fateLabelOf(b2NormAlive),
+    offspringRootElementsOf(b2NormAlive).join(','),
+    innerCourtActions.normalizeInnerCourtOnLoad.call(b2NormStore)
+  ], [`${beastSnap.name}、${plantSnap.name}`, `${beastSnap.fateElement},${plantSnap.fateElement}`, false])
+
+  const b2StoreSrc = readFileSync(new URL('../src/stores/modules/innerCourt.js', import.meta.url), 'utf8')
+  check('B② 静态：出生 / 洗命 / 归一化写档走 fateRefsOf', [
+    /rest\.fates = fateRefsOf\(rest\.fates\)/.test(b2StoreSrc),
+    /child\.fates = fateRefsOf\(fates\)/.test(b2StoreSrc),
+    /child\.fates = fateRefsOf\(migrated\)/.test(b2StoreSrc),
+    /fates: fateRefsOf\(p\.fates\)/.test(b2StoreSrc),
+    /rawFates\.some\(ref => typeof ref !== 'string'\)/.test(b2StoreSrc)
+  ], [true, true, true, true, true])
+  check('B② 静态：展示 / 战力 / 成就 / 家族树不再直接读 fate 对象字段', [
+    readFileSync(new URL('../src/plugins/secretRealm.js', import.meta.url), 'utf8').includes('fateDefOf((Array.isArray(child.fates) && child.fates[0]) || child.fate)'),
+    readFileSync(new URL('../src/plugins/offspringAchievements.js', import.meta.url), 'utf8').includes('const fate = fateDefOf(ref)'),
+    readFileSync(new URL('../src/plugins/familyTree.js', import.meta.url), 'utf8').includes('childFatesOf(child).map(fate => ({'),
+    readFileSync(new URL('../src/views/InnerCourt.vue', import.meta.url), 'utf8').includes('fateNameOf(m.fate)')
+  ], [true, true, true, true])
+}
+
+// ---------- 2026-12-26 E：已故归档骨架（最近 N 代完整、更早世代只留 20 键）----------
+{
+  const eBeast = ITEM_POOL.find(item => item.category === '灵兽' && item.tier <= 2)
+  // 阈值：全族最高代 6 − 保留 3 代 + 1 = 4 ⇒ 代 < 4 的已故子嗣归档
+  const eList = [
+    { id: 'e_g1', generation: 1, status: 'passed_away' },
+    { id: 'e_g3', generation: 3, status: 'fallen' },
+    { id: 'e_g4', generation: 4, status: 'passed_away' },
+    { id: 'e_g6', generation: 6, status: 'alive' }
+  ]
+  check('E 阈值：最高代 6 保留最近 3 代 ⇒ 代 < 4 才归档', [
+    DECEASED_RECENT_FULL_GENERATIONS,
+    deceasedSkeletonBelowGenerationOf(eList),
+    deceasedSkeletonBelowGenerationOf(eList, 1),
+    deceasedSkeletonBelowGenerationOf([{ generation: 1, status: 'alive' }])
+  ], [3, 4, 6, -1])
+  check('E 目标判定：已故且代低于阈值才归档（在世 / 最近代不算）', [
+    isDeceasedSkeletonTargetOf(eList[0], 4),
+    isDeceasedSkeletonTargetOf(eList[1], 4),
+    isDeceasedSkeletonTargetOf(eList[2], 4),
+    isDeceasedSkeletonTargetOf(eList[3], 4),
+    isDeceasedSkeletonTargetOf({ id: 'e_alive_g1', generation: 1, status: 'alive' }, 4)
+  ], [true, true, false, false, false])
+
+  const eDead = newOffspring({
+    id: 'e_dead',
+    name: '桂远祖',
+    gender: 'male',
+    generation: 1,
+    branchNo: 2,
+    lineage: 'y',
+    fatherId: null,
+    fatherName: '桂冈',
+    motherId: 'w_1',
+    motherName: '柳氏',
+    motherRankAtBirth: 1,
+    birthTime: 10,
+    status: 'passed_away',
+    diedAtSeconds: 200,
+    passedAwayAt: 200,
+    deathFloor: null,
+    hasRoot: true,
+    rootCount: 1,
+    quality: 'top',
+    fates: [eBeast.id],
+    realmLevel: 4,
+    cultivation: 321,
+    job: FAMILY_JOBS[0].id,
+    jobProgress: 0.5,
+    jobHerbProgress: 0.25,
+    jobForgeProgress: 0.75,
+    expeditionMode: 'explore',
+    injuryDays: 2,
+    expeditionCredit: 1.5,
+    lifespanWarned: true,
+    spousePregnancyDays: 90,
+    spousePregnancyRecoveryDays: 10,
+    traitsRobbed: true,
+    factionTaskId: 'task_x',
+    achievementIds: ['first_root'],
+    libraryArtId: 'art_x',
+    childrenIds: ['e_kid']
+  })
+  const eDeadBefore = JSON.parse(JSON.stringify(eDead))
+  const eCountersBefore = buildBirthCountersOf([eDeadBefore])
+  const eFatesBefore = fateLabelOf(eDeadBefore)
+  const eRootsBefore = offspringRootElementsOf(eDeadBefore).join(',')
+  const eSlim = slimDeceasedOffspringToSkeletonOf(eDead, 4)
+  check('E 纯函数：老代已故归档返回 true，字段收敛到骨架白名单', [
+    eSlim,
+    Object.keys(eDead).sort().join(','),
+    Object.keys(eDead).every(key => DECEASED_SKELETON_KEYS.includes(key)),
+    Object.keys(eDead).length
+  ], [true, [...DECEASED_SKELETON_KEYS].filter(key => key !== 'killerName').sort().join(','), true, DECEASED_SKELETON_KEYS.length - 1])
+  check('E 纯函数：骨架保留身份 / 世系 / 生死 / 灵根结果', [
+    eDead.id,
+    eDead.name,
+    eDead.gender,
+    eDead.generation,
+    eDead.branchNo,
+    eDead.fatherName,
+    eDead.motherId,
+    eDead.motherName,
+    eDead.birthTime,
+    eDead.status,
+    eDead.diedAtSeconds,
+    eDead.hasRoot,
+    eDead.rootCount,
+    eDead.fates.join(','),
+    eDead.realmLevel
+  ], [
+    'e_dead', '桂远祖', 'male', 1, 2, '桂冈', 'w_1', '柳氏', 10, 'passed_away', 200, true, 1, eBeast.id, 4
+  ])
+  check('E 纯函数：生前过程字段全部删掉', [
+    ['job', 'jobProgress', 'jobHerbProgress', 'jobForgeProgress', 'expeditionMode', 'expeditionCredit',
+      'injuryDays', 'lifespanWarned', 'spousePregnancyDays', 'spousePregnancyRecoveryDays', 'traitsRobbed',
+      'factionTaskId', 'achievementIds', 'cultivation', 'motherRankAtBirth', 'libraryArtId', 'childrenIds',
+      'quality'].filter(key => key in eDead)
+  ], [[]])
+  check('E 纯函数：二次调用幂等返回 false', slimDeceasedOffspringToSkeletonOf(eDead, 4), false)
+  check('E 纯函数：最近代已故 / 在世子嗣不动', [
+    slimDeceasedOffspringToSkeletonOf({ id: 'e_recent', generation: 4, status: 'passed_away', job: 'x' }, 4),
+    (() => {
+      const alive = newOffspring({ id: 'e_alive', generation: 1, status: 'alive', job: 'x' })
+      const before = JSON.stringify(alive)
+      return [slimDeceasedOffspringToSkeletonOf(alive, 4), JSON.stringify(alive) === before]
+    })()
+  ], [false, [false, true]])
+  // 骨架保留 hasRoot / rootCount / fates / realmLevel ⇒ 出生计数 / 展示 / 里程碑口径完全不变
+  const eCountersAfter = buildBirthCountersOf([eDead])
+  check('E 计数不变：骨架与归档前出生计数逐项一致（不重发子嗣成就 / 不影响轮盘抽数）', [
+    eCountersAfter.born, eCountersAfter.rooted, eCountersAfter.anyDoubleRoot, eCountersAfter.anyTripleRoot,
+    eCountersAfter.anyTrait, eCountersAfter.anyDualTrait, eCountersAfter.anyLegendTrait,
+    eCountersAfter.anyBeastFate, eCountersAfter.anyPlantFate,
+    JSON.stringify([...eCountersAfter.motherBirths]),
+    evaluateOffspringAchievementsOf({ id: 'e_new', hasRoot: true, rootCount: 1, fates: [] }, eCountersAfter).join(',')
+  ], [
+    eCountersBefore.born, eCountersBefore.rooted, eCountersBefore.anyDoubleRoot, eCountersBefore.anyTripleRoot,
+    eCountersBefore.anyTrait, eCountersBefore.anyDualTrait, eCountersBefore.anyLegendTrait,
+    eCountersBefore.anyBeastFate, eCountersBefore.anyPlantFate,
+    JSON.stringify([...eCountersBefore.motherBirths]),
+    evaluateOffspringAchievementsOf({ id: 'e_new', hasRoot: true, rootCount: 1, fates: [] }, eCountersBefore).join(',')
+  ])
+  check('E 展示不变：骨架本命名 / 灵根元素与归档前一致', [
+    fateLabelOf(eDead),
+    offspringRootElementsOf(eDead).join(',')
+  ], [eFatesBefore, eRootsBefore])
+  check('E 受孕奖励期口径不变：骨架 hasRoot 仍在', eDead.hasRoot, true)
+}
+{
+  // 读档归一化：老代已故归档成骨架；最近 3 代已故 / 在世子嗣不动；二次读档返回 false
+  const eBeast = ITEM_POOL.find(item => item.category === '灵兽' && item.tier <= 2)
+  const eLegacyGear = {
+    id: 'inst_e_legacy',
+    baseId: 'sword_e',
+    name: '远祖遗物剑',
+    category: '灵器',
+    equipSlot: 'weapon',
+    quality: '上',
+    tier: 2
+  }
+  const eAlive = newOffspring({
+    id: 'e_norm_alive',
+    name: '桂今人',
+    gender: 'male',
+    generation: 5,
+    branchNo: 1,
+    birthTime: NOW - 10 * YEAR,
+    status: 'alive'
+  })
+  const eRecentDead = newOffspring({
+    id: 'e_norm_recent',
+    name: '桂近故',
+    gender: 'male',
+    generation: 4,
+    branchNo: 1,
+    birthTime: NOW - 30 * YEAR,
+    status: 'passed_away',
+    job: FAMILY_JOBS[0].id,
+    cultivation: 12,
+    childrenIds: ['e_norm_alive']
+  })
+  const eOldDead = newOffspring({
+    id: 'e_norm_old',
+    name: '桂远故',
+    gender: 'male',
+    generation: 1,
+    branchNo: 1,
+    birthTime: 0,
+    status: 'passed_away',
+    diedAtSeconds: 500,
+    passedAwayAt: 500,
+    hasRoot: true,
+    rootCount: 1,
+    quality: 'top',
+    fates: [eBeast.id],
+    realmLevel: 2,
+    cultivation: 45,
+    job: FAMILY_JOBS[0].id,
+    jobProgress: 0.5,
+    expeditionMode: 'mixed',
+    injuryDays: 1,
+    expeditionCredit: 0.5,
+    lifespanWarned: true,
+    motherId: 'w_e',
+    motherName: '周氏',
+    motherRankAtBirth: 2,
+    achievementIds: ['first_root'],
+    libraryArtId: 'art_e',
+    traitSet: { v: 2, quality: 'blue', primary: { id: 'p', name: '甲' }, secondaries: [] },
+    traits: [{ id: 't_e', name: '旧词条', grade: 'normal' }],
+    realmBreakthroughs: { 1: 10 },
+    equipment: { weapon: { ...eLegacyGear }, body: null },
+    childrenIds: ['e_norm_recent']
+  })
+  const eNormStore = {
+    clockGameTime: NOW,
+    isNewPlayer: true,
+    level: 1,
+    items: [],
+    logs: [],
+    innerCourt: { introShown: true, wives: [], energy: { spentToday: 0 }, log: [] },
+    offspring: { list: [eAlive, eRecentDead, eOldDead], population: emptyPopulationLayer(), gacha: {}, nextChildSeq: 0 },
+    saveData() {}
+  }
+  Object.assign(eNormStore, innerCourtActions)
+  eNormStore.pushCourtLog = text => eNormStore.logs.push(text)
+  const eNormChanged = innerCourtActions.normalizeInnerCourtOnLoad.call(eNormStore)
+  check('E 归一化：老代已故归档成 19 键骨架（最高代 5 ⇒ 代 < 3 归档）', [
+    eNormChanged,
+    Object.keys(eOldDead).sort().join(','),
+    Object.keys(eOldDead).every(key => DECEASED_SKELETON_KEYS.includes(key)),
+    Object.keys(eOldDead).every(key => key !== 'killerName')
+  ], [true, [...DECEASED_SKELETON_KEYS].filter(key => key !== 'killerName').sort().join(','), true, true])
+  check('E 归一化：骨架保留灵根 / 本命 / 境界与死因，遗物先退回背包', [
+    eOldDead.hasRoot,
+    eOldDead.rootCount,
+    eOldDead.fates.join(','),
+    eOldDead.realmLevel,
+    eOldDead.diedAtSeconds,
+    eOldDead.motherName,
+    offspringRootElementsOf(eOldDead).join(','),
+    eNormStore.items.map(item => item.id).join(',')
+  ], [true, 1, eBeast.id, 2, 500, '周氏', eBeast.fateElement, 'inst_e_legacy'])
+  check('E 归一化：最近 3 代已故（代 4）保持完整，在世子嗣不动', [
+    ['job', 'cultivation', 'childrenIds'].every(key => key in eRecentDead),
+    !('equipment' in eRecentDead),
+    eAlive.status,
+    ['job', 'cultivation', 'libraryArtId', 'childrenIds'].every(key => key in eAlive),
+    eAlive.generation
+  ], [true, true, 'alive', true, 5])
+  check('E 归一化：二次调用返回 false（不反复落盘）', [
+    innerCourtActions.normalizeInnerCourtOnLoad.call(eNormStore),
+    ['job', 'cultivation', 'childrenIds', 'libraryArtId', 'achievementIds'].filter(key => key in eOldDead)
+  ], [false, []])
+  // 跨代增长：最高代升到 7 ⇒ 阈值 5，原本完整的代 4 已故在下次读档归档
+  eAlive.generation = 7
+  const ePromoteChanged = innerCourtActions.normalizeInnerCourtOnLoad.call(eNormStore)
+  check('E 归一化：最高代升到 7 后，代 4 已故也归档（阈值随最高代移动）', [
+    ePromoteChanged,
+    Object.keys(eRecentDead).every(key => DECEASED_SKELETON_KEYS.includes(key)),
+    eRecentDead.hasRoot,
+    eRecentDead.status
+  ], [true, true, false, 'passed_away'])
+}
+{
+  // 静态：归档只挂在读档归一化（不挂死亡结算，避免英烈祠牌位 / 讣告读到被删字段）
+  const eStoreSrc = readFileSync(new URL('../src/stores/modules/innerCourt.js', import.meta.url), 'utf8')
+  check(
+    'E 静态：归一化循环 + 寿终结算后各调用一次 slimDeceasedOffspringToSkeletonOf',
+    (eStoreSrc.match(/slimDeceasedOffspringToSkeletonOf\(/g) || []).length,
+    2
+  )
+  const eRetireStart = eStoreSrc.indexOf('_retireOffspringAt(child, atSeconds) {')
+  const eRetireBody = eRetireStart >= 0 ? eStoreSrc.slice(eRetireStart, eStoreSrc.indexOf('\n  },', eRetireStart)) : ''
+  const eFallenStart = eStoreSrc.indexOf('markOffspringFallen(id, {')
+  const eFallenBody = eFallenStart >= 0 ? eStoreSrc.slice(eFallenStart, eStoreSrc.indexOf('\n  },', eFallenStart)) : ''
+  check(
+    'E 静态：死亡结算点（_retireOffspringAt / markOffspringFallen）不调用骨架归档',
+    [
+      eRetireBody.includes('clearDeceasedOffspringFieldsOf(child)'),
+      eRetireBody.includes('slimDeceasedOffspringToSkeletonOf'),
+      eFallenBody.includes('clearDeceasedOffspringFieldsOf(child)'),
+      eFallenBody.includes('slimDeceasedOffspringToSkeletonOf')
+    ],
+    [true, false, true, false]
+  )
+  const eColsSrc = readFileSync(new URL('../src/views/offspringColumns.js', import.meta.url), 'utf8')
+  const eCourtVue = readFileSync(new URL('../src/views/InnerCourt.vue', import.meta.url), 'utf8')
+  const eDetailVue = readFileSync(new URL('../src/components/OffspringDetail.vue', import.meta.url), 'utf8')
+  check('E 静态：展示侧对骨架缺失字段有兜底（功法 / 生母位阶 / 修为进度 / 子女数）', [
+    eColsSrc.includes('row.libraryArtId === undefined'),
+    eColsSrc.includes('row.motherRankAtBirth === undefined'),
+    eCourtVue.includes('c.cultivation === undefined'),
+    eCourtVue.includes('c.motherRankAtBirth !== undefined'),
+    eDetailVue.includes('child.cultivation === undefined'),
+    eDetailVue.includes('child.libraryArtId !== undefined'),
+    eDetailVue.includes('c.childrenIds === undefined')
+  ], [true, true, true, true, true, true, true])
+}
 
 // ================= 输出 =================
 if (LIST) {

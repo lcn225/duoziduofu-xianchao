@@ -637,7 +637,7 @@
                             <template v-if="c.hasRoot">
                               <n-text>{{ growthShortText(c) }} · {{ childStatusText(c) }}</n-text>
                               <n-text>境界：{{ realmText(c) }}</n-text>
-                              <n-text>灵根：{{ c.rootCount }} 系（{{ elementNames(c.roots) }}）</n-text>
+                              <n-text>灵根：{{ c.rootCount }} 系（{{ elementNames(offspringRootElementsOf(c)) }}）</n-text>
                               <n-text>本命：{{ fateLabelOf(c) }}</n-text>
                               <n-text>词条：{{ traitBriefTextOf(c) }}</n-text>
                               <n-text strong type="primary">单个加成 +{{ (c.bonus * 100).toFixed(1) }}%</n-text>
@@ -649,7 +649,7 @@
                             <n-text v-if="!c.hasRoot && hasAnyTraitOf(c)" depth="3">
                               词条：{{ traitBriefTextOf(c) }}
                             </n-text>
-                            <n-text v-if="c.gender === 'male' && c.status !== 'fallen'" depth="3">
+                            <n-text v-if="c.gender === 'male' && c.status !== 'fallen' && c.status !== 'passed_away'" depth="3">
                               配偶：{{ c.spouse ? `${c.spouse.name}（${rankName(c.spouse.rank)} · ${rootCountName(c.spouse.rootCount)}）` : '未婚' }}
                               <template v-if="c.childrenIds?.length">
                                 · 子女 {{ c.childrenIds.length }} 人
@@ -658,7 +658,7 @@
                             <n-text v-else-if="isMarriedOut(c)" depth="3">已外嫁（其子女不计入子孙）</n-text>
                             <n-text depth="3">
                               {{ c.fatherName ? `生父：${c.fatherName} · ` : '' }}
-                              生母：{{ c.motherName }}（诞下时{{ rankName(c.motherRankAtBirth) }}）
+                              生母：{{ c.motherName }}<template v-if="c.motherRankAtBirth !== undefined">（诞下时{{ rankName(c.motherRankAtBirth) }}）</template>
                             </n-text>
                             <n-space align="center" :size="8">
                               <n-button size="tiny" quaternary type="primary" @click="openEquipment(c)">
@@ -772,7 +772,7 @@
                         <n-space vertical :size="2">
                           <n-text strong>{{ m.name }}</n-text>
                           <n-text depth="3" style="font-size: 12px">
-                            {{ rootCountName(m.rootCount) }} · 本命 {{ m.fate?.name || '—' }}
+                            {{ rootCountName(m.rootCount) }} · 本命 {{ fateNameOf(m.fate) || '—' }}
                           </n-text>
                         </n-space>
                         <n-text depth="3">{{ m.source === 'tribulation' ? '陨落于天劫' : `止步第 ${m.deathFloor} 层` }}</n-text>
@@ -942,12 +942,14 @@
     rootCountName,
     rankName,
     fateLabelOf,
+    fateNameOf,
     traitEffectLabelOf,
     wifeAgeYearsOf,
     wifeLifeStageOf,
     wifeLifespanOf,
     offspringRealmNameOf,
-    // 2026-11-19 姓名系统：凡人俗名后附「 · 长房」标签
+    offspringRootElementsOf,
+    // 子嗣展示名统一走 offspringDisplayNameOf（2026-12-26 起不再附房号标签）
     offspringDisplayNameOf,
     offspringCultivationGainOf,
     offspringCompanionFitOf,
@@ -1585,6 +1587,8 @@
     if (level <= 0) return '未启灵'
     const name = offspringRealmNameOf(level)
     if (level >= TUNING.offspringCultivation.maxLevel) return `${name} · 圆满`
+    // E（2026-12-26）：已故归档骨架不再保留当前层修为进度，只显示境界名
+    if (c.cultivation === undefined) return name
     const need = offspringLevelCostOf(level)
     const pct = Math.max(Math.min((Number(c.cultivation) || 0) / need, 1) * 100, 0)
     return `${name} · ${pct.toFixed(0)}%`

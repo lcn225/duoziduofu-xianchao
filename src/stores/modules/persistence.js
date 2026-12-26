@@ -1,8 +1,9 @@
 import { toRaw } from 'vue'
 import { GameDB } from '../db'
-import { encryptText, decryptData, validateData, SAVE_VERSION } from '../../plugins/crypto'
+import { encryptCipher, cipherToSaveText, decryptData, validateData, SAVE_VERSION } from '../../plugins/crypto'
 import { createSaveTransport } from '../../plugins/saveTransport'
 import { stringifySnapshot } from '../../plugins/jsonSnapshot'
+import { hydrateItemDefsOnLoadOf, stripItemDefsForSaveOf } from '../../plugins/itemCompact'
 import {
   setCurrentTime,
   clearEventPauses,
@@ -82,7 +83,8 @@ const schedulerOf = store => {
  * 失败按阶段打 `stage` 标记，`persistSnapshot` 据此区分「加密失败」与「写库失败」的提示。
  */
 const writeCipherOnMainThread = async json => {
-  const encryptedData = await encryptText(json)
+  // 二进制密文（WebCrypto 通路）或老格式字符串（无 WebCrypto 回退），与 Worker 同口径
+  const encryptedData = await encryptCipher(json)
   if (!encryptedData) {
     const error = new Error('encrypt failed')
     error.stage = 'encrypt'
@@ -219,7 +221,8 @@ export const actions = {
     try {
       const savedData = await GameDB.getData('playerData')
       if (savedData) {
-        // 2026-10-29 P58：解密改成异步（WebCrypto AES-GCM），老档的 CryptoJS 通路也走这里
+        // 2026-10-29 P58：解密改成异步（WebCrypto AES-GCM）；2026-12-26 起库里存二进制密文
+        // （`Uint8Array`），老档仍是 base64 / CryptoJS 文本串 —— `decryptData` 两种都吃
         const decryptedData = await decryptData(savedData)
         if (decryptedData && validateData(decryptedData)) {
           // saveVersion 只用于版本判定，不写进 state
@@ -229,6 +232,9 @@ export const actions = {
             ? Number(lastOnlineRealMs)
             : null
           savedHasHints = isPlainObject(playerData.ui?.hintsSeen)
+          // 存档瘦身 C（2026-12-26）：物品只存实例，读档时按底材把剥掉的静态展示字段补回
+          // （只补缺失字段、不覆盖已有值；老档本来就有全部字段，这里是 no-op）
+          hydrateItemDefsOnLoadOf(playerData)
           deepMerge(this.$state, playerData)
         } else {
           // 校验失败（含旧版本存档）：清掉，以新档重开，避免旧数据污染新结构。
@@ -317,6 +323,9 @@ export const actions = {
     // 必须在 `migrateItemInstances` 之后（那边补 equipSlot/category 相关字段），
     // 且必须在离线结算之前 —— 否则重放期间又会往碎片数组里加，白合并一遍。
     const stacksMigrated = this.migrateStacks()
+    // 2026-12-26（快办批-2）：聚气丹 → 回气丹、凝神丹 → 清心丹。
+    // 老档消耗品堆的 `name` 是出货时的配方名快照，按 `baseId` 对回配方表刷新（只改展示名，幂等）。
+    const consumableNamesFixed = this.migrateConsumableNames()
     // 2026-11-08：灵草退役 → 迁并进灵植。必须在 `migrateStacks` 之后（先合并成堆再折算，
     // 否则一株一条老档要折算几千次）且**在离线结算之前** —— 离线重放里秘境还会掉灵草。
     const herbsMerged = this.migrateHerbsToPlants()
@@ -369,6 +378,7 @@ export const actions = {
       realmScaleMigrated ||
       paceScaleMigrated ||
       stacksMigrated ||
+      consumableNamesFixed ||
       herbsMerged ||
       chestBonusNormalized ||
       artsMigrated ||
@@ -929,7 +939,7 @@ export const actions = {
     }
     // `sessionHydrated` 是会话态：写进档会让下次读档前就以为「已读完」，新手引导再也不弹
     const { sessionHydrated, ...persisted } = toRaw(this.$state)
-    const envelope = {
+    let envelope = {
       ...persisted,
       saveVersion: SAVE_VERSION,
       lastOnlineRealMs: preservedLastOnlineRealMs ?? Date.now()
@@ -939,9 +949,11 @@ export const actions = {
     // 隐藏 / 关页（pagehide）/ Node 断言下自动变回一次同步跑完（`snapshotSliceMs()` = Infinity，
     // 否则后台定时器被节流到 1 秒一次，反把 200ms 拖成十几秒，且关页根本等不到）。
     // **切片期间扣住时钟 tick**：否则金丹周结算 / 日结会在快照写到一半时改状态。
+    // 存档瘦身 C（2026-12-26）：物品静态展示字段不落盘（切片剥，不动内存 state）。
     let json
     holdClockTicks()
     try {
+      envelope = await stripItemDefsForSaveOf(envelope)
       json = await stringifySnapshot(envelope)
     } finally {
       releaseClockTicks()
@@ -971,7 +983,8 @@ export const actions = {
       // ⚠ 节流之后必须先把脏写掉，否则导出的可能是 5 秒前的档（玩家刚做的事不在里面）
       await this.flushSave()
       const data = await GameDB.getData('playerData')
-      return data
+      // 库里是二进制密文（新档）或 base64 文本（老档）：导出文件统一回 `vux2:` 文本，格式不变
+      return cipherToSaveText(data)
     } catch (error) {
       console.error('导出存档失败:', error)
       throw error

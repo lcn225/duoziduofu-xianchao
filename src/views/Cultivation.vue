@@ -788,7 +788,7 @@
   const nonArtEffects = computed(() => playerStore.nonArtEffects)
   /** 未套软上限的原始值 —— 只用来判断「是否已进收益递减区」 */
   const nonArtRaw = computed(() => playerStore.nonArtRawEffects)
-  const NON_ART_STAT_LABELS = { attack: '攻击', speed: '速度', health: '气血', defense: '防御' }
+  const NON_ART_STAT_LABELS = { attack: '攻击', speed: '速度', health: '气血', defense: '防御', petXp: '灵宠经验' }
   const nonArtRows = computed(() =>
     Object.keys(NON_ART_STAT_LABELS).map(key => ({
       key,

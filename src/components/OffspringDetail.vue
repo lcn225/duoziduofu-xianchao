@@ -40,7 +40,7 @@
       <n-descriptions :column="2" size="small" bordered label-placement="left">
         <n-descriptions-item label="生父">{{ child.fatherName || '桂冈' }}</n-descriptions-item>
         <n-descriptions-item label="生母">
-          {{ child.motherName || '—' }}（诞下时{{ rankName(child.motherRankAtBirth) }}）
+          {{ child.motherName || '—' }}<template v-if="child.motherRankAtBirth !== undefined">（诞下时{{ rankName(child.motherRankAtBirth) }}）</template>
         </n-descriptions-item>
         <n-descriptions-item label="出身血脉" :span="2">
           {{ child.gender === 'female' ? '女儿线：其子女不计入子孙（Y 染只传男系）' : '男系子孙：其后代继续计入家族' }}
@@ -89,7 +89,9 @@
           {{ child.hasRoot ? realmName : '凡人' }}
         </n-descriptions-item>
         <n-descriptions-item label="修为进度">
-          <template v-if="child.hasRoot && levelNeed">
+          <!-- E（2026-12-26）：已故归档骨架不保留当前层修为进度 -->
+          <template v-if="child.hasRoot && child.cultivation === undefined">—</template>
+          <template v-else-if="child.hasRoot && levelNeed">
             {{ formatAmount(child.cultivation || 0) }} / {{ formatAmount(levelNeed) }}
           </template>
           <!-- 封顶文案跟着 `offspringCultivation.maxLevel` 走，别再手写「练气九层」 -->
@@ -98,7 +100,7 @@
         </n-descriptions-item>
         <!-- B1：寿元按当前境界实时同步，凡人 80 / 练气 120 / 筑基 200 / 金丹 500（±5%） -->
         <!-- B14-c #7 传功阁：只 1 门，百分比 = `b − 1`（不含全局 k） -->
-        <n-descriptions-item v-if="child.hasRoot" label="功法" :span="2">
+        <n-descriptions-item v-if="child.hasRoot && child.libraryArtId !== undefined" label="功法" :span="2">
           <template v-if="child.libraryArtName">
             {{ child.libraryArtName }}（+{{ child.libraryArtBonusPct.toFixed(1) }}% 修炼速度）
           </template>
@@ -159,6 +161,7 @@
     rankName,
     fateLabelOf,
     traitEffectLabelOf,
+    offspringRootElementsOf,
     TUNING
   } from '../plugins/innerCourt'
   import { OFFSPRING_GENDER_META } from '../plugins/innerCourtData'
@@ -254,7 +257,8 @@
   })
 
   const elementNames = computed(() => {
-    const roots = Array.isArray(child.value?.roots) ? child.value.roots : []
+    // B③：已故子嗣读档会清 roots，走统一兜底（从本命 fateElement 反推）
+    const roots = offspringRootElementsOf(child.value)
     return roots.map(element => ELEMENTS[element] || element).filter(Boolean).join('、') || '—'
   })
 
@@ -371,6 +375,8 @@
     const c = child.value
     if (!c) return '—'
     if (c.gender === 'female') return '—（女儿线不建模后代）'
+    // E（2026-12-26）：已故归档骨架不保留子女列表
+    if (c.childrenIds === undefined) return '—'
     const n = c.childrenIds?.length || 0
     // B17-a（2026-11-10）：每对 6 胎上限删除，只报人数（育龄窗口自然封顶）
     return `${n} 人`

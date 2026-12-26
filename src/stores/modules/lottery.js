@@ -14,6 +14,7 @@
 
 import {
   emptyPendingByTierOf,
+  LOTTERY_TUNING,
   lotteryDrawCountOf,
   lotteryPendingByTierCountOf,
   lotteryPendingByTierSummaryOf,
@@ -110,7 +111,7 @@ export const actions = {
     const recent = ensureRecentOf(this.lottery)
     recent.unshift({
       name: child.name || '',
-      // #40：凡人俗名按本房排行、跨房可重名，面板显示带房号标签以免「全是桂大郎」
+      // 面板「最近诞生」展示名：统一走 offspringDisplayNameOf（2026-12-26 起不再附房号标签）
       displayName: offspringDisplayNameOf(child),
       at: Number(gameTime) || 0,
       achievements: ids,
@@ -190,12 +191,18 @@ export const actions = {
     const total = lotteryPendingByTierCountOf(pending)
     if (total <= 0) return { ok: false, message: '暂无可抽次数' }
 
-    const { entries, draws } = rollLotteryPendingByTierOf(pending, rng)
+    // 白档一次性功法格（御兽诀）：只在还没学过时在场；抽中就 learnQiArt 并从奖池删除
+    const slot = LOTTERY_TUNING.artSlot
+    const artSlot =
+      slot?.artId && !this.practice?.qiArts?.known?.[slot.artId] ? slot : null
+    const { entries, draws } = rollLotteryPendingByTierOf(pending, rng, { artSlot })
     for (const entry of entries) {
       if (entry.kind === 'currency') {
         this.gainCurrency?.(entry.currency, entry.amount, { save: false })
       } else if (entry.kind === 'item' && entry.item) {
         this.gainItem?.(entry.item, { save: false })
+      } else if (entry.kind === 'art' && entry.artId) {
+        this.learnQiArt?.(entry.artId, { save: false })
       }
     }
     this.lottery.pendingByTier = emptyPendingByTierOf()

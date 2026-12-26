@@ -27,6 +27,7 @@ import {
   rollQualityOf,
   consumableQualityCoefOf,
   buildConsumableItem,
+  refreshConsumableNames,
   fragmentsNeededOf,
   unlearnedFragmentRecipesOf,
   pickFragmentRecipeOf,
@@ -417,6 +418,47 @@ tier2.items = [mat('c1', 'cao_1', '草', 1, 20), mat('f1', 'hua_1', '花', 1, 20
 check('store：二阶配方不要熟练度门（skill = 0）', recipeById('alchemy_xuanyuan').skill, 0)
 check('store：三阶配方要大师（skill = 3）', recipeById('alchemy_xuling').skill, 3)
 check('store：三阶炼阵也要大师（豁免已删）', recipeById('array_dajuling').skill, 3)
+// 2026-12-26 快办批-2：一阶丹药改名（配方 id 不变 ⇒ 老档 baseId 继续有效）
+check('改名：alchemy_juqi = 回气丹', recipeById('alchemy_juqi').name, '回气丹')
+check('改名：alchemy_ningshen = 清心丹', recipeById('alchemy_ningshen').name, '清心丹')
+check('改名：旧名已不在配方表', RECIPES.some(r => ['聚气丹', '凝神丹'].includes(r.name)), false)
+check(
+  '改名：回气丹效果 / 原料不变（攻击 +10% · 草×2 + 果×1）',
+  [
+    recipeById('alchemy_juqi').effect.type,
+    recipeById('alchemy_juqi').effect.value,
+    recipeById('alchemy_juqi').inputs.map(i => `${i.type}${i.count}`).join('+')
+  ].join('|'),
+  'attack|0.1|草2+果1'
+)
+check(
+  '改名：清心丹效果 / 原料不变（防御 +10% · 花×2 + 树×1）',
+  [
+    recipeById('alchemy_ningshen').effect.type,
+    recipeById('alchemy_ningshen').effect.value,
+    recipeById('alchemy_ningshen').inputs.map(i => `${i.type}${i.count}`).join('+')
+  ].join('|'),
+  'defense|0.1|花2+树1'
+)
+const renamedOut = buildConsumableItem(recipeById('alchemy_ningshen'), { tier: 2 })
+check('改名：出货名跟配方（清心丹）', renamedOut.name, '清心丹')
+const staleStacks = [
+  { id: 's1', baseId: 'alchemy_juqi', category: '丹药', name: '聚气丹', tier: 2, quality: '中', count: 3, effect: { type: 'attack', value: 0.1 } },
+  { id: 's2', baseId: 'alchemy_ningshen', category: '丹药', name: '凝神丹', tier: 2, quality: '中', count: 1 },
+  { id: 's3', baseId: 'x_lingzhi_0007', category: '灵植', name: '养心草', count: 2 }
+]
+const refreshedNames = refreshConsumableNames(staleStacks)
+check('改名刷新：有变更', refreshedNames.changed, true)
+check('改名刷新：聚气丹堆 → 回气丹', refreshedNames.list[0].name, '回气丹')
+check('改名刷新：凝神丹堆 → 清心丹', refreshedNames.list[1].name, '清心丹')
+check(
+  '改名刷新：数量 / 阶 / 效果不动',
+  [refreshedNames.list[0].count, refreshedNames.list[0].tier, refreshedNames.list[0].effect.value].join('|'),
+  '3|2|0.1'
+)
+check('改名刷新：非消耗品条目不动', refreshedNames.list[2] === staleStacks[2], true)
+check('改名刷新：纯函数不改入参', staleStacks[0].name, '聚气丹')
+check('改名刷新：幂等（第二次 changed=false）', refreshConsumableNames(refreshedNames.list).changed, false)
 tier2.arts.skill.alchemy = 0
 const gateFree = tier2.advanceArtRound('alchemy')
 check('store：0 经验也能做二阶（不 blocked）', gateFree?.blocked, undefined)

@@ -177,21 +177,25 @@
     (playerStore.offspring?.list || []).filter(c => c.id !== id).map(c => c.name)
 
   const randomize = c => {
+    const generation = Number(c.generation) || 1
+    // 取名用本房编号：一代（祖房）传 0；孙辈及以下传父系房号。
+    // ⚠ 一代条目自身存储的 branchNo = 1、2…（立房号），不能直接拿来取名，否则会串到长房后缀。
+    const nameBranchNo = generation <= 1 ? 0 : Number(c.branchNo) || 0
     nameDrafts.value = {
       ...nameDrafts.value,
       [c.id]: randomOffspringName(playerStore.name, {
         existing: existingNamesExcept(c.id),
         gender: c.gender,
         // 辈分字按代数取（诞生弹窗只出现在练气期的第一代，传 generation 更稳妥）
-        generation: Number(c.generation) || 1,
+        generation,
         // 姓名系统（2026-12-22）：有灵根 = 大名；无灵根 = 本房排行 + 本房惯例后缀
         hasRoot: !!c.hasRoot,
         motherId: c.motherId || '',
         motherName: c.motherName || '',
-        branchNo: Number(c.branchNo) || 0,
+        branchNo: nameBranchNo,
         birthRank: playerStore.offspringBirthRankOf({
-          branchNo: Number(c.branchNo) || 0,
-          generation: Number(c.generation) || 1,
+          branchNo: nameBranchNo,
+          generation,
           excludeId: c.id
         })
       })

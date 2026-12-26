@@ -39,7 +39,8 @@
           <template #footer>
             <n-text depth="3" class="hint">
               远景（裁掉左边缘白边，直接拼接）→ 近景（树 + 地面，更快）→ 人物（真 alpha，原地走）。
-              滑杆的值会存到浏览器本地，刷新不丢。
+              滑杆的值会存到浏览器本地，刷新不丢；三套皮肤各存一套（切皮肤自动换成该皮肤的滑杆值，
+              「恢复默认」只回当前皮肤的预设）。
               ⚠ 默认开「等比缩放」：舞台宽基准 {{ TUNED_STAGE_WIDTH }}px（就是之前调好时的舞台），
               滑杆填基准值，探索页会按实际卡片宽度乘同一个系数 k —— 你现在看到的画面 = 探索页同宽下的画面。
               选「金丹 · 御盾飞行」后，可再调上下浮动 / 前后微摆的幅度与周期（实际像素）。
@@ -218,25 +219,21 @@
    *   #/animtest?scene=260&hero=110&ground=13&far=18&near=60&x=46&checker=1
    */
   /**
-   * 2026-12-25 v2：默认值换成用户最终调定的一组（far 36 / near 480 / scene 220 / hero 94 /
-   * ground 26 / nearScale 1.14 / 浮空 4px·5.2s、±9px·8.4s），并已回填探索页 SCENE_BASE。
-   * 换键是因为旧 v1 存的 near=180 是上限卡住的值（当时滑杆 max=180），继续读旧键会盖掉新默认。
+   * 2026-12-26 v3（#50）：三套皮肤各自一套参数（用户分别调定）。
+   *   walk  练气步行：far 9 / near 20 / scene 220 / hero 94 / ground 8 / x 46 / farScale 1.06 / nearScale 2.14
+   *   pig   筑基骑猪：far 28 / near 108 / scene 220 / hero 104 / ground 10 / x 46 / farScale 1.06 / nearScale 2.14
+   *   float 金丹御盾：far 60 / near 480 / scene 220 / hero 78 / ground 30 / x 46 / farScale 1.06 / nearScale 1.42
+   *   浮空四参三皮肤相同（bob 4px·5.2s / sway ±9px·8.4s = ExploreScene 默认，即线上值）。
+   * 换键 v2 → v3：v2 只存单套全局滑杆（最后一次存的是御盾那套），继续读会把三皮肤都盖成同一套。
    */
-  const STORE_KEY = 'animtest:v2'
+  const STORE_KEY = 'animtest:v3'
+  const SKIN_PRESETS = {
+    walk: { far: 9, near: 20, scene: 220, hero: 94, ground: 8, x: 46, farScale: 1.06, nearScale: 2.14, floatBob: 4, floatBobDur: 5.2, floatSway: 9, floatSwayDur: 8.4 },
+    pig: { far: 28, near: 108, scene: 220, hero: 104, ground: 10, x: 46, farScale: 1.06, nearScale: 2.14, floatBob: 4, floatBobDur: 5.2, floatSway: 9, floatSwayDur: 8.4 },
+    float: { far: 60, near: 480, scene: 220, hero: 78, ground: 30, x: 46, farScale: 1.06, nearScale: 1.42, floatBob: 4, floatBobDur: 5.2, floatSway: 9, floatSwayDur: 8.4 }
+  }
+  const SKIN_VALUES = ['walk', 'pig', 'float']
   const DEFAULTS = {
-    far: 36,
-    near: 480,
-    scene: 220,
-    hero: 94,
-    ground: 26,
-    x: 46,
-    farScale: 1,
-    nearScale: 1.14,
-    // 御盾浮空（float）：上下浮动幅度/周期、前后微摆幅度/周期（实际像素，探索页线上默认值）
-    floatBob: 4,
-    floatBobDur: 5.2,
-    floatSway: 9,
-    floatSwayDur: 8.4,
     paused: false,
     checker: false,
     farMirror: false,
@@ -251,39 +248,64 @@
   } catch {
     saved = {}
   }
-  // 优先级：URL 参数 > 本地存的值 > 默认值
-  const pick = (key, queryKey = key) => {
-    const fromQuery = q[queryKey]
-    if (fromQuery !== undefined && fromQuery !== '' && !Number.isNaN(Number(fromQuery))) {
-      return Number(fromQuery)
-    }
-    return saved[key] ?? DEFAULTS[key]
-  }
+  // 优先级：URL 参数 > 本地存的值 > 皮肤预设值
   const pickFlag = (key, queryKey = key) => {
     if (q[queryKey] !== undefined) return q[queryKey] === '1'
     return Boolean(saved[key] ?? DEFAULTS[key])
   }
+  // 人物皮肤：URL ?skin=float / pig 可直达，默认走路
+  const skin = ref(SKIN_VALUES.includes(q.skin) ? q.skin : SKIN_VALUES.includes(saved.skin) ? saved.skin : 'walk')
+  // 三皮肤各存一份参数（本地存的那份优先于预设值）；切皮肤时滑杆自动换成该皮肤那套
+  const params = reactive(
+    Object.fromEntries(SKIN_VALUES.map(s => [s, { ...SKIN_PRESETS[s], ...(saved.params?.[s] || {}) }]))
+  )
+  // URL 数值参数只覆盖当前皮肤（让 shot.mjs 能截到确定的形态）：
+  //   #/animtest?skin=float&scene=220&hero=78&ground=30&far=60&near=480&bob=4&bobDur=5.2&sway=9&swayDur=8.4
+  {
+    const curSkinParams = params[skin.value]
+    const num = (key, queryKey = key) => {
+      const v = q[queryKey]
+      if (v !== undefined && v !== '' && !Number.isNaN(Number(v))) curSkinParams[key] = Number(v)
+    }
+    num('far')
+    num('near')
+    num('scene')
+    num('hero')
+    num('ground')
+    num('x')
+    num('farScale')
+    num('nearScale')
+    num('floatBob', 'bob')
+    num('floatBobDur', 'bobDur')
+    num('floatSway', 'sway')
+    num('floatSwayDur', 'swayDur')
+  }
+  const cur = computed(() => params[skin.value])
 
-  const farSpeed = ref(pick('far'))
-  const nearSpeed = ref(pick('near'))
-  const sceneHeight = ref(pick('scene'))
-  const heroHeight = ref(pick('hero'))
-  const heroGround = ref(pick('ground'))
-  const heroX = ref(pick('x'))
-  const farScale = ref(pick('farScale'))
-  const nearScale = ref(pick('nearScale'))
-  // 御盾浮空（float 皮肤）：URL ?bob=4&bobDur=5.2&sway=9&swayDur=8.4
-  const floatBobAmp = ref(pick('floatBob', 'bob'))
-  const floatBobDur = ref(pick('floatBobDur', 'bobDur'))
-  const floatSwayAmp = ref(pick('floatSway', 'sway'))
-  const floatSwayDur = ref(pick('floatSwayDur', 'swayDur'))
   const paused = ref(pickFlag('paused'))
   const checker = ref(pickFlag('checker'))
   const farMirror = ref(pickFlag('farMirror'))
   const heroFlip = ref(pickFlag('heroFlip'))
-  // 人物皮肤：URL ?skin=float / pig 可直达，默认走路
-  const SKIN_VALUES = ['walk', 'pig', 'float']
-  const skin = ref(SKIN_VALUES.includes(q.skin) ? q.skin : SKIN_VALUES.includes(saved.skin) ? saved.skin : 'walk')
+
+  // 当前皮肤的滑杆值（模板沿用旧 ref 名；读写落在 params[当前皮肤] 上）
+  const makeSlider = key =>
+    computed({
+      get: () => cur.value[key],
+      set: v => (cur.value[key] = v)
+    })
+  const farSpeed = makeSlider('far')
+  const nearSpeed = makeSlider('near')
+  const sceneHeight = makeSlider('scene')
+  const heroHeight = makeSlider('hero')
+  const heroGround = makeSlider('ground')
+  const heroX = makeSlider('x')
+  const farScale = makeSlider('farScale')
+  const nearScale = makeSlider('nearScale')
+  // 御盾浮空（float 皮肤）：URL ?bob=4&bobDur=5.2&sway=9&swayDur=8.4
+  const floatBobAmp = makeSlider('floatBob')
+  const floatBobDur = makeSlider('floatBobDur')
+  const floatSwayAmp = makeSlider('floatSway')
+  const floatSwayDur = makeSlider('floatSwayDur')
 
   /**
    * 2026-12-25：等比缩放（与探索页 `Exploration.vue` 同一套公式）。
@@ -381,19 +403,9 @@
     flashCopy('已全选，按 Ctrl+C')
   }
   onBeforeUnmount(() => clearTimeout(copyTimer))
+  // 恢复默认 = 当前皮肤回该皮肤的调定预设（不会改当前皮肤）
   const resetDefaults = () => {
-    farSpeed.value = DEFAULTS.far
-    nearSpeed.value = DEFAULTS.near
-    sceneHeight.value = DEFAULTS.scene
-    heroHeight.value = DEFAULTS.hero
-    heroGround.value = DEFAULTS.ground
-    heroX.value = DEFAULTS.x
-    farScale.value = DEFAULTS.farScale
-    nearScale.value = DEFAULTS.nearScale
-    floatBobAmp.value = DEFAULTS.floatBob
-    floatBobDur.value = DEFAULTS.floatBobDur
-    floatSwayAmp.value = DEFAULTS.floatSway
-    floatSwayDur.value = DEFAULTS.floatSwayDur
+    Object.assign(cur.value, SKIN_PRESETS[skin.value])
     paused.value = DEFAULTS.paused
     checker.value = DEFAULTS.checker
     farMirror.value = DEFAULTS.farMirror
@@ -401,59 +413,30 @@
     autoScale.value = DEFAULTS.autoScale
   }
 
-  // 调完刷页不丢：滑杆值回写本地
+  // 调完刷页不丢：三皮肤参数各自回写本地
   const persist = () => {
     try {
       localStorage.setItem(
         STORE_KEY,
         JSON.stringify({
-          far: farSpeed.value,
-          near: nearSpeed.value,
-          scene: sceneHeight.value,
-          hero: heroHeight.value,
-          ground: heroGround.value,
-          x: heroX.value,
-          farScale: farScale.value,
-          nearScale: nearScale.value,
-          floatBob: floatBobAmp.value,
-          floatBobDur: floatBobDur.value,
-          floatSway: floatSwayAmp.value,
-          floatSwayDur: floatSwayDur.value,
+          skin: skin.value,
+          params: {
+            walk: { ...params.walk },
+            pig: { ...params.pig },
+            float: { ...params.float }
+          },
           paused: paused.value,
           checker: checker.value,
           farMirror: farMirror.value,
           heroFlip: heroFlip.value,
-          autoScale: autoScale.value,
-          skin: skin.value
+          autoScale: autoScale.value
         })
       )
     } catch {
       /* 隐私模式写不进去就算了，不影响调参 */
     }
   }
-  watch(
-    [
-      farSpeed,
-      nearSpeed,
-      sceneHeight,
-      heroHeight,
-      heroGround,
-      heroX,
-      farScale,
-      nearScale,
-      floatBobAmp,
-      floatBobDur,
-      floatSwayAmp,
-      floatSwayDur,
-      paused,
-      checker,
-      farMirror,
-      heroFlip,
-      autoScale,
-      skin
-    ],
-    persist
-  )
+  watch([params, skin, paused, checker, farMirror, heroFlip, autoScale], persist, { deep: true })
 
   // 跟探索页一样按窗口宽切列数
   const winWidth = ref(window.innerWidth)

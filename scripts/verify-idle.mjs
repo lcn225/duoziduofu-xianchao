@@ -132,6 +132,7 @@ import {
   rollOffspringGender,
   legacyOffspringGender,
   nextMortalRankOf,
+  mortalRankKeyOf,
   MORTAL_SUFFIX_PAIRS,
   mortalSuffixOf,
   branchLabelOf,
@@ -165,6 +166,7 @@ import {
   petXpRequirementOf,
   relinkPetRecord
 } from '../src/plugins/petUnit.js'
+import { innerRealms } from '../src/plugins/realm.js'
 // 零散 #3：吞噬 / 兽苑的 store 编排（mock store，只测 action 本身）
 import { actions as petStoreActions } from '../src/stores/modules/pets.js'
 import { actions as inventoryStoreActions } from '../src/stores/modules/inventory.js'
@@ -1915,15 +1917,41 @@ check('灵兽上限 = 主角小境界', petLevelCapOf(9, false), 9)
 check('本命同源上限 +1', petLevelCapOf(9, true), 10)
 check('猪类灵兽与本命同源', petSameSeriesOf({ series: 'boar' }, ['boar', 'taotie']), true)
 check('异源灵兽不加层', petSameSeriesOf({ series: 'fox' }, ['boar', 'taotie']), false)
-// 同修：拿 50% 经验、需求 2 倍 ⇒ 进境约为主角 1/4；这里只钉「一级需求 = 主角同层 × 2」
-check('灵兽 1 级经验需求 = 70 × 2', petXpRequirementOf(1), 140)
-check('灵兽 6 级经验需求 = 1300 × 2', petXpRequirementOf(6), 2600)
-// 零散 #3：品阶越高每级越贵（×1.5/阶）
-check('T2 1 级需求 = 140 × 1.3', petXpRequirementOf(1, { tier: 2 }), 182)
-check('T3 1 级需求 = 140 × 1.69', petXpRequirementOf(1, { tier: 3 }), 236.6)
-check('T5 1 级需求 = 140 × 1.3⁴', petXpRequirementOf(1, { tier: 5 }), 399.854)
-check('老档无 tier 按 T1', petXpRequirementOf(6, { tier: undefined }), 2600)
-const grownPet = growPet({ level: 1, xp: 0 }, 140, { playerLevel: 9 })
+// 同修：拿 50% 经验、需求 2 倍 ⇒ 进境约为主角 1/4；这里只钉「一级需求 = 主角同层有效上限 × 2」
+// 2026-12-26 曲线重标（R116）：读表字段由裸 `baseExp` 改为有效门槛 `maxCultivation`（INNER_PACE）
+check('灵兽 1 级经验需求 = 10 × 2', petXpRequirementOf(1), 20)
+check('灵兽 6 级经验需求 = 180 × 2', petXpRequirementOf(6), 360)
+// 零散 #3：品阶越高每级越贵（×1.3/阶）
+check('T2 1 级需求 = 20 × 1.3', petXpRequirementOf(1, { tier: 2 }), 26)
+check('T3 1 级需求 = 20 × 1.69', petXpRequirementOf(1, { tier: 3 }), 33.8)
+check('T5 1 级需求 = 20 × 1.3⁴', petXpRequirementOf(1, { tier: 5 }), 57.122)
+check('老档无 tier 按 T1', petXpRequirementOf(6, { tier: undefined }), 360)
+// 修后比例：需求 = 有效门槛 × 2（读 maxCultivation、不读 baseExp）；同层同修 = 主角的 1/4 ÷ 品阶系数
+check('需求 ÷ 有效门槛 = 2（1 级）', petXpRequirementOf(1) / innerRealms[0].maxCultivation, 2)
+check('需求 ÷ 有效门槛 = 2（6 级）', petXpRequirementOf(6) / innerRealms[5].maxCultivation, 2)
+check(
+  '需求 ≠ 裸 baseExp × 2（1 级 20 ≠ 140）',
+  petXpRequirementOf(1) !== innerRealms[0].baseExp * 2,
+  true
+)
+check(
+  '同层进境比例：同修 50% ÷ (2 × 品阶系数) = 1/4（T1）',
+  (innerRealms[0].maxCultivation * 0.5) / petXpRequirementOf(1),
+  0.25
+)
+check(
+  '同层进境比例：T5 = 1/4 ÷ 2.8561',
+  Math.round(((innerRealms[0].maxCultivation * 0.5) / petXpRequirementOf(1, { tier: 5 })) * 1e4) / 1e4,
+  0.0875
+)
+check(
+  'petUnit 源码口径：需求读 maxCultivation、不再读 baseExp',
+  /innerRealms\[lv - 1\]\.maxCultivation \* num\(tuning\.xpRequirementMultiplier/.test(
+    readFileSync(new URL('../src/plugins/petUnit.js', import.meta.url), 'utf8')
+  ),
+  true
+)
+const grownPet = growPet({ level: 1, xp: 0 }, 20, { playerLevel: 9 })
 check('同修满经验升一级', grownPet.level, 2)
 check('升级后扣掉本级经验', grownPet.xp, 0)
 check('本次升了 1 级', grownPet.gainedLevels, 1)
@@ -1932,37 +1960,38 @@ check('灵兽卡在主角小境界', cappedPet.level, 9)
 check('卡上限时经验清零', cappedPet.xp, 0)
 check('卡上限标记', cappedPet.capped, true)
 // 流水账报的是「实际记进账的经验」：满级溢出那截要扣掉，否则会显示「同修 +X」却一点没涨
-check('未满级时同修经验全额入账', grownPet.xpGained, 140)
+check('未满级时同修经验全额入账', grownPet.xpGained, 20)
 check('满级时同修经验记 0（溢出全废）', cappedPet.xpGained, 0)
 const sameSeriesCap = growPet({ level: 9, xp: 0 }, 999999, { playerLevel: 9, sameSeries: true })
 check('本命同源能多升一层', sameSeriesCap.level, 10)
 
 // 零散 #3（2026-11-16）吞噬：累计经验 = 等级折算 + 层内经验，1:1 转移、免费、无倍率
+// 2026-12-26 曲线重标（R116）后逐级需求：20 / 46 / 90 / 108（T1）
 check('累计经验·1 级 = 层内经验', petTotalXpOf({ level: 1, xp: 30 }), 30)
-check('累计经验·3 级 10 点 = 140 + 300 + 10', petTotalXpOf({ level: 3, xp: 10 }), 450)
-check('累计经验·5 级 = 140 + 300 + 600 + 900', petTotalXpOf({ level: 5, xp: 0 }), 1940)
-check('累计经验按自己的品阶算·T2 3 级 = (140 + 300) × 1.3 + 10', petTotalXpOf({ tier: 2, level: 3, xp: 10 }), 582)
+check('累计经验·3 级 10 点 = 20 + 46 + 10', petTotalXpOf({ level: 3, xp: 10 }), 76)
+check('累计经验·5 级 = 20 + 46 + 90 + 108', petTotalXpOf({ level: 5, xp: 0 }), 264)
+check('累计经验按自己的品阶算·T2 3 级 = (20 + 46) × 1.3 + 10', petTotalXpOf({ tier: 2, level: 3, xp: 10 }), 95.8)
 const devourPlan = petDevourPlanOf({ level: 1, xp: 0 }, { level: 3, xp: 10 }, { playerLevel: 9 })
-check('吞噬·狗粮 450 点喂 1 级 → Lv.3', devourPlan.level, 3)
+check('吞噬·狗粮 76 点喂 1 级 → Lv.3', devourPlan.level, 3)
 check('吞噬·剩余经验 10', devourPlan.xp, 10)
 check('吞噬·一次升 2 级', devourPlan.gainedLevels, 2)
-check('吞噬·转移量 = 450（1:1，无倍率）', devourPlan.totalXp, 450)
+check('吞噬·转移量 = 76（1:1，无倍率）', devourPlan.totalXp, 76)
 check('吞噬·未溢出时丢失 0', devourPlan.lostXp, 0)
 // 目标被主角上限卡住：溢出经验作废（§二.1 的「战力下降风险自担」由 UI 警示）
 const devourCapped = petDevourPlanOf({ level: 1, xp: 0 }, { level: 5, xp: 0 }, { playerLevel: 3 })
 check('吞噬·卡上限停在 Lv.3', devourCapped.level, 3)
 check('吞噬·卡上限时经验清零', devourCapped.xp, 0)
-check('吞噬·溢出 1500 点作废', devourCapped.lostXp, 1500)
-check('吞噬·实际入账 440（= 升到 3 级所需）', devourCapped.xpGained, 440)
+check('吞噬·溢出 198 点作废', devourCapped.lostXp, 198)
+check('吞噬·实际入账 66（= 升到 3 级所需 20 + 46）', devourCapped.xpGained, 66)
 // 定稿示例：15 级二阶喂 1 级三阶 → 追不回 15 级（品阶系数 1.3/阶 的直观体现）
 const memoDevour = petDevourPlanOf(
   { tier: 3, level: 1, xp: 0 },
   { tier: 2, level: 15, xp: 0 },
   { playerLevel: 30 }
 )
-check('吞噬·定稿示例 15 级二阶喂 1 级三阶 → Lv.13', memoDevour.level, 13)
-check('吞噬·定稿示例剩余经验 27,992', Math.round(memoDevour.xp), 27992)
-check('吞噬·定稿示例升了 12 级', memoDevour.gainedLevels, 12)
+check('吞噬·定稿示例 15 级二阶喂 1 级三阶 → Lv.14', memoDevour.level, 14)
+check('吞噬·定稿示例剩余经验 228,173.92', Math.round(memoDevour.xp * 100) / 100, 228173.92)
+check('吞噬·定稿示例升了 13 级', memoDevour.gainedLevels, 13)
 // 面板 = 白板(T2) × 成色中 1.5 × 本体乘区（6 级小境界 = 1.6，练气段基数 1）
 //   生命 round(1280 × 1.5 × 1.6) = 3072；攻击 64 × 1.5 × 1.6 = 153.6
 const petPanel = petPanelOf({ tier: 2, quality: '中', level: 6 })
@@ -2009,9 +2038,9 @@ const devourFood = { id: 'f1', type: 'pet', name: '狗粮', tier: 2, quality: '�
 const devourStore = makePetStore({ items: [devourTarget, devourFood] })
 const devourRes = devourStore.devourPet('t1', 'f1')
 check('吞噬成功', devourRes.ok, true)
-// T2 狗粮 (140 + 300) × 1.3 + 10 = 582；T3 主兽 1→2 级扣 236.6，剩 345.4（不够 2 级的 507）
+// T2 狗粮 (20 + 46) × 1.3 + 10 = 95.8；T3 主兽 1→2 级扣 33.8，剩 62.0（不够 2 级的 77.74）
 check('吞噬后主兽 Lv.2（高阶每级更贵）', devourTarget.level, 2)
-check('吞噬后主兽经验 345.4', Math.round(devourTarget.xp * 10) / 10, 345.4)
+check('吞噬后主兽经验 62.0', Math.round(devourTarget.xp * 10) / 10, 62.0)
 check('狗粮从背包消失', devourStore.items.length, 1)
 check('不能吃自己', makePetStore({ items: [devourTarget] }).devourPet('t1', 't1').ok, false)
 // 出战中的灵兽不能当狗粮（用户 2026-11-16 拍板）
@@ -2051,12 +2080,50 @@ const gardenStore = makePetStore({
 })
 const gardenRes = gardenStore.gainGardenPetCultivation(1000)
 check('兽苑 Lv1 受益 2 只', gardenRes?.count, 2)
-check('兽苑·战力最高档拿到经验（T3 Lv5）', gardenA.xp, 1000)
-check('兽苑·战力次高拿到经验（T2 Lv6）', gardenB.xp, 1000)
+check('兽苑·战力最高档拿到经验（T3 Lv5 +1000 → Lv6 剩 550.46）', gardenA.level, 6)
+check('兽苑·战力最高档余量 550.46', Math.round(gardenA.xp * 100) / 100, 550.46)
+check('兽苑·战力次高拿到经验（T2 Lv6 +1000 → Lv7 剩 532）', gardenB.level, 7)
+check('兽苑·战力次高余量 532', Math.round(gardenB.xp * 100) / 100, 532)
 check('兽苑·低战力没轮到', gardenC.xp, 0)
 check('兽苑·满级兽跳过', gardenCapped.xp, 0)
 check('兽苑·出战兽不算', gardenActive.level, 10)
 check('没建兽苑 → 不发经验', makePetStore({ items: [{ ...gardenC }] }).gainGardenPetCultivation(1000), null)
+
+// 2026-12-26 御兽诀（快办批-2）：灵兽经验倍率 = (1 + 词条 u_pet_xp) × (1 + 功法 petXp)
+// 满级御兽诀（T1 中品 raw 0.112）套软上限后 = 0.5×(1−e^(−0.112/0.5)) ≈ 0.10034
+const YUSHOU_PET_XP = 0.5 * (1 - Math.exp(-0.112 / 0.5))
+const yushouGarden = (patch = {}) => {
+  const pet = { id: 'y1', type: 'pet', tier: 3, quality: '中', level: 5, xp: 0 }
+  const store = makePetStore({
+    activePet: null,
+    items: [pet],
+    estate: { buildings: { beastGarden: 1 } },
+    ...patch
+  })
+  const res = store.gainGardenPetCultivation(1000)
+  return { res, pet }
+}
+check('灵宠经验：无词条无御兽诀 → 倍率 1（旧行为不变）', yushouGarden().res?.xpPerPet, 1000)
+check(
+  '★御兽诀满级 → 兽苑经验 ×(1+0.10034)',
+  Math.round(yushouGarden({ nonArtEffects: { petXp: YUSHOU_PET_XP } }).res.xpPerPet * 100) / 100,
+  Math.round(1000 * (1 + YUSHOU_PET_XP) * 100) / 100
+)
+check(
+  '★御兽诀 × 灵宠经验词条 = 乘算 (1+0.5)×(1+0.10034)',
+  Math.round(
+    yushouGarden({
+      nonArtEffects: { petXp: YUSHOU_PET_XP },
+      gangTraitBonusOf: key => (key === 'u_pet_xp' ? 0.5 : 0)
+    }).res.xpPerPet * 100
+  ) / 100,
+  Math.round(1000 * 1.5 * (1 + YUSHOU_PET_XP) * 100) / 100
+)
+check(
+  '御兽诀满级实际加成 = 0.1003（已套软上限）',
+  YUSHOU_PET_XP.toFixed(4),
+  '0.1003'
+)
 
 // #5（2026-11-26）：开局赠送灵宠 —— 入包 + 自动出战 + 面板进本体 + 幂等
 const starterStore = makePetStore({
@@ -2339,9 +2406,20 @@ check('本房惯例后缀 ≥ 10 组', MORTAL_SUFFIX_PAIRS.length >= 10, true)
 check('长房惯例 = 猪 / 丫（男）', mortalSuffixOf({ branchNo: 1, gender: 'male' }), '猪')
 check('长房惯例 = 猪 / 丫（女）', mortalSuffixOf({ branchNo: 1, gender: 'female' }), '丫')
 check('二房惯例 = 宝 / 妞（女）', mortalSuffixOf({ branchNo: 2, gender: 'female' }), '妞')
-check('长房长子 = 桂大猪', randomOffspringName('桂大郎', { birthRank: 1, branchNo: 1 }), '桂大猪')
-check('长房次女 = 桂二丫', randomOffspringName('桂大郎', { birthRank: 2, gender: 'female', branchNo: 1 }), '桂二丫')
-check('二房长子 = 桂大宝', randomOffspringName('桂二郎', { birthRank: 1, branchNo: 2 }), '桂大宝')
+check('长房长子 = 桂大猪', randomOffspringName('桂大郎', { birthRank: 1, generation: 2, branchNo: 1 }), '桂大猪')
+check('长房次女 = 桂二丫', randomOffspringName('桂大郎', { birthRank: 2, generation: 2, gender: 'female', branchNo: 1 }), '桂二丫')
+check('二房长子 = 桂大宝', randomOffspringName('桂二郎', { birthRank: 1, generation: 2, branchNo: 2 }), '桂大宝')
+// 2026-12-26 修：一代条目误传存储房号（1、2…）也不串成长房/二房后缀，排行照给定值
+check(
+  '一代误传存储房号仍用祖房后缀（男）',
+  randomOffspringName('桂冈', { birthRank: 2, branchNo: 1 }),
+  '桂二郎'
+)
+check(
+  '一代误传存储房号仍用祖房后缀（女）',
+  randomOffspringName('桂冈', { birthRank: 3, gender: 'female', branchNo: 2 }),
+  '桂三娘'
+)
 check(
   '房号超出可用惯例组后循环复用',
   mortalSuffixOf({ branchNo: MORTAL_SUFFIX_PAIRS.length }),
@@ -2364,7 +2442,19 @@ const rankList = [
 check('排行：修士占号 + 跨生母不串号 ⇒ 祖房三口之后是第四', nextMortalRankOf(rankList, { branchNo: 0 }, 1), 4)
 check('排行：长房同代独立计数', nextMortalRankOf(rankList, { branchNo: 1 }, 2), 2)
 check('排行：二房同代独立计数', nextMortalRankOf(rankList, { branchNo: 2 }, 2), 2)
-check('排行：跨代不串号', nextMortalRankOf(rankList, { branchNo: 1 }, 1), 1)
+check('排行：跨代不串号（长房 3 代无条目 ⇒ 第一胎）', nextMortalRankOf(rankList, { branchNo: 1 }, 3), 1)
+
+// 2026-12-26 修：一代条目实际存储的 branchNo 是 1、2…（各自立的房号），
+// 取名排行必须按「全部一代孩子」计数，不能按存储房号分组（否则排行恒为 1）。
+const storedFirstGen = [
+  { id: 'a', hasRoot: false, generation: 1, branchNo: 1 },
+  { id: 'b', hasRoot: false, generation: 1, branchNo: 2 },
+  { id: 'c', hasRoot: true, generation: 1, branchNo: 3 }
+]
+check('排行：一代带存储房号仍按全部一代计数 ⇒ 第四胎', nextMortalRankOf(storedFirstGen, { branchNo: 0 }, 1), 4)
+check('排行：一代传 stored branchNo 也归祖房计数', nextMortalRankOf(storedFirstGen, { branchNo: 1 }, 1), 4)
+check('计数键：一代统一归 0 桶', mortalRankKeyOf({ branchNo: 2, generation: 1 }), '0|1')
+check('计数键：孙辈按父系房号分桶', mortalRankKeyOf({ branchNo: 2, generation: 2 }), '2|2')
 
 // 作者指定名通道
 const specialTable = [
@@ -2393,25 +2483,42 @@ check('指定名：线上表默认留空', specialNameOf({ fatherName: '桂冈',
 check('房号标签：1 = 长房', branchLabelOf(1), '长房')
 check('房号标签：2 = 二房', branchLabelOf(2), '二房')
 check('房号标签：未回填 = 空串', branchLabelOf(0), '')
+// 2026-12-26：撤回「 · 长房」展示标签，个人名字不再附房号
 check(
-  '凡人俗名带房号',
+  '凡人俗名不带房号标签',
   offspringDisplayNameOf({ name: '桂大郎', hasRoot: false, branchNo: 1 }),
-  '桂大郎 · 长房'
+  '桂大郎'
 )
 check(
-  '修士大名不带房号',
+  '修士大名不带房号标签',
   offspringDisplayNameOf({ name: '桂天赐', hasRoot: true, branchNo: 1 }),
   '桂天赐'
 )
 
-// 改名查重口径（2026-12-22：凡人同房同代互斥，跨房合法）
+// 改名查重口径（2026-12-22：凡人同房同代互斥，跨房合法；2026-12-26：一代统归祖房）
 check(
-  '凡人跨房重名合法',
+  '凡人一代两条带不同存储房号仍冲突（都属祖房）',
   offspringNameConflictOf(
     { id: 'a', name: '桂大郎', hasRoot: false, generation: 1, branchNo: 0 },
     { id: 'b', name: '桂大郎', hasRoot: false, generation: 1, branchNo: 1 }
   ),
+  true
+)
+check(
+  '凡人孙辈跨房重名合法',
+  offspringNameConflictOf(
+    { id: 'a', name: '桂大猪', hasRoot: false, generation: 2, branchNo: 1 },
+    { id: 'b', name: '桂大猪', hasRoot: false, generation: 2, branchNo: 2 }
+  ),
   false
+)
+check(
+  '凡人孙辈同房同代冲突',
+  offspringNameConflictOf(
+    { id: 'a', name: '桂大猪', hasRoot: false, generation: 2, branchNo: 1 },
+    { id: 'b', name: '桂大猪', hasRoot: false, generation: 2, branchNo: 1 }
+  ),
+  true
 )
 check(
   '凡人同房同代重名冲突（跨生母也冲突）',
@@ -2569,6 +2676,23 @@ check('老档展示迁移：displayName 同步', legacyMole.displayName, '一阶
 check('老档展示迁移：tier 不动', legacyMole.tier, 1)
 check('老档展示迁移：战力不动', legacyMole.combatAttributes?.health, 100)
 check('老档展示迁移：幂等', inventoryStoreActions.migratePetsV2.call(mockInventory), false)
+
+// 2026-12-26 快办批-2：老档丹药堆名刷新（聚气丹 → 回气丹、凝神丹 → 清心丹；只改展示名）
+const legacyPillStack = {
+  id: 'inst_old_pill',
+  baseId: 'alchemy_juqi',
+  category: '丹药',
+  name: '聚气丹',
+  tier: 2,
+  quality: '中',
+  count: 3
+}
+const mockPillInventory = { $state: {}, items: [legacyPillStack] }
+check('丹名迁移：有变更', inventoryStoreActions.migrateConsumableNames.call(mockPillInventory), true)
+check('丹名迁移：聚气丹 → 回气丹', mockPillInventory.items[0].name, '回气丹')
+check('丹名迁移：数量不动', mockPillInventory.items[0].count, 3)
+check('丹名迁移：原对象不被就地改', legacyPillStack.name, '聚气丹')
+check('丹名迁移：幂等', inventoryStoreActions.migrateConsumableNames.call(mockPillInventory), false)
 
 // 2026-12-22 #34：乡侯府 Lv.3 开放自动排班 + 红点归零（mock store 测 getter / dayLoop action）
 const mockAutoJobChild = {

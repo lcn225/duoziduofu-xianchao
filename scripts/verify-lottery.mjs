@@ -639,6 +639,64 @@ check('折叠出生：单人显示不带 ×N / 漏传 tiers 按单胎折算 / 0 
   lotteryPendingByTierCountOf(foldedStore.lottery.pendingByTier)
 ], ['孙辈凡人', { gray: 4, white: 3, green: 0, blue: 0, purple: 0 }, 0, 7])
 
+// ================= 六之二、白档一次性功法格（御兽诀，2026-12-26 快办批-2） =================
+const ART_SLOT = LOTTERY_TUNING.artSlot
+check('功法格：御兽诀 / 权重 2（独立配置，不动四类权重）', [
+  ART_SLOT.artId,
+  ART_SLOT.weight,
+  Object.values(LOTTERY_TUNING.categoryWeights).reduce((a, b) => a + b, 0)
+], ['yushou_jue', 2, 100])
+// 与四类同池：白档总权重 102，r < 2/102 落功法格
+const artHit = rollTierEntryOf('white', rngSeq([0.001]), { artSlot: ART_SLOT })
+check('功法格：白档掷中 → kind art / 御兽诀 / 功法 / 中品', [
+  artHit?.kind,
+  artHit?.artId,
+  artHit?.name,
+  artHit?.category,
+  artHit?.quality,
+  artHit?.tier
+], ['art', 'yushou_jue', '御兽诀', '功法', '中', 'white'])
+check('功法格：白档未掷中 → 照旧按四类权重（仍是物品）', rollTierEntryOf('white', rngSeq([0.05, 0.1]), { artSlot: ART_SLOT })?.kind, 'item')
+check('功法格：恰在边界 2/102 → 让给四类（不是功法）', rollTierEntryOf('white', rngSeq([2 / 102, 0.1]), { artSlot: ART_SLOT })?.kind, 'item')
+check('功法格：只在白档生效（绿档 r=0.001 仍出物品）', rollTierEntryOf('green', rngSeq([0.001, 0.1]), { artSlot: ART_SLOT })?.kind, 'item')
+check('功法格：不传 artSlot → 与旧逻辑一致（0.001 仍是灵器）', [
+  rollTierEntryOf('white', rngSeq([0.001, 0.1]))?.kind,
+  rollTierEntryOf('white', rngSeq([0.001, 0.1]))?.category
+], ['item', '灵器'])
+// 同一批白档多抽：第一次掷中后就从池里删除，后续不再出
+const artBatch = rollLotteryPendingByTierOf(
+  { gray: 0, white: 3, green: 0, blue: 0, purple: 0 },
+  rngSeq([0.001, 0.3, 0.5]),
+  { artSlot: ART_SLOT }
+)
+check('功法格：一批 3 抽只可能出 1 本（抽中即从奖池删除）', [
+  artBatch.entries.filter(e => e.kind === 'art').length,
+  artBatch.entries.length
+], [1, 3])
+// store：未学 → 掷中即 learnQiArt；学过 → 这一格撤出
+const artStore = makeStore({
+  lottery: { pendingByTier: { gray: 0, white: 1, green: 0, blue: 0, purple: 0 }, pulled: 0, recent: [] },
+  practice: { qiArts: { known: {} } },
+  learned: [],
+  learnQiArt(id, opt) {
+    this.learned.push([id, opt])
+    this.practice.qiArts.known[id] = { practiceSeconds: 0 }
+  }
+})
+const artPull = artStore.pullLottery(rngSeq([0.001]))
+check('功法格 store：抽中白档功法 → 整本学会（save:false，由拉杆统一落盘）', [
+  artPull.entries[0]?.kind,
+  artPull.entries[0]?.artId,
+  JSON.stringify(artStore.learned)
+], ['art', 'yushou_jue', JSON.stringify([['yushou_jue', { save: false }]])])
+artStore.lottery.pendingByTier = { gray: 0, white: 1, green: 0, blue: 0, purple: 0 }
+const artPull2 = artStore.pullLottery(rngSeq([0.03, 0.1]))
+check('功法格 store：已学会 → 池里不再有功法格（出物品）', artPull2.entries[0]?.kind, 'item')
+check('老虎机：功法条目映射为古籍图标 / 副标题「白档 · 功法」', [
+  slotIconKindOfEntry({ kind: 'art', tier: 'white', category: '功法' }),
+  slotEntryNoteOf({ kind: 'art', tier: 'white', category: '功法' })
+], ['book', '白档 · 功法'])
+
 // ================= 六之三、老虎机映射（2026-11-29 上线） =================
 // 转轴 / 槽位 / 图标都写在 `plugins/slotMachine.js`（纯配置层），界面只消费。
 check('老虎机：九档自下而上 灰→彩', SLOT_TIERS.join(','), 'gray,white,green,blue,purple,gold,darkgold,red,rainbow')

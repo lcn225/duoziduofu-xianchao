@@ -52,7 +52,7 @@ import {
 } from './traitRoll.js'
 // P17：子嗣本命从统一物品池抽（四池底材快照，同系列不重复、灵气可重复；
 // 灵根 = 本命 fateElement 去重集合，3 件木系本命 = 单木灵根）
-import { rollFateSet, fatesFromRoots, clampFateTiers } from './items.js'
+import { rollFateSet, fatesFromRoots, clampFateTiers, fateDefOf, fateIdOf } from './items.js'
 // 子嗣升级所需 = 桂冈同层修为上限（2026-10-27，曲线同源）
 import { getRealmName, realmTierOf, baseExpOf, powerLevelOf } from './realm.js'
 // 子嗣配给同参按三层标签算（2026-10-28 B7）
@@ -1762,7 +1762,7 @@ export const autoWashProfileOf = ({
  */
 export const legacyFatesOf = child => {
   if (!child?.hasRoot) return []
-  let roots = Array.isArray(child.roots) ? [...new Set(child.roots.filter(Boolean))] : []
+  let roots = offspringRootElementsOf(child)
   if (!roots.length) {
     const legacyElement = child?.fate?.fateElement || child?.fate?.element
     if (legacyElement) roots = [legacyElement]
@@ -1783,10 +1783,33 @@ export const legacyFatesOf = child => {
 
 // ---------- 子嗣修炼加成 ----------
 
-/** 子嗣的本命列表（新档读 fates，老档回落到单件 fate） */
+/**
+ * 子嗣的本命列表（解析后的底材快照数组；新档读 id 引用，老档读完整对象 / 单件 fate 兜底）。
+ */
 export const childFatesOf = child => {
-  if (Array.isArray(child?.fates) && child.fates.length) return child.fates
-  return child?.fate ? [child.fate] : []
+  const refs =
+    Array.isArray(child?.fates) && child.fates.length
+      ? child.fates
+      : child?.fate
+        ? [child.fate]
+        : []
+  return refs.map(fateDefOf).filter(Boolean)
+}
+
+/** 单条本命引用 → 展示名（字符串 id / 老完整对象都吃）；无效返回 `''` */
+export const fateNameOf = ref => fateDefOf(ref)?.name || ''
+
+/**
+ * 子嗣的灵根元素数组（去重、保持顺序）。
+ *
+ * B③（2026-12-26）：已故子嗣读档后会清掉 `roots`（与 `fates[].fateElement` 逐条一致、
+ * 纯冗余）；这里统一兜底成「有 roots 用 roots，缺失则从本命反推」。
+ * 真档 5,543 条已故子嗣核对：roots 与 fates 反推结果（含顺序）逐条相等。
+ */
+export const offspringRootElementsOf = child => {
+  const direct = Array.isArray(child?.roots) ? [...new Set(child.roots.filter(Boolean))] : []
+  if (direct.length) return direct
+  return [...new Set(childFatesOf(child).map(fate => fate?.fateElement || fate?.element).filter(Boolean))]
 }
 
 /** UI 用：`饕餮纹白玉牌、青玉剑`；没有本命 → `—` */
@@ -2180,27 +2203,41 @@ export const sameMotherOf = (child, { motherId = '', motherName = '' } = {}) => 
   return !!mName && String(child.motherName || '') === mName
 }
 
-/** 同房同代计数键（离线索引的排行计数器用；**不做对象键、不拼 id 以外的东西**） */
-export const mortalRankKeyOf = ({ branchNo = 0, generation = 1 } = {}) =>
-  `${Math.max(Math.floor(Number(branchNo) || 0), 0)}|${Math.max(Math.floor(Number(generation) || 1), 1)}`
+/**
+ * 同房同代计数键（离线索引的排行计数器用；**不做对象键、不拼 id 以外的东西**）。
+ *
+ * 2026-12-26 修：**一代（祖房，桂冈亲生）统一归 0 号桶** —— 一代条目自身存的是
+ * 各自将立的房号（1 = 长房、2 = 二房…），但取名排行按「全部一代孩子」计，
+ * 不能按存储房号拆开；孙辈及以下才按父系 `branchNo` 分桶。
+ */
+export const mortalRankKeyOf = ({ branchNo = 0, generation = 1 } = {}) => {
+  const gen = Math.max(Math.floor(Number(generation) || 1), 1)
+  const branch = gen <= 1 ? 0 : Math.max(Math.floor(Number(branchNo) || 0), 0)
+  return `${branch}|${gen}`
+}
 
 /**
  * 在线口径：下一胎的**本房排行** = 全族里「同房 + 同代」的条目数 + 1。
  *
  * 2026-12-22 用户拍板：房是**父系分支**（某位男性祖先的儿子及其男性后代），
- * 排行按本房、不按生母 —— 桂冈的子女同属祖房（branchNo = 0）统一排行，
- * 各房（branchNo ≥ 1）的子女在本房内各自从「大」起排。
+ * 排行按本房、不按生母 —— 桂冈的子女同属祖房（`generation = 1`）统一排行，
+ * 各房（`branchNo ≥ 1`）的孙辈及以下在本房内各自从「大」起排。
+ *
+ * 2026-12-26 修：**一代（祖房）忽略 `branchNo` 过滤**，按全部一代孩子计数 ——
+ * 一代条目自身存储的房号是 1、2、3…（各自立的房），如果按它分桶，祖房永远
+ * 数不到人、排行恒为 1（全叫「桂大郎 / 桂大娘」）。孙辈及以下仍按 `branchNo`。
  *
  * ⚠ 含修士、含已故：修士兄弟占号，死一个孩子序号不回退。
  */
 export const nextMortalRankOf = (list, { branchNo = 0 } = {}, generation = 1) => {
   const gen = Math.max(Math.floor(Number(generation) || 1), 1)
   const branch = Math.max(Math.floor(Number(branchNo) || 0), 0)
+  const firstGen = gen <= 1
   let count = 0
   for (const child of list || []) {
     if (!child) continue
     if (Math.max(Math.floor(Number(child.generation) || 1), 1) !== gen) continue
-    if (Math.max(Math.floor(Number(child.branchNo) || 0), 0) !== branch) continue
+    if (!firstGen && Math.max(Math.floor(Number(child.branchNo) || 0), 0) !== branch) continue
     count += 1
   }
   return count + 1
@@ -2250,25 +2287,24 @@ export const mortalSuffixOf = ({ branchNo = 0, gender = 'male' } = {}) => {
   return gender === 'female' ? pair.female : pair.male
 }
 
-/** 支脉房号 → 标签：1 = 长房 / 2 = 二房 / 3 = 三房 …（0 = 未回填，返回空串） */
+/** 支脉房号 → 标签：1 = 长房 / 2 = 二房 / 3 = 三房 …（0 = 未回填，返回空串）；仅家族树聚合节点用 */
 export const branchLabelOf = branchNo => {
   const n = Math.max(Math.floor(Number(branchNo) || 0), 0)
   if (!n) return ''
   return n === 1 ? '长房' : `${cnNumeral(n)}房`
 }
 
-/** 名单 / 家族树展示用：凡人俗名后附房号（修士大名跨代唯一，不显示） */
-export const offspringDisplayNameOf = child => {
-  const name = String(child?.name || '')
-  if (!name || child?.hasRoot) return name
-  const label = branchLabelOf(child?.branchNo)
-  return label ? `${name} · ${label}` : name
-}
+/**
+ * 名单 / 家族树展示名：直接返回子嗣名字。
+ * 2026-12-26 起**不再附房号标签**（` · 长房` 方案撤回）；`branchNo` 只用于家族树
+ * 聚合节点（`branchLabelOf`）与排行/后缀计算，不再拼进个人名字里。
+ */
+export const offspringDisplayNameOf = child => String(child?.name || '')
 
 /**
- * 改名查重口径（2026-11-19 立，2026-12-22 随父系房号口径调整）：
+ * 改名查重口径（2026-11-19 立，2026-12-22 随父系房号口径调整，2026-12-26 起不再显示房号标签）：
  *   · 修士：**同代互斥**（跨代辈分字不同，天然不重名）；
- *   · 凡人：**同房同代互斥**（跨房重名合法，靠房号标签区分）。
+ *   · 凡人：**同房同代互斥**（跨房重名合法；一代（祖房）不论存储房号，统一按祖房同代互斥）。
  */
 export const offspringNameConflictOf = (a, b) => {
   if (!a || !b || a === b || (a.id && a.id === b.id)) return false
@@ -2277,7 +2313,9 @@ export const offspringNameConflictOf = (a, b) => {
   if (genOf(a) !== genOf(b)) return false
   if (a.hasRoot) return !!b.hasRoot
   if (b.hasRoot) return false
-  return Math.max(Math.floor(Number(a.branchNo) || 0), 0) === Math.max(Math.floor(Number(b.branchNo) || 0), 0)
+  // 一代（祖房）统一归 0 桶；孙辈及以下按父系房号（与 mortalRankKeyOf 同口径）
+  const branchOf = c => (genOf(c) <= 1 ? 0 : Math.max(Math.floor(Number(c.branchNo) || 0), 0))
+  return branchOf(a) === branchOf(b)
 }
 
 /**
@@ -2310,7 +2348,8 @@ export const legacyOffspringGender = child =>
  *     排行按父系房号 + 代计数，后缀按房号惯例 + 性别取（祖房固定郎 / 娘）；
  *   · `SPECIAL_NAMES` 命中 → 直接返回指定名（作者预留通道，优先于上面两条）。
  *
- * ⚠ 修士与凡人名字形态不同，所以**凡人允许跨房重名**，靠「 · 长房」标签区分。
+ * ⚠ 修士与凡人名字形态不同，所以**凡人允许跨房重名**（2026-12-26 起不再附房号标签，
+ *   跨房同名不靠展示区分）。
  * ⚠ 老档子嗣**不改名**（桂青云 / 桂天 1761 保留是预期行为），只有新生走这条路。
  *
  * @param {string} fatherName 父方道号，取首字作姓
@@ -2321,6 +2360,9 @@ export const legacyOffspringGender = child =>
  * }} options
  *   `birthRank` = 本房同代已生数 + 1（在线 `nextMortalRankOf` / 离线索引计数器）；
  *   不传按 1 处理。**`hasRoot` 缺省 = false（凡人）—— 调用方必须显式传**。
+ *   `branchNo` = **取名用本房编号**：一代（祖房 / 桂冈亲生）传 0；孙辈及以下传父系房号。
+ *   （一代条目自身存储的房号是 1、2、3…，那是立房用的；即便误传，函数内也会把
+ *   `generation ≤ 1` 统一按祖房 0 处理，后缀恒为郎 / 娘。）
  */
 export const randomOffspringName = (
   fatherName = '桂',
@@ -2359,7 +2401,10 @@ export const randomOffspringName = (
   if (!hasRoot) {
     const rank = Math.max(Math.floor(Number(birthRank) || 1), 1)
     const numeral = rank === 1 ? '大' : cnNumeral(rank)
-    return `${family}${numeral}${mortalSuffixOf({ branchNo, gender: g })}`
+    // 2026-12-26 修：一代（祖房 / 桂冈亲生）一律用祖房后缀（郎 / 娘）；
+    // 条目自身存的 branchNo = 1、2…（立房号）不能串成长房/二房后缀。
+    const mortalBranch = gen <= 1 ? 0 : Math.max(Math.floor(Number(branchNo) || 0), 0)
+    return `${family}${numeral}${mortalSuffixOf({ branchNo: mortalBranch, gender: g })}`
   }
 
   const genChar = generationCharOf(gen)
@@ -2515,6 +2560,138 @@ export const formatOffspringGrowth = (child, nowGameSeconds, tuning = TUNING) =>
 /** 是否在世：战死（fallen）与老死（passed_away）都不算；条目保留给家族树 */
 export const isAliveOffspringOf = child =>
   !!child && child.status !== 'fallen' && child.status !== 'passed_away'
+
+/**
+ * B③（2026-12-26）：已故子嗣清不再用字段 —— 只留家族树 / 名册骨架。
+ *
+ * 清：配偶四件套 / 装备槽 / 词条（`traitSet` + 旧 `traits`）/ 突破时间线 / `roots`。
+ * 留：身份（id / name / gender / 代 / 房号 / 父母）、状态与死因（status / diedAtSeconds /
+ *     deathFloor / killerName）、灵根结果（hasRoot / rootCount / quality / fates）、
+ *     childrenIds 等家族树与名册展示所需。
+ *
+ * ⚠ 装备不能在这里静默丢：调用方必须先 `returnOffspringEquipmentOnDeath(child)` 把遗物
+ *   退回背包（方案 A，2026-12-25），再调本函数；否则就是吞玩家物品。
+ * ⚠ `roots` 可由 `fates[].fateElement` 完全派生，展示侧走 `offspringRootElementsOf` 兜底。
+ *
+ * @returns {boolean} 是否实际删掉了字段（调用方据此决定是否强制落盘）
+ */
+export const clearDeceasedOffspringFieldsOf = child => {
+  if (!child || isAliveOffspringOf(child)) return false
+  let changed = false
+  for (const key of [
+    'spouse',
+    'spouseStatus',
+    'spouseStatusEndTime',
+    'spousePregnancyStartTime',
+    'equipment',
+    'traitSet',
+    'traits',
+    'realmBreakthroughs',
+    'roots'
+  ]) {
+    if (key in child) {
+      delete child[key]
+      changed = true
+    }
+  }
+  return changed
+}
+
+/**
+ * E（2026-12-26）：已故子嗣**归档骨架** —— 最近 {@link DECEASED_RECENT_FULL_GENERATIONS} 代保留完整，
+ * 更早世代的已故子嗣只留 20 个「身份 / 生死 / 父母 + 灵根结果」字段。
+ *
+ * 留（20 键，见 {@link DECEASED_SKELETON_KEYS}）：
+ *   · 身份世系：id / name / gender / generation / branchNo / lineage / 父母 id 与名
+ *   · 生死：birthTime / status / diedAtSeconds / passedAwayAt / deathFloor / killerName
+ *   · 灵根结果：hasRoot / rootCount / fates / realmLevel
+ *
+ * 砍（只在生前有意义、或只给详情卡看的字段）：
+ *   job / jobProgress / jobHerbProgress / jobForgeProgress / expeditionMode / expeditionCredit /
+ *   injuryDays / lifespanWarned / spousePregnancyDays / spousePregnancyRecoveryDays / traitsRobbed /
+ *   factionTaskId / achievementIds / cultivation / motherRankAtBirth / libraryArtId / childrenIds / quality
+ *
+ * ⚠ 为什么必须保留 hasRoot / rootCount / fates / realmLevel（虽然它们也占 ~0.5MB）：
+ *   · 出生计数（`buildBirthCountersOf`）按全族 list 统计 rooted / anyDoubleRoot / anyTripleRoot /
+ *     anyBeastFate / anyPlantFate，砍了会让未来新生子嗣重拿「灵根 / 本命」类子嗣成就（多进气运轮盘抽数）；
+ *   · `offspringRewardActive`（前 5 个灵根一代子嗣的受孕奖励期）与结局里程碑「首位灵根子嗣」
+ *     都需要 `hasRoot` 判定；
+ *   · 名册 / 家族树 / 详情卡的境界、灵根、本命展示全靠这 4 个字段。
+ *   砍掉这几个字段属产出判定改动，须先登 R 并补计数快照，不在本批范围。
+ *
+ * ⚠ 只在**读档归一化**调用（`normalizeInnerCourtOnLoad`）：死亡结算（`_retireOffspringAt` /
+ *   `markOffspringFallen`）之后还有英烈祠牌位（`recordSecretRealmDeaths` 读 quality / fates /
+ *   realmLevel）与讣告横幅，不能在结算当场删字段。
+ *
+ * @returns {boolean} 是否实际删掉了字段
+ */
+export const DECEASED_RECENT_FULL_GENERATIONS = 3
+
+/** 已故归档骨架保留的字段（顺序即文档顺序，便于 diff） */
+export const DECEASED_SKELETON_KEYS = [
+  'id',
+  'name',
+  'gender',
+  'generation',
+  'branchNo',
+  'lineage',
+  'fatherId',
+  'fatherName',
+  'motherId',
+  'motherName',
+  'birthTime',
+  'status',
+  'diedAtSeconds',
+  'passedAwayAt',
+  'deathFloor',
+  'killerName',
+  'hasRoot',
+  'rootCount',
+  'fates',
+  'realmLevel'
+]
+
+const DECEASED_SKELETON_KEY_SET = new Set(DECEASED_SKELETON_KEYS)
+
+/**
+ * 骨架化代数阈值：`generation < 返回值` 的已故子嗣才是归档目标
+ * （= 全族最高代 − 保留代数 + 1；返回值 ≤ 1 时没有人的代低于它，即不骨架化）。
+ */
+export const deceasedSkeletonBelowGenerationOf = (
+  list,
+  keepRecent = DECEASED_RECENT_FULL_GENERATIONS
+) => {
+  let maxGen = 1
+  for (const child of list || []) {
+    const g = Math.floor(Number(child?.generation) || 1)
+    if (g > maxGen) maxGen = g
+  }
+  return maxGen - Math.max(Math.floor(Number(keepRecent)) || 0, 0) + 1
+}
+
+/** 该子嗣是否落在归档骨架范围（已故 且 代低于阈值） */
+export const isDeceasedSkeletonTargetOf = (child, belowGeneration) =>
+  !!child &&
+  !isAliveOffspringOf(child) &&
+  Math.floor(Number(child.generation) || 1) < Number(belowGeneration)
+
+/**
+ * 把一名「已故且代低于阈值」的子嗣压缩成归档骨架（就地删字段）。
+ * 在世子嗣 / 已故但属最近 N 代 / 已骨架化过的条目一律不动（幂等返回 false）。
+ *
+ * @returns {boolean} 是否实际删掉了字段
+ */
+export const slimDeceasedOffspringToSkeletonOf = (child, belowGeneration) => {
+  if (!isDeceasedSkeletonTargetOf(child, belowGeneration)) return false
+  let changed = false
+  for (const key of Object.keys(child)) {
+    if (!DECEASED_SKELETON_KEY_SET.has(key)) {
+      delete child[key]
+      changed = true
+    }
+  }
+  return changed
+}
 
 /** 子嗣当前仙龄（岁，可为小数）；缺 birthTime 返回 null。两轨都是 365 天/岁（P55-a） */
 export const offspringAgeYearsOf = (child, nowGameSeconds, tuning = TUNING) => {
@@ -2709,7 +2886,8 @@ export const offspringCompanionFitOf = (child, supplyIdsIn = []) => {
 
   const fates = Array.isArray(child?.fates) ? child.fates : []
   let best = 0
-  for (const fate of fates) best = Math.max(best, fitOfFate(fate?.id || fate?.baseId))
+  // B②：存档只存底材 id 字符串（老档完整对象同样经 fateIdOf 取 id）
+  for (const ref of fates) best = Math.max(best, fitOfFate(fateIdOf(ref)))
   return Math.min(best, 1)
 }
 
@@ -2760,7 +2938,7 @@ export const offspringLibraryCoefOf = (child, libraryLevel = 0, tuning = TUNING)
  */
 export const libraryArtPoolOf = (child, knownArtIds = [], tuning = TUNING) => {
   if (!child?.hasRoot) return []
-  const roots = Array.isArray(child.roots) ? child.roots : []
+  const roots = offspringRootElementsOf(child)
   if (!roots.length) return []
   return knownArtIds
     .map(id => QI_ART_MAP[id])

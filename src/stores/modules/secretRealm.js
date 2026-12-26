@@ -38,7 +38,8 @@ import { realmTierOf } from '../../plugins/realm'
 import { consumableKindOf, sortConsumableStock } from '../../plugins/arts.js'
 import { takeUnits, unitsOf } from '../../plugins/stacks.js'
 import { MODES } from '../../plugins/idleMode'
-import { GAME_SECONDS_PER_DAY, offspringRealmNameOf } from '../../plugins/innerCourt.js'
+import { GAME_SECONDS_PER_DAY, childFatesOf, offspringRealmNameOf } from '../../plugins/innerCourt.js'
+import { fateRefOf } from '../../plugins/items.js'
 import { emitNotice } from '../../plugins/notice.js'
 
 /** 回放帧是过程数据，绝不进 Pinia state（会被写进存档） */
@@ -720,7 +721,8 @@ export const actions = {
         name: child.name,
         quality: child.quality,
         rootCount: child.rootCount,
-        fate: child.fate,
+        // B②（2026-12-26）：英烈祠牌位只存第一件本命的引用（id 字符串），展示时再解析
+        fate: fateRefOf(childFatesOf(child)[0] || null),
         bestFloor: this.secretRealm.highestFloor,
         deathFloor: floor,
         diedAt: this.clockGameTime,

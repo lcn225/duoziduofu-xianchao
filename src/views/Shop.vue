@@ -649,6 +649,19 @@
     sumRecycle(playerStore.items, playerStore.recycleOptions())
   )
 
+  /** 确认框用：按品类汇总可回收件数（固定按 SELLABLE_CATEGORIES 顺序，只列有件数的） */
+  const sellableCategoryCountsOf = entries => {
+    const counts = new Map()
+    for (const entry of entries) {
+      const category = entry.item?.category || '其他'
+      counts.set(category, (counts.get(category) || 0) + (Number(entry.units) || 0))
+    }
+    return SELLABLE_CATEGORIES.map(category => ({
+      category,
+      count: counts.get(category) || 0
+    })).filter(row => row.count > 0)
+  }
+
   const toggleLock = row => {
     const nowLocked = playerStore.toggleSpeciesLock(row.item.baseId)
     message.success(`${row.item.name}：${nowLocked ? '已锁定，不再参与回收' : '已解除锁定'}`)
@@ -678,14 +691,17 @@
   }
 
   const confirmSellAll = () => {
-    const { count, total } = sellableSummary.value
+    const { count, total, entries } = sellableSummary.value
     if (!count) {
       message.warning('没有可出售的物品')
       return
     }
+    const byCategory = sellableCategoryCountsOf(entries)
+      .map(row => `${row.category} ${row.count} 件`)
+      .join('、')
     dialog.warning({
       title: '一键售出',
-      content: `将卖出 ${count} 件未锁定物品，合计 ${formatSpiritual(total)}，确认？`,
+      content: `将卖出 ${count} 件未锁定物品（${byCategory}），合计 ${formatSpiritual(total)}，确认？`,
       positiveText: '全部卖出',
       negativeText: '取消',
       onPositiveClick: () => {

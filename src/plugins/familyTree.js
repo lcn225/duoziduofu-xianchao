@@ -19,7 +19,7 @@
 //   · 已故数来自 `population.deadByCohort`（折叠已故 + 引擎寿终，按 `支脉|代` 归属）。
 
 import { ELEMENTS } from './wuxing.js'
-import { branchLabelOf, offspringRealmNameOf } from './innerCourt.js'
+import { branchLabelOf, childFatesOf, offspringRealmNameOf, offspringRootElementsOf } from './innerCourt.js'
 
 /** 老档兜底节点：既没有 fatherId 也没有 motherId 的子嗣挂这里，不丢人、不猜母 */
 export const LOST_BRANCH_ID = '__lost__'
@@ -56,15 +56,17 @@ export const aggregateNodeIdOf = (branchNo, generation) =>
 
 const isAliveOf = node => node?.status !== 'fallen' && node?.status !== 'passed_away'
 
+// B③（2026-12-26）：已故子嗣读档会清 `roots`，统一走 offspringRootElementsOf 从本命反推
 const rootsOf = child => {
-  const list = Array.isArray(child?.roots) ? child.roots : []
+  const list = offspringRootElementsOf(child)
   return list.map(element => ELEMENTS[element] || element).filter(Boolean)
 }
 
-const fatesOf = child => {
-  const list = Array.isArray(child?.fates) ? child.fates : child?.fate ? [child.fate] : []
-  return list.map(fate => ({ name: fate?.name || '未名', tier: Number(fate?.tier) || 0 }))
-}
+const fatesOf = child =>
+  childFatesOf(child).map(fate => ({
+    name: fate?.name || '未名',
+    tier: Number(fate?.tier) || 0
+  }))
 
 /** 排序：出生早的在前，同秒按 id，保证刷新不跳行 */
 const byBirth = (a, b) =>
@@ -83,7 +85,7 @@ const offspringNodeOf = child => {
     type: 'offspring',
     gender: child?.gender || 'male',
     generation: Number(child?.generation) || 1,
-    /** 支脉房号（2026-11-19 姓名系统；凡人俗名后显示「 · 长房」） */
+    /** 支脉房号（2026-11-19 姓名系统；仅家族树聚合节点标题用，不再附在个人名字后） */
     branchNo: Number(child?.branchNo) || 0,
     status: child?.status || 'alive',
     alive: isAliveOf(child),

@@ -112,6 +112,11 @@ import {
   cnNumeral,
   traitEffectOf,
   isAliveOffspringOf,
+  offspringRootElementsOf,
+  clearDeceasedOffspringFieldsOf,
+  deceasedSkeletonBelowGenerationOf,
+  isDeceasedSkeletonTargetOf,
+  slimDeceasedOffspringToSkeletonOf,
   offspringAgeYearsOf,
   offspringLifespanOf,
   isOffspringLifespanOverOf,
@@ -174,7 +179,7 @@ import {
   settlePopulationJobsOf
 } from '../../plugins/offspringPopulation.js'
 import { RECIPES, buildCraftedItem } from '../../plugins/arts.js'
-import { createItemInstance } from '../../plugins/items.js'
+import { createItemInstance, fateDefOf, fateRefsOf } from '../../plugins/items.js'
 import {
   gainInto,
   instanceOf,
@@ -311,6 +316,18 @@ const mergedBirthCountersOf = store => {
   const snapshot = store.offspring?.population?.counters
   if (!birthCountersSnapshotHasBirthsOf(snapshot)) return base
   return mergeBirthCountersOf(base, hydrateBirthCountersOf(snapshot))
+}
+
+/**
+ * B①（2026-12-26）：落库前从抽取结果里剥掉兼容旧字段 `fate`（= fates[0] 的副本）。
+ * B②（2026-12-26）：同时把 `fates` 压成底材 id 引用（对不上当前底材的老快照原样保留对象）。
+ * 新子嗣只存 `fates`；`rollOffspring` 的返回值保留 `fate` 给老断言 / 老调用方兜底。
+ */
+const withoutLegacyFateOf = roll => {
+  if (!roll || typeof roll !== 'object') return roll
+  const { fate: _legacyFate, ...rest } = roll
+  if ('fates' in rest) rest.fates = fateRefsOf(rest.fates)
+  return rest
 }
 
 /** 人口层折叠出生 → 判定成就用的最小档案（无灵根、无生母、无本命） */
@@ -1897,7 +1914,7 @@ export const actions = {
       motherName: spouse.name,
       motherRankAtBirth: Number(birth.rank) || spouse.rank,
       birthTime: now,
-      ...roll
+      ...withoutLegacyFateOf(roll)
     })
     // 出生成就计数器必须在 push 之前判（口径 = 本次出生之前）
     this.noteOffspringBirthAchievements?.(child, now)
@@ -2564,6 +2581,8 @@ export const actions = {
       this.pushCourtLog(`${child.name} 毕生修为返还 +${formatAmount(returnedCultivation)}。`)
     }
     if (returned.length) this.pushCourtLog(`${child.name} 遗物 ${returned.length} 件已归入背包。`)
+    // B③（2026-12-26）：讣告（读 realmBreakthroughs）与遗物退回都做完后，再清死后不再用的字段
+    clearDeceasedOffspringFieldsOf(child)
   },
 
   /**
@@ -3108,7 +3127,7 @@ export const actions = {
       motherName: spouse.name,
       motherRankAtBirth: spouse.rank,
       birthTime: gameTime,
-      ...roll
+      ...withoutLegacyFateOf(roll)
     })
     // 气运轮盘（2026-11-24）：**必须在 push 之前**判定 —— 计数口径是「这次出生之前」。
     // `?.` 兜住只装配 innerCourt actions 的断言 mock（生产 store 永远有 lottery 模块）
@@ -3212,6 +3231,18 @@ export const actions = {
       changed = true
     }
 
+    // B②（2026-12-26）：英烈祠旧牌位里存的 `fate` 完整快照 → 只留底材 id 引用
+    // （对不上当前底材的老快照原样保留；无 secretRealm 的断言夹具直接跳过）
+    for (const entry of this.secretRealm?.shrine || []) {
+      if (entry && entry.fate && typeof entry.fate === 'object') {
+        const compact = fateRefsOf([entry.fate])[0] || null
+        if (compact !== entry.fate) {
+          entry.fate = compact
+          changed = true
+        }
+      }
+    }
+
     /**
      * 老档的 offspring 数组会被存档整体替换，deepMerge 补不到新字段 —— 只能在这里补。
      *
@@ -3231,8 +3262,22 @@ export const actions = {
       spousePregnancyStartTime: null,
       childrenIds: []
     }
+    // B③（2026-12-26）：已故子嗣读档清理时连配偶四件套一起删掉；只有在世才补默认值，
+    //   否则「补上 → 清理删掉」每次读档都会 changed=true 白落一次盘。
+    const P14_SPOUSE_KEYS = new Set([
+      'spouse',
+      'spouseStatus',
+      'spouseStatusEndTime',
+      'spousePregnancyStartTime'
+    ])
     const nowForOffspring = this.clockGameTime
+    // E（2026-12-26）：已故归档骨架阈值 —— 代低于它的已故子嗣只留 20 个身份/生死/父母/灵根字段
+    const skeletonBelowGen = deceasedSkeletonBelowGenerationOf(this.offspring?.list || [])
+    let legacyReturnedGear = 0
     for (const child of this.offspring?.list || []) {
+      const aliveForOffspring = isAliveOffspringOf(child)
+      // E：老代已故子嗣读完下面必要校验后清成骨架；**不补默认值**，否则「补上 → 清理」每次读档都白落一次盘
+      const slimForOffspring = isDeceasedSkeletonTargetOf(child, skeletonBelowGen)
       if (!child.gender) {
         child.gender = legacyOffspringGender(child)
         changed = true
@@ -3247,38 +3292,57 @@ export const actions = {
           child.rootCount
         ) {
           child.fates = []
-          child.fate = null
+          // B①（2026-12-26）：不再写 `fate` 字段；无灵根子嗣若带遗留副本直接删掉
+          delete child.fate
           child.roots = []
           child.rootCount = 0
           child.quality = null
           changed = true
         }
       } else {
-        const roots = Array.isArray(child.roots) ? [...new Set(child.roots.filter(Boolean))] : []
-        const fates = Array.isArray(child.fates) ? child.fates : []
+        const roots = offspringRootElementsOf(child)
+        const rawFates = Array.isArray(child.fates) ? child.fates : []
+        // B②：解析后再校验（新档存 id 字符串，老档存完整快照对象）
+        const fateDefs = rawFates.map(fateDefOf).filter(Boolean)
         const rootCount = Math.max(
           Math.min(Number(child.rootCount) || roots.length || 1, 5),
           1
         )
-        const fateEls = new Set(fates.map(fate => fate?.fateElement).filter(Boolean))
+        const fateEls = new Set(fateDefs.map(fate => fate?.fateElement).filter(Boolean))
         const consistent =
           roots.length === rootCount &&
-          fates.length === rootCount &&
+          fateDefs.length === rootCount &&
           fateEls.size === rootCount &&
           roots.every(element => fateEls.has(element))
         if (!consistent) {
           const migrated = legacyFatesOf(child)
-          child.fates = migrated
-          child.fate = migrated[0] || null
+          // B②：迁移产物（底材快照）落档只存 id 引用
+          child.fates = fateRefsOf(migrated)
           child.roots = migrated.length
             ? [...new Set(migrated.map(fate => fate.fateElement))]
             : roots
           child.rootCount = Math.max(Math.min(child.roots.length || rootCount, 5), 1)
           child.quality = qualityOfRootCount(child.rootCount)
           changed = true
+        } else if (rawFates.some(ref => typeof ref !== 'string')) {
+          // B②：老档完整对象 → 只存 id（字段对不上的老快照原样保留对象）
+          const compact = fateRefsOf(rawFates)
+          if (JSON.stringify(compact) !== JSON.stringify(rawFates)) {
+            child.fates = compact
+            changed = true
+          }
         }
       }
+      // B①（2026-12-26）：旧档遗留的兼容副本 `fate`（有灵根 = fates[0]、凡人 = null）清掉，
+      // 不再随存档写回。语义以 `fates` 为准（上面已补齐 / 校验）；读取侧仍保留 `fate` 兜底。
+      if ('fate' in child) {
+        delete child.fate
+        changed = true
+      }
       for (const [key, value] of Object.entries(P14_DEFAULTS)) {
+        if (!aliveForOffspring && P14_SPOUSE_KEYS.has(key)) continue
+        // E：已故骨架不留 childrenIds（家族树走 fatherId / motherId，不读它）
+        if (slimForOffspring && key === 'childrenIds') continue
         const missing = key === 'childrenIds' ? !Array.isArray(child[key]) : child[key] === undefined
         if (missing) {
           child[key] = key === 'childrenIds' ? [] : Array.isArray(value) ? [...value] : value
@@ -3290,32 +3354,38 @@ export const actions = {
       // 老档没有修炼等级：有灵根按「启蒙后过了多少天」回填（不重掷），
       // 无灵根恒为 0。这样已经长大的老档子嗣不会全部从练气一层重新爬。
       if (typeof child.realmLevel !== 'number') {
-        child.realmLevel = child.hasRoot
-          ? legacyCultivationLevelOf(child, nowForOffspring)
-          : 0
-        child.cultivation = 0
+        // E：已故归档骨架只保留 realmLevel 供展示，不回填生前修为进度
+        child.realmLevel = slimForOffspring
+          ? 0
+          : child.hasRoot
+            ? legacyCultivationLevelOf(child, nowForOffspring)
+            : 0
+        if (!slimForOffspring) child.cultivation = 0
         changed = true
       }
-      if (typeof child.cultivation !== 'number') {
-        child.cultivation = 0
-        changed = true
-      }
-      if (child.job === undefined) {
-        child.job = null
-        changed = true
-      }
-      if (typeof child.jobProgress !== 'number') {
-        child.jobProgress = 0
-        changed = true
-      }
-      // P60：灵草 / 法器两种整数产出的余数（岗位词条 +10% 之后会出现小数）
-      if (typeof child.jobHerbProgress !== 'number') {
-        child.jobHerbProgress = 0
-        changed = true
-      }
-      if (typeof child.jobForgeProgress !== 'number') {
-        child.jobForgeProgress = 0
-        changed = true
+      // E：已故归档骨架不补「生前过程」字段的默认值（cultivation / job* / expedition* 等）
+      if (!slimForOffspring) {
+        if (typeof child.cultivation !== 'number') {
+          child.cultivation = 0
+          changed = true
+        }
+        if (child.job === undefined) {
+          child.job = null
+          changed = true
+        }
+        if (typeof child.jobProgress !== 'number') {
+          child.jobProgress = 0
+          changed = true
+        }
+        // P60：灵草 / 法器两种整数产出的余数（岗位词条 +10% 之后会出现小数）
+        if (typeof child.jobHerbProgress !== 'number') {
+          child.jobHerbProgress = 0
+          changed = true
+        }
+        if (typeof child.jobForgeProgress !== 'number') {
+          child.jobForgeProgress = 0
+          changed = true
+        }
       }
 
       // ---------- P60 词条 v2：按 id 回填 `effect`（不重掷）----------
@@ -3349,48 +3419,54 @@ export const actions = {
       // ---------- 2026-10-23 子嗣装备（P36 第 3 步）----------
       // 装备是**整件实例存在子嗣身上**（同桂冈 equippedArtifacts），不是 id 引用，
       // 所以老档只需要补空槽，不用去背包里找。脏档的非对象值一律重置。
-      if (!child.equipment || typeof child.equipment !== 'object') {
-        child.equipment = emptyOffspringEquipment()
-        changed = true
-      } else {
-        for (const slot of OFFSPRING_EQUIP_SLOTS) {
-          if (child.equipment[slot] === undefined) {
-            child.equipment[slot] = null
-            changed = true
+      // B③（2026-12-26）：已故子嗣不补装备槽 —— 旧档仍挂着的遗物在循环末尾退回背包后连 key 清掉
+      if (aliveForOffspring) {
+        if (!child.equipment || typeof child.equipment !== 'object') {
+          child.equipment = emptyOffspringEquipment()
+          changed = true
+        } else {
+          for (const slot of OFFSPRING_EQUIP_SLOTS) {
+            if (child.equipment[slot] === undefined) {
+              child.equipment[slot] = null
+              changed = true
+            }
           }
         }
       }
 
       // ---------- 2026-10-20 子嗣历练 ----------
       // 老档没有配置键 → 默认「仅打坐」，不把已有子嗣自动派出去。
-      if (child.expeditionMode === undefined) {
-        child.expeditionMode = 'cultivate'
-        changed = true
-      } else if (expeditionModeOf(child) !== child.expeditionMode) {
-        // 未知字符串（改过档/旧枚举）→ 退回仅打坐
-        child.expeditionMode = 'cultivate'
-        changed = true
-      }
-      if (typeof child.injuryDays !== 'number') {
-        child.injuryDays = 0
-        changed = true
-      }
-      if (typeof child.expeditionCredit !== 'number') {
-        child.expeditionCredit = 0
-        changed = true
-      }
-      // 配置了探索但门槛已不满足（练气回落/失去灵根）→ 退回打坐；
-      // 养伤天数与事件余数一并清零，避免以后再开时白扣一天。
-      if (expeditionModeOf(child) !== 'cultivate' && !canExpeditionOf(child, nowForOffspring)) {
-        child.expeditionMode = 'cultivate'
-        child.injuryDays = 0
-        child.expeditionCredit = 0
-        changed = true
+      // E：已故归档骨架不留历练字段，跳过整段默认值回填
+      if (!slimForOffspring) {
+        if (child.expeditionMode === undefined) {
+          child.expeditionMode = 'cultivate'
+          changed = true
+        } else if (expeditionModeOf(child) !== child.expeditionMode) {
+          // 未知字符串（改过档/旧枚举）→ 退回仅打坐
+          child.expeditionMode = 'cultivate'
+          changed = true
+        }
+        if (typeof child.injuryDays !== 'number') {
+          child.injuryDays = 0
+          changed = true
+        }
+        if (typeof child.expeditionCredit !== 'number') {
+          child.expeditionCredit = 0
+          changed = true
+        }
+        // 配置了探索但门槛已不满足（练气回落/失去灵根）→ 退回打坐；
+        // 养伤天数与事件余数一并清零，避免以后再开时白扣一天。
+        if (expeditionModeOf(child) !== 'cultivate' && !canExpeditionOf(child, nowForOffspring)) {
+          child.expeditionMode = 'cultivate'
+          child.injuryDays = 0
+          child.expeditionCredit = 0
+          changed = true
+        }
       }
 
       // P15.5(b)：P14 存档里的配偶还没有灵根档 —— 按「不优于子孙」稳定补一个。
       // roots 只是展示用，老档留空数组即可（提纯只看 rootCount）。
-      if (child.spouse && typeof child.spouse.rootCount !== 'number') {
+      if (aliveForOffspring && child.spouse && typeof child.spouse.rootCount !== 'number') {
         child.spouse.rootCount = legacySpouseRootCount(child)
         child.spouse.roots = []
         changed = true
@@ -3398,23 +3474,46 @@ export const actions = {
 
       // B17-a（2026-11-10）：老档配偶没有 `birthTime`，育龄窗口算不了。
       // 按**儿子自己的年龄**倒推一次（确定性，不掷 rng），老夫妻直接落在育龄外。
-      if (child.spouse && !Number.isFinite(Number(child.spouse.birthTime))) {
+      if (
+        aliveForOffspring &&
+        child.spouse &&
+        !Number.isFinite(Number(child.spouse.birthTime))
+      ) {
         child.spouse.birthTime = legacySpouseBirthTimeOf(child, nowForOffspring)
         changed = true
       }
 
       // ---------- 2026-10-30 子嗣寿命（B1）----------
       // 突破时间戳：老档没有历史 → 空对象（不去伪造「几岁筑基」）
-      if (!child.realmBreakthroughs || typeof child.realmBreakthroughs !== 'object') {
+      // B③：已故子嗣不再补（死亡结算时已清；只给在世子嗣留时间线）
+      if (aliveForOffspring && (!child.realmBreakthroughs || typeof child.realmBreakthroughs !== 'object')) {
         child.realmBreakthroughs = {}
         changed = true
       }
 
       // B14-c #7 传功阁：老档没有功法字段 → null（补抽在下面统一做）
-      if (child.libraryArtId === undefined) {
+      // E：已故归档骨架不留 libraryArtId
+      if (!slimForOffspring && child.libraryArtId === undefined) {
         child.libraryArtId = null
         changed = true
       }
+
+      // ---------- B③（2026-12-26）：已故子嗣清不再用字段 ----------
+      // 老档死者身上若还挂着装备，先走统一遗物回收退回背包（不静默吞物品），
+      // 再清配偶 / 词条 / 突破时间线 / roots（roots 可由 fates 反推，展示不受影响）。
+      // E（2026-12-26）：较老世代的已故子嗣在 B③ 之后继续压成归档骨架（只留 20 键）。
+      if (!aliveForOffspring) {
+        const returned = this.returnOffspringEquipmentOnDeath(child)
+        legacyReturnedGear += returned.length
+        if (clearDeceasedOffspringFieldsOf(child)) changed = true
+        if (slimForOffspring && slimDeceasedOffspringToSkeletonOf(child, skeletonBelowGen)) {
+          changed = true
+        }
+      }
+    }
+
+    if (legacyReturnedGear > 0) {
+      this.pushCourtLog(`旧档已故子嗣遗物 ${legacyReturnedGear} 件已归入背包。`)
     }
 
     // ---------- 2026-11-19 姓名系统：支脉房号回填（老档）----------
@@ -3447,6 +3546,12 @@ export const actions = {
     //   这里只写流水与标记，横幅留给下一次日结 / 离线报告，避免刷新时闪一个横幅。
     const passedOnLoad = this.settleOffspringLifespan(nowForOffspring)
     if (passedOnLoad.length) changed = true
+
+    // E（2026-12-26）：寿终结算新判死的较老世代子嗣（上面循环时还在世，没走到骨架分支）统一归档骨架。
+    // 必须在 settleOffspringLifespan 之后：讣告要读 realmBreakthroughs / 死因等字段。
+    for (const child of this.offspring?.list || []) {
+      if (slimDeceasedOffspringToSkeletonOf(child, skeletonBelowGen)) changed = true
+    }
 
     // ---------- B14-c #7 传功阁：老档补抽（《模块四》§13.6 #5）----------
     // 读档时若传功阁等级 ≥ 1 且从未结算过 → **等价于「落成」**，对全体未学者抽一次。
@@ -3508,7 +3613,8 @@ export const actions = {
   /**
    * 下一胎的**本房排行**（凡人俗名用，2026-12-22 改为父系房号口径）：
    * 同房 + 同代 + **全部孩子**（含修士、含已故 —— 修士占号，死亡不回退序号）。
-   * 桂冈亲生 = 祖房 `branchNo = 0`；孙辈及以下 = 父系房号。
+   * 桂冈亲生（一代 / 祖房）= 按**全部一代孩子**计数，忽略各自存储房号（2026-12-26 修）；
+   * 孙辈及以下 = 按父系房号分桶。
    *
    * 在线扫列表；离线重放读索引里的计数器（P62 硬口径：块内不许重扫全族，
    * 计数器是模块级变量，**只能用 action 读，绝不能写成 getter**）。
@@ -3557,7 +3663,8 @@ export const actions = {
     // 性别在出生时定死（50/50），与灵根/品质无关；名字与 Y 染传承都读它
     const gender = rollOffspringGender()
     // 姓名系统（2026-12-22）：有灵根 = 千字文大名；无灵根 = 祖房本房排行 + 郎/娘（桂大郎）
-    // 桂冈亲生同属祖房（branchNo = 0），排行不按生母，按全部孩子出生序
+    // 桂冈亲生同属祖房（**取名 branchNo = 0**；下面存的 branchNo 是一代出生序/立房号），
+    // 排行不按生母，按全部孩子出生序（`offspringBirthRankOf` 对一代忽略存储房号，2026-12-26 修）
     const birthRank = this.offspringBirthRankOf({
       branchNo: 0,
       generation: 1
@@ -3590,7 +3697,7 @@ export const actions = {
       birthTime: gameTime,
       // ⚠ 只存 id，不存对象引用 —— 存引用会让 JSON.stringify 把同一个子嗣
       //   序列化多份，deepMerge 还会把它们变成互不相干的两个副本
-      ...roll
+      ...withoutLegacyFateOf(roll)
     })
     /**
      * 自动洗命（2026-11-21 待办 #4）：**洗在 push / 索引 / 妻妾计数之前**，
@@ -3608,13 +3715,13 @@ export const actions = {
     if (wash.washes && wash.profile) {
       const p = wash.profile
       // 词条 v2（2026-12-23 拍板）：洗命**只洗灵根** —— 不改 `traits` / `traitSet`
+      // B①（2026-12-26）：不再写 `fate`；旧档遗留的副本顺手删掉，避免与洗后的 fates[0] 不一致
+      delete child.fate
       Object.assign(child, {
         rootCount: p.rootCount,
         roots: p.roots,
         quality: p.quality,
-        fates: p.fates,
-        // 兼容旧字段：`fate` 只保留第一件
-        fate: p.fates?.[0] || null
+        fates: fateRefsOf(p.fates)
       })
       this.fateCharms = wash.charmsLeft
     }
@@ -3676,7 +3783,8 @@ export const actions = {
    *
    * ⚠ 2026-11-19 起查重口径变了（《模块二》§7.5）：
    *   · **修士**：同代互斥（跨代辈分字不同，天然不重名）；
-   *   · **凡人**：同母同代互斥（**跨母重名合法**，靠「 · 长房」标签区分）。
+   *   · **凡人**：同房同代互斥（**跨房重名合法**；一代（祖房）不论存储房号，统一按祖房同代互斥。
+   *     2026-12-26 起名字不再附房号标签）。
    *   旧口径「全族唯一」会拦掉凡人的合法重名，别再改回去。
    * ⚠ 名字上限 8 个字；输入框也做了 maxlength，这里是第二道。
    */
@@ -3752,7 +3860,7 @@ export const actions = {
    *   所以能洗的子嗣洗完后一定仍有灵根（数量至少 1）。
    * ⚠ 品质由灵根数量派生（P15.5(c)），这里改数量后同步写回 `quality` 即可。
    *
-   * @returns {{ ok:boolean, message?:string, rootCount?:number, quality?:string, fate?:object }}
+   * @returns {{ ok:boolean, message?:string, rootCount?:number, quality?:string, fates?:Array }}
    */
   rerollOffspringFortune(id) {
     const child = this.offspring?.list?.find(c => c.id === id)
@@ -3767,9 +3875,10 @@ export const actions = {
     child.rootCount = root.rootCount
     child.roots = root.roots
     child.quality = root.quality
-    // P17：多本命。`fate` 只保留第一件给旧 UI/老档兼容
-    child.fates = fates
-    child.fate = fates[0] || null
+    // B①（2026-12-26）：不再写兼容旧字段 `fate`；旧档遗留的副本顺手删掉
+    // B②（2026-12-26）：落档只存底材 id 引用；返回值 `fates` 仍给解析后的快照供界面展示
+    child.fates = fateRefsOf(fates)
+    delete child.fate
 
     this.fateCharms -= 1
     this.pushCourtLog(
@@ -3777,7 +3886,7 @@ export const actions = {
         `本命 ${fates.map(fate => fate.name).join('、') || '—'}（词条不变）`
     )
     this.saveData()
-    return { ok: true, rootCount: root.rootCount, quality: root.quality, fates, fate: fates[0] || null }
+    return { ok: true, rootCount: root.rootCount, quality: root.quality, fates }
   },
 
   /**
@@ -3814,6 +3923,8 @@ export const actions = {
     // 遗物退回背包（方案 A，2026-12-25）：陨落即回收，不留在死者身上
     const equipment = this.returnOffspringEquipmentOnDeath(child)
     if (equipment.length) this.pushCourtLog(`${child.name} 遗物 ${equipment.length} 件已归入背包。`)
+    // B③（2026-12-26）：陨落后清掉配偶 / 词条 / 突破时间线 / roots / 装备槽（只留家族树骨架）
+    clearDeceasedOffspringFieldsOf(child)
     this.saveData()
     // `traits` 恒 0：保留字段只为兼容旧调用方 / 英烈祠提示文案
     return { child, traits: 0, equipment }

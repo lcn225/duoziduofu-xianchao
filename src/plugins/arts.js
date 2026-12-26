@@ -786,7 +786,7 @@ export const RECIPES = [
   },
   {
     id: 'alchemy_juqi',
-    name: '聚气丹',
+    name: '回气丹',
     art: 'alchemy',
     tier: 1,
     rounds: 1,
@@ -802,7 +802,7 @@ export const RECIPES = [
   },
   {
     id: 'alchemy_ningshen',
-    name: '凝神丹',
+    name: '清心丹',
     art: 'alchemy',
     tier: 1,
     rounds: 2,
@@ -1213,6 +1213,27 @@ for (const recipe of RECIPES) {
 }
 
 export const recipeById = id => RECIPES.find(r => r.id === id) || null
+
+/**
+ * 老档消耗品堆的 `name` 快照刷新（2026-12-26 快办批-2 改丹名）。
+ *
+ * 丹药 / 符箓 / 阵法的堆在 `buildConsumableItem` 里把配方名写进了 `name`（快照），
+ * 2026-12-26 把「聚气丹 / 凝神丹」改名为「回气丹 / 清心丹」后，老档背包里已有的堆
+ * 仍然是旧名。这里按 `baseId`（= 配方 id）对回配方表刷新展示名，**只改 `name`**，
+ * 不动 tier / quality / effect / count / desc；幂等（名字已一致则 changed=false）。
+ * 纯函数：返回新数组，不改入参。
+ */
+export const refreshConsumableNames = (list = []) => {
+  let changed = false
+  const out = (list || []).map(item => {
+    if (!item || !CONSUMABLE_CATEGORIES.includes(item.category)) return item
+    const recipe = recipeById(item.baseId)
+    if (!recipe || !recipe.name || item.name === recipe.name) return item
+    changed = true
+    return { ...item, name: recipe.name }
+  })
+  return { list: changed ? out : list, changed }
+}
 
 /** 开局就认得的配方：萧氏基础卷的凡俗三件 + 练气段三条灵器 */
 export const STARTER_RECIPE_IDS = RECIPES.filter(

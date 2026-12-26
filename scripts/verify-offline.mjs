@@ -1416,11 +1416,13 @@ check('阶段 C：封地块拿到活跃索引的人口（42）', landingCalls.es
     gated.list.every(c => gated.index.names.has(String(c.name || ''))),
     true
   )
-  // 姓名规则（2026-12-22）：修士**同代**唯一；凡人**同房同代**唯一（跨房重名合法）
-  const nameKeyOf = c =>
-    `${Math.max(Math.floor(Number(c.generation)) || 1, 1)}|${
-      c.hasRoot ? '*' : Math.max(Math.floor(Number(c.branchNo)) || 0, 0)
-    }|${c.name}`
+  // 姓名规则（2026-12-22）：修士**同代**唯一；凡人**同房同代**唯一（跨房重名合法；
+  // 2026-12-26：一代（祖房）不按存储房号分桶，统一按祖房同代唯一）
+  const nameKeyOf = c => {
+    const gen = Math.max(Math.floor(Number(c.generation)) || 1, 1)
+    const branch = gen <= 1 ? 0 : Math.max(Math.floor(Number(c.branchNo)) || 0, 0)
+    return `${gen}|${c.hasRoot ? '*' : branch}|${c.name}`
+  }
   check(
     '阶段 G：重放后无违规重名（修士同代 / 凡人同房同代）',
     new Set(gated.list.map(nameKeyOf)).size,
@@ -1949,7 +1951,7 @@ check('阶段 C：封地块拿到活跃索引的人口（42）', landingCalls.es
     const at = 30 * 365 * DAY
     const res = court.markOffspringFallen('c_fall_eq', { atSeconds: at, floor: 5, killerName: '赤炎虎王' })
     check('死亡遗物·陨落：两件装备退回背包', court.items.map(i => i.id).join(','), 'it_dth_w,it_dth_b')
-    check('死亡遗物·陨落：槽位清空', `${child.equipment.weapon},${child.equipment.body}`, 'null,null')
+    check('死亡遗物·陨落：装备字段已清（B③ 2026-12-26）', 'equipment' in child, false)
     check('死亡遗物·陨落：返回值带 equipment（2 件）', res?.equipment?.length, 2)
     check('死亡遗物·陨落：流水写明遗物归包', logs.some(t => t.includes('遗物 2 件已归入背包')), true)
     // 陨落修为返还由秘境结算侧（recordSecretRealmDeaths）记 —— 见下方 ⑥
@@ -2000,7 +2002,7 @@ check('阶段 C：封地块拿到活跃索引的人口（42）', landingCalls.es
     court.offspring.list.push(child)
     court._retireOffspringAt(child, 80 * 365 * DAY)
     check('死亡遗物·寿终：装备退回背包', court.items.map(i => i.id).join(','), 'it_dth_w')
-    check('死亡遗物·寿终：空槽保持 null', `${child.equipment.weapon},${child.equipment.body}`, 'null,null')
+    check('死亡遗物·寿终：装备字段已清（B③ 2026-12-26）', 'equipment' in child, false)
     check('死亡遗物·寿终：流水写明遗物归包', logs.some(t => t.includes('遗物 1 件已归入背包')), true)
   }
 

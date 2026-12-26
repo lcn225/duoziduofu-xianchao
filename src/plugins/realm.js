@@ -187,8 +187,10 @@ const CULTIVATION_CURVE = {
  * 金丹十层累计约 449.3 仙龄岁，在金丹寿元 500 岁以内。
  *
  * ⚠ 本表是 **有效上限**（玩家看到的门槛），不等于 `Base_Exp`。
- *   **子嗣升级所需**与**灵兽同修经验**读的是裸值 `baseExp`，不是这张表 ——
- *   它们按 18 级时代的裸曲线标定过，跟着变会把 `sim:offspring` 整张表打废。
+ *   **子嗣升级所需**读的是裸值 `baseExp`，不是这张表 ——
+ *   它按 18 级时代的裸曲线标定过，跟着变会把 `sim:offspring` 整张表打废。
+ *   **灵兽同修经验**自 2026-12-26（R116）起也改读这张表（`maxCultivation`）——
+ *   原读裸 `baseExp` 导致练气追不上、筑基起贴上限，详见《灵兽同修曲线重标-设计稿-2026-12-26》。
  *
  * ⚠ **练气 L8~L10 / 筑基 L11~L20 按标准子嗣数重标（2026-12-24 用户拍板）**：
  *   2026-11-20 练气（3,102）与 2026-11-07 筑基（1,053,652）是按「无子嗣基准路线」标的；
@@ -276,7 +278,7 @@ const buildLine = (names, curve, path, pace) =>
       tier: tierOf(index),
       /** 玩家看到的门槛（= 有效上限）：内功 `INNER_PACE` / 外功 `OUTER_PACE`。 */
       maxCultivation: pace[i],
-      /** 裸 `Base_Exp`：子嗣升级所需 / 灵兽同修经验读这个，别读 maxCultivation。 */
+      /** 裸 `Base_Exp`：子嗣升级所需读这个，别读 maxCultivation（灵兽同修经验自 2026-12-26 起读 maxCultivation）。 */
       baseExp: curve[i],
       isGate: gate !== undefined,
       harmonyRequired: gate ?? 0,

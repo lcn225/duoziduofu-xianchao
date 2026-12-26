@@ -18,6 +18,9 @@
 //      这是设计稿「灵器 55 / 丹药 25 / 符箓 10 / 灵材 10」在代码里的落地映射，
 //      权重不变；回血丹等 `recover` 配方也能抽到（与秘境消耗品同形）。
 //   5. 灵兽 / 灵植 / 心法残页 / 配方**不进池**（《模块二》§6.0.2.2 的三条理由）。
+//      唯一例外（2026-12-26 快办批-2）：白档一次性**功法格**「御兽诀」`LOTTERY_TUNING.artSlot`
+//      —— 与白档四类权重同一个池子一起抽（总权重 100 + weight），抽中即整本学会、从奖池删除；
+//      独立配置、`categoryWeights` 仍合计 100。
 //
 // ⚠ 产出无偏的锚点是「每抽 = 一件本档物品」：白/绿回收 2 一阶、蓝/紫回收 7 一阶。
 //   新增品类要先把回收价对齐 R74，再回来改 `categoryWeights`。
@@ -31,6 +34,7 @@ import {
   surfaceNameOf
 } from './items.js'
 import { RECIPES, buildConsumableItem } from './arts.js'
+import { QI_ART_MAP } from './cultivationData.js'
 
 /** 档位顺序（封顶紫；index 越大越贵） */
 export const LOTTERY_TIERS = ['gray', 'white', 'green', 'blue', 'purple']
@@ -55,6 +59,13 @@ export const LOTTERY_TUNING = {
    * 灵器 55 / 丹药 25 / 符箓 10 / 灵材 10；灵兽 / 灵植 / 残页 / 配方不进池。
    */
   categoryWeights: { 灵器: 55, 丹药: 25, 符箓: 10, 灵材: 10 },
+  /**
+   * 白档**一次性功法格**（2026-12-26 快办批-2，御兽诀）：
+   * 整本功法当成白档奖池里的一格，和白档四类权重**同一个池子一起抽**（总权重 100 + weight），
+   * 抽中即学会（`kind: 'art'`）并**从奖池删除** —— 学会后 store 不再传这一格。
+   * 独立配置，**不改 `categoryWeights`（仍合计 100）**；只在白档生效。
+   */
+  artSlot: { artId: 'yushou_jue', weight: 2 },
   /**
    * 成色权重：沿用宝匣的 60/25/12/3，再按档位截取 ——
    * 白 / 蓝只取 [下, 中]、绿 / 紫只取 [上, 极]（与「档位 = 阶 + 成色」的九色映射一致）。
@@ -91,16 +102,21 @@ export const GRAY_POOL = {
 /** 灰档条目总数（断言用；奢侈品 49 + 武学 7 + 暗器 4 + 物资 4） */
 export const GRAY_ITEM_COUNT = Object.values(GRAY_POOL).reduce((sum, list) => sum + list.length, 0)
 
-const pickWeightedKey = (weights, rng = Math.random) => {
+const totalWeightOf = weights =>
+  Object.entries(weights).reduce((acc, [, w]) => acc + (Number(w) || 0), 0)
+
+const pickWeightedValue = (weights, value) => {
   const entries = Object.entries(weights)
-  const total = entries.reduce((acc, [, w]) => acc + (Number(w) || 0), 0)
-  let r = (rng() || 0) * total
+  let r = value
   for (const [key, w] of entries) {
     r -= Number(w) || 0
     if (r < 0) return key
   }
   return entries[entries.length - 1][0]
 }
+
+const pickWeightedKey = (weights, rng = Math.random) =>
+  pickWeightedValue(weights, (rng() || 0) * totalWeightOf(weights))
 
 const pickOne = (list, rng = Math.random) =>
   list[Math.min(Math.floor((rng() || 0) * list.length), list.length - 1)]
@@ -201,14 +217,54 @@ const consumableOfCategoryTier = (category, tier, quality, rng) => {
 let consumableSeq = 0
 
 /**
- * 白起档一抽：返回**已生成的物品实例**（调用方直接入包）。
- * @returns {{ kind:'item', category:string, baseId:string, name:string, quality:string,
- *             item:object, tier:string, tierName:string, tierTone:string } | null}
+ * 白档一次性功法格（御兽诀）→ 抽奖条目。
+ * 抽中即整本学会（`kind: 'art'`）；学过后 store 不再传 `artSlot`，这格自然从奖池消失。
  */
-export const rollTierEntryOf = (tier, rng = Math.random) => {
+const ART_QUALITY_CHAR_OF = { low: '下', mid: '中', high: '上', peak: '极' }
+
+const artSlotEntryOf = (artId, tier, meta) => {
+  const art = QI_ART_MAP[artId]
+  if (!art) return null
+  return {
+    kind: 'art',
+    artId,
+    name: art.name,
+    category: '功法',
+    // 成色给 UI 上色 / 排序用：功法十六档的品 → 下 / 中 / 上 / 极（T1 中品 = 中）
+    quality: ART_QUALITY_CHAR_OF[art.quality] || '',
+    tier,
+    tierName: meta.name,
+    tierTone: ''
+  }
+}
+
+/**
+ * 白起档一抽：返回**已生成的物品实例**（调用方直接入包）。
+ *
+ * `options.artSlot = { artId, weight }`（可选，仅白档）：把整本功法并进四类权重同一个池子一起抽，
+ * 掷中就先看功法格（`weight / (100 + weight)`），没中再按原四类权重分配剩余区间 ——
+ * 不传 / 非白档 ⇒ 与旧逻辑逐位一致（rng 消耗次数也不变）。
+ *
+ * @returns {{ kind:'item', category:string, baseId:string, name:string, quality:string,
+ *             item:object, tier:string, tierName:string, tierTone:string }
+ *          | { kind:'art', artId:string, name:string, category:'功法', quality:string,
+ *              tier:string, tierName:string, tierTone:string } | null}
+ */
+export const rollTierEntryOf = (tier, rng = Math.random, { artSlot = null } = {}) => {
   const meta = LOTTERY_TIER_META[tier]
   if (!meta || meta.tier <= 0) return null
-  const category = pickWeightedKey(LOTTERY_TUNING.categoryWeights, rng)
+  const weights = LOTTERY_TUNING.categoryWeights
+  const baseTotal = totalWeightOf(weights)
+  const slotWeight =
+    tier === 'white' && artSlot?.artId ? Math.max(Number(artSlot.weight) || 0, 0) : 0
+  let category
+  if (slotWeight > 0) {
+    const r = (rng() || 0) * (baseTotal + slotWeight)
+    if (r < slotWeight) return artSlotEntryOf(artSlot.artId, tier, meta)
+    category = pickWeightedValue(weights, r - slotWeight)
+  } else {
+    category = pickWeightedKey(weights, rng)
+  }
   const quality = rollQualityOfTier(tier, rng)
 
   let item = null
@@ -242,8 +298,8 @@ export const rollTierEntryOf = (tier, rng = Math.random) => {
 }
 
 /** 单抽（灰档折现 / 白起档入包） */
-export const rollLotteryDrawOf = (tier, rng = Math.random) =>
-  tier === 'gray' ? rollGrayEntry(rng) : rollTierEntryOf(tier, rng)
+export const rollLotteryDrawOf = (tier, rng = Math.random, options = {}) =>
+  tier === 'gray' ? rollGrayEntry(rng) : rollTierEntryOf(tier, rng, options)
 
 /**
  * 队列 `{tier,count,at}` 展开成逐抽列表（**旧档 / 迁移用**）。
@@ -286,12 +342,17 @@ export const lotteryQueueSummaryOf = queue => {
  * @param {Array<{tier:string,count:number,at:number}>} queue
  * @param {function} rng
  */
-export const rollLotteryQueueOf = (queue, rng = Math.random) => {
+export const rollLotteryQueueOf = (queue, rng = Math.random, { artSlot = null } = {}) => {
   const draws = expandLotteryQueueOf(queue)
   const entries = []
+  let slot = artSlot
   for (const draw of draws) {
-    const entry = rollLotteryDrawOf(draw.tier, rng)
-    if (entry) entries.push({ ...entry, at: draw.at })
+    const entry = rollLotteryDrawOf(draw.tier, rng, { artSlot: slot })
+    if (entry) {
+      entries.push({ ...entry, at: draw.at })
+      // 抽中即从奖池删除：同一批后续抽不再出现这本功法
+      if (entry.kind === 'art') slot = null
+    }
   }
   return { entries, draws: draws.length }
 }
@@ -362,12 +423,17 @@ export const expandPendingByTierOf = pending => {
 }
 
 /** 一次「拉杆」：把按档累计的待抽全部抽掉（纯函数，不落账） */
-export const rollLotteryPendingByTierOf = (pending, rng = Math.random) => {
+export const rollLotteryPendingByTierOf = (pending, rng = Math.random, { artSlot = null } = {}) => {
   const draws = expandPendingByTierOf(pending)
   const entries = []
+  let slot = artSlot
   for (const draw of draws) {
-    const entry = rollLotteryDrawOf(draw.tier, rng)
-    if (entry) entries.push({ ...entry, at: draw.at })
+    const entry = rollLotteryDrawOf(draw.tier, rng, { artSlot: slot })
+    if (entry) {
+      entries.push({ ...entry, at: draw.at })
+      // 抽中即从奖池删除：同一批后续抽不再出现这本功法
+      if (entry.kind === 'art') slot = null
+    }
   }
   return { entries, draws: draws.length }
 }

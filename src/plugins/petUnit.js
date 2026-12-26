@@ -14,7 +14,8 @@
 //   · 同修 = 桂冈镇守打坐拿到的修为，出战灵兽**额外**获得 50%（不扣桂冈）；
 //     **兽苑**里每只未出战灵兽再各拿 25%（受益只数 2/4/6，跟随实际打坐）
 //   · **吞噬** = 狗粮的累计同修经验（等级折算 + 当前经验）**1:1** 转给主兽，免费、无倍率
-//   · 经验需求 = 主角同层修为上限 × 2（需求高于主角，保证永远慢于主角）
+//   · 经验需求 = 主角同层**有效上限**（`maxCultivation`，即 `INNER_PACE`）× 2
+//     （2026-12-26 重标：原读裸 `baseExp`，与玩家实际门槛脱钩，练气追不上 / 筑基起贴上限）
 //
 // ⚠ 面板只影响战斗：不进修炼速度、不进突破门槛，所以不触发宪法第二章门槛重算。
 // ⚠ 本文件不 import `secretRealm.js`（会成环）—— 境界系数在 `realmCoef.js`。
@@ -39,14 +40,17 @@ export const PET_TUNING = {
   gardenShare: 0.25,
   /** 兽苑等级 → 受益只数（2 / 4 / 6）；超出不算、不排队 */
   gardenSlotsByLevel: { 1: 2, 2: 4, 3: 6 },
-  /** 灵兽每级经验需求 = 主角同层修为上限 × 该系数 */
+  /**
+   * 灵兽每级经验需求 = 主角同层有效上限（`maxCultivation`）× 该系数。
+   * 同层对照：同修拿 50% ÷ (2 × 品阶系数) ⇒ 灵兽推进 ≈ 主角的 1/4 ÷ 品阶系数。
+   */
   xpRequirementMultiplier: 2,
   /**
    * **品阶越高，每级经验越贵**（零散 #3 定稿：「高阶升级所需经验多」，2026-11-16 用户拍板）。
    * 每阶 **×1.3**：T2 = 1.3×、T3 = 1.69×、T4 = 2.197×、T5 = 2.856×（基准 = T1）。
    *
-   * 例：15 级二阶（累计 128,600 × 1.3 = 167,180）喂给 1 级三阶 →
-   * 三阶升到 13 级要 82,360 × 1.69 = 139,188，够不到 14 级（176,402）⇒ **Lv.13**。
+   * 例（2026-12-26 曲线重标后）：15 级二阶（累计 4,487,602.6）喂给 1 级三阶 →
+   * 三阶升到 14 级要 4,259,428.68，够不到 15 级（5,833,883.38）⇒ **Lv.14，剩 228,173.92**。
    * **这是吞噬「战力可能下降」警示的来源**，也是高阶灵兽起步慢的另一半原因（另一半是初始等级高）。
    */
   xpRequirementTierGrowth: 1.3,
@@ -257,10 +261,12 @@ export const petLevelCapOf = (playerLevel, sameSeries = false, { tuning = PET_TU
 
 /**
  * 灵兽从 level 升到 level+1 所需经验
- * = 主角同层**裸**修为 × 2 × 品阶系数（T1 1× / T2 1.5× / T3 2.25× …）。
+ * = 主角同层**有效上限**（`maxCultivation`）× 2 × 品阶系数（T1 1× / T2 1.3× / T3 1.69× …）。
  *
- * ⚠ 2026-11-01 P56-d：读 `baseExp` 而不是 `maxCultivation` ——
- *   后者现在是桂冈的有效上限（含理想曲线配平），拿它当灵兽经验会把同修节奏带偏。
+ * ⚠ 2026-12-26 曲线重标（R116）：改读 `maxCultivation`（`INNER_PACE`），不再读裸 `baseExp`。
+ *   同层对照下，出战灵兽拿主角修为 50%、需求是门槛的 2×品阶系数 ⇒ 推进 ≈ 主角的
+ *   1/4 ÷ 品阶系数；今后 `INNER_PACE` 重标时灵兽自动跟随，不再出现「练气追不上 / 筑基起贴上限」。
+ *   真源：《灵兽同修曲线重标-设计稿-2026-12-26》§二。
  * ⚠ 品阶系数（2026-11-16 零散 #3）：所有读「本级经验」的地方都必须把 `tier` 传进来，
  *   否则高阶灵兽的进度条 / 吞噬预览会按 T1 的便宜价格算。
  */
@@ -268,7 +274,7 @@ export const petXpRequirementOf = (level, { tuning = PET_TUNING, tier = 1 } = {}
   const lv = Math.min(Math.max(Math.floor(num(level, 1)), 1), innerRealms.length)
   // 品阶系数：T1 基准 1，每阶 ×`xpRequirementTierGrowth`（2026-11-16 零散 #3）
   const tierFactor = num(tuning.xpRequirementTierGrowth, 1) ** (clampTier(tier) - 1)
-  return innerRealms[lv - 1].baseExp * num(tuning.xpRequirementMultiplier, 2) * tierFactor
+  return innerRealms[lv - 1].maxCultivation * num(tuning.xpRequirementMultiplier, 2) * tierFactor
 }
 
 /**

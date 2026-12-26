@@ -32,6 +32,13 @@ import {
   surfaceNameOf,
   withFixedMaterialQualityOf
 } from '../src/plugins/items.js'
+// 存档瘦身 C（2026-12-26）：物品静态展示字段落盘剥离 / 读档水合
+import {
+  hydrateItemDefFieldsOf,
+  hydrateItemDefsOnLoadOf,
+  stripItemDefsForSaveOf,
+  stripItemSaveFieldsOf
+} from '../src/plugins/itemCompact.js'
 // #8（2026-11-26）：灵材 / 灵植固定成色表（脚本生成，别手改）
 import { MATERIAL_QUALITY_BY_BASE } from '../src/plugins/itemQuality.data.js'
 import { ITEM_TAGS } from '../src/plugins/itemTags.data.js'
@@ -1599,6 +1606,215 @@ check(
   ) < 0,
   true
 )
+
+// ================= 十、存档瘦身 C（物品静态字段读档水合，2026-12-26）=================
+// 落盘只存实例字段（静态展示字段读档时按底材补回）；改过底材的老实例保留旧值。
+const sameItem = (a, b) =>
+  JSON.stringify(Object.keys(a).sort().map(k => [k, a[k]])) ===
+  JSON.stringify(Object.keys(b).sort().map(k => [k, b[k]]))
+
+// 灵器：落盘剥静态字段，读档水合回完整实例
+const strippedWeapon = stripItemSaveFieldsOf(inst)
+check(
+  'C：灵器落盘剥掉静态展示字段',
+  ['name', 'category', 'type', 'series', 'tier', 'description', 'tags', 'displayName', 'tierKey', 'qualityKey', 'qualityInfo', 'equipSlot', 'slot', 'equipType']
+    .filter(k => k in strippedWeapon)
+    .join(','),
+  ''
+)
+check(
+  'C：灵器落盘保留实例字段（baseId / quality / stats / 词条 / 主副属性）',
+  strippedWeapon.baseId === 'xuanbing_1' &&
+    strippedWeapon.quality === '极' &&
+    strippedWeapon.stats === inst.stats &&
+    strippedWeapon.traits === inst.traits &&
+    strippedWeapon.mainStats === inst.mainStats &&
+    strippedWeapon.subStats === inst.subStats,
+  true
+)
+check('C：落盘文本比原实例小', JSON.stringify(strippedWeapon).length < JSON.stringify(inst).length, true)
+
+const rehydratedWeapon = JSON.parse(JSON.stringify(strippedWeapon))
+check('C：水合返回有改动', hydrateItemDefFieldsOf(rehydratedWeapon), true)
+check(
+  'C：读档补水 name / category / series / tier',
+  `${rehydratedWeapon.name}/${rehydratedWeapon.category}/${rehydratedWeapon.series}/${rehydratedWeapon.tier}`,
+  '寒冰刺/灵器/xuanbing/1'
+)
+check(
+  'C：读档补水 displayName / tierKey / qualityKey',
+  `${rehydratedWeapon.displayName}|${rehydratedWeapon.tierKey}|${rehydratedWeapon.qualityKey}`,
+  `${inst.displayName}|${inst.tierKey}|${inst.qualityKey}`
+)
+check('C：读档补水 tags 内容一致', JSON.stringify(rehydratedWeapon.tags), JSON.stringify(inst.tags))
+check('C：读档补水 qualityInfo', rehydratedWeapon.qualityInfo?.name, '极品')
+check(
+  'C：读档补水装备槽位',
+  `${rehydratedWeapon.equipSlot}/${rehydratedWeapon.slot}/${rehydratedWeapon.equipType}`,
+  'weapon/weapon/weapon'
+)
+check(
+  'C：水合后不共享底材表 / 品质表引用',
+  rehydratedWeapon.tags !== inst.tags && rehydratedWeapon.qualityInfo !== inst.qualityInfo,
+  true
+)
+check('C：灵器 剥→补 逐字段一致', sameItem(rehydratedWeapon, inst), true)
+check('C：老档（字段齐全）水合为 no-op', hydrateItemDefFieldsOf(JSON.parse(JSON.stringify(inst))), false)
+check(
+  'C：剥→补→再剥 幂等',
+  JSON.stringify(stripItemSaveFieldsOf(rehydratedWeapon)) === JSON.stringify(strippedWeapon),
+  true
+)
+
+// 灵兽：type / species / rarity / combatAttributes 也由底材+成色（+等级）现算
+const strippedBeast = stripItemSaveFieldsOf(beastInst)
+check(
+  'C：灵兽落盘剥掉 type / species / rarity / combatAttributes 等',
+  ['name', 'category', 'type', 'series', 'tier', 'description', 'tags', 'displayName', 'tierKey', 'qualityKey', 'species', 'rarity', 'combatAttributes']
+    .filter(k => k in strippedBeast)
+    .join(','),
+  ''
+)
+check(
+  'C：灵兽落盘保留实例字段（level / xp / petVersion / quality / 初阶）',
+  strippedBeast.level === 1 &&
+    strippedBeast.xp === 0 &&
+    strippedBeast.petVersion === 1 &&
+    strippedBeast.quality === '中' &&
+    strippedBeast.baseId === 'boar_2',
+  true
+)
+const rehydratedBeast = JSON.parse(JSON.stringify(strippedBeast))
+hydrateItemDefFieldsOf(rehydratedBeast)
+check(
+  'C：灵兽读档补回 type=pet / species / rarity',
+  `${rehydratedBeast.type}/${rehydratedBeast.species}/${rehydratedBeast.rarity}`,
+  'pet/妖兽/spiritual'
+)
+check(
+  'C：灵兽读档按等级补回面板（生命 1920）',
+  `${rehydratedBeast.combatAttributes?.health}/${rehydratedBeast.combatAttributes?.attack}`,
+  '1920/96'
+)
+check('C：灵兽 剥→补 逐字段一致', sameItem(rehydratedBeast, beastInst), true)
+
+// 灵材（固定成色）：同样剥离展示字段
+const strippedMat = stripItemSaveFieldsOf(fixedMatInst)
+check(
+  'C：灵材落盘剥掉展示字段',
+  ['name', 'category', 'type', 'series', 'tier', 'description', 'tags', 'displayName', 'tierKey', 'qualityKey']
+    .filter(k => k in strippedMat)
+    .join(','),
+  ''
+)
+const rehydratedMat = JSON.parse(JSON.stringify(strippedMat))
+hydrateItemDefFieldsOf(rehydratedMat)
+check(
+  'C：灵材读档补回 name / displayName / tierKey',
+  `${rehydratedMat.name}/${rehydratedMat.displayName}/${rehydratedMat.tierKey}`,
+  `${fixedMatInst.name}/${fixedMatInst.displayName}/${fixedMatInst.tierKey}`
+)
+check('C：灵材 剥→补 逐字段一致', sameItem(rehydratedMat, fixedMatInst), true)
+
+// 老档异常值不悄悄改：调过阶的灵器 / 改过描述的灵器 / 面板没跟等级的老灵兽
+const legacyWeapon = { ...inst, tier: 2, displayName: '二阶极品【寒冰刺】', tierKey: '2极' }
+const strippedLegacy = stripItemSaveFieldsOf(legacyWeapon)
+check(
+  'C：调过阶的老实例保留 tier / displayName / tierKey',
+  `${strippedLegacy.tier}/${strippedLegacy.displayName}/${strippedLegacy.tierKey}`,
+  '2/二阶极品【寒冰刺】/2极'
+)
+check('C：调过阶的老实例其余静态字段照剥（name 不落盘）', 'name' in strippedLegacy, false)
+const rehydratedLegacy = JSON.parse(JSON.stringify(strippedLegacy))
+hydrateItemDefFieldsOf(rehydratedLegacy)
+check(
+  'C：水合不覆盖已有旧值（调过阶仍为 2 阶）',
+  `${rehydratedLegacy.tier}/${rehydratedLegacy.displayName}/${rehydratedLegacy.tierKey}`,
+  '2/二阶极品【寒冰刺】/2极'
+)
+check(
+  'C：调过阶的老实例其余字段补齐（name 恢复）',
+  rehydratedLegacy.name === '寒冰刺' && rehydratedLegacy.description === inst.description,
+  true
+)
+
+const legacyBeast = {
+  ...beastInst,
+  level: 9,
+  combatAttributes: { health: 1, attack: 1, defense: 1, speed: 1 }
+}
+const strippedLegacyBeast = stripItemSaveFieldsOf(legacyBeast)
+check(
+  'C：面板与等级对不上的老灵兽保留 combatAttributes',
+  strippedLegacyBeast.combatAttributes?.health,
+  1
+)
+check('C：老灵兽其余静态字段照剥（name 不落盘）', 'name' in strippedLegacyBeast, false)
+const rehydratedLegacyBeast = JSON.parse(JSON.stringify(strippedLegacyBeast))
+hydrateItemDefFieldsOf(rehydratedLegacyBeast)
+check(
+  'C：水合不覆盖老灵兽的旧面板',
+  rehydratedLegacyBeast.combatAttributes?.health,
+  1
+)
+
+// 无底材条目（符箓 / 丹药 / 阵法 / crafted）不在剥离范围
+const artItem = {
+  id: 'art_alchemy_test_1',
+  baseId: 'art_alchemy_test',
+  category: '丹药',
+  name: '回血丹',
+  tier: 1,
+  quality: '中',
+  count: 3
+}
+check('C：无底材条目落盘原样返回', stripItemSaveFieldsOf(artItem) === artItem, true)
+check('C：无底材条目水合为 no-op', hydrateItemDefFieldsOf(artItem), false)
+
+// 全容器（背包 / 已穿 / 出战 / 子嗣装备 / 药浴池）
+const miniState = {
+  items: [JSON.parse(JSON.stringify(inst)), JSON.parse(JSON.stringify(fixedMatInst))],
+  equippedArtifacts: {
+    weapon: { ...JSON.parse(JSON.stringify(inst)), id: 'eq1', instanceId: 'eq1' }
+  },
+  activePet: JSON.parse(JSON.stringify(beastInst)),
+  bath: { pool: { stock: [JSON.parse(JSON.stringify(fixedMatInst))], lastConvertSeconds: 0, convertedTotal: 0 } },
+  offspring: {
+    list: [
+      { id: 'c1', equipment: { weapon: { ...JSON.parse(JSON.stringify(inst)), id: 'ce1', instanceId: 'ce1' } } },
+      { id: 'c2' }
+    ]
+  }
+}
+const miniBefore = JSON.stringify(miniState)
+const compactMini = await stripItemDefsForSaveOf(miniState, { sliceMs: Infinity })
+check(
+  'C：落盘副本剥离全部容器的静态字段',
+  [
+    'name' in compactMini.items[0],
+    'name' in compactMini.equippedArtifacts.weapon,
+    'name' in compactMini.activePet,
+    'name' in compactMini.bath.pool.stock[0],
+    'name' in compactMini.offspring.list[0].equipment.weapon
+  ].join(','),
+  'false,false,false,false,false'
+)
+check('C：落盘剥离不改内存 state', JSON.stringify(miniState) === miniBefore, true)
+const reloadMini = JSON.parse(JSON.stringify(compactMini))
+check('C：读档水合返回有改动', hydrateItemDefsOnLoadOf(reloadMini), true)
+check(
+  'C：读档水合覆盖全部容器',
+  [
+    reloadMini.items[0].displayName === inst.displayName,
+    reloadMini.items[0].tags?.mid?.length === inst.tags.mid.length,
+    reloadMini.equippedArtifacts.weapon.qualityInfo?.name === '极品',
+    reloadMini.activePet.combatAttributes?.health === 1920,
+    reloadMini.bath.pool.stock[0].name === fixedMatInst.name,
+    reloadMini.offspring.list[0].equipment.weapon.tierKey === inst.tierKey
+  ].join(','),
+  'true,true,true,true,true,true'
+)
+check('C：老档 state 水合 no-op', hydrateItemDefsOnLoadOf(JSON.parse(JSON.stringify(miniState))), false)
 
 // ================= 汇总 =================
 if (LIST) {

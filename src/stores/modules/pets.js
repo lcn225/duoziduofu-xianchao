@@ -91,12 +91,17 @@ export const getters = {
 }
 
 /**
- * 桂冈抢夺词条「灵宠经验」（`u_pet_xp`，M4 第 10 批 C，2026-12-24，cap +100%）：
- * 同修（出战）与兽苑（未出战）两份经验统一乘 `(1 + bonus)`；
- * 无词条 / 轻量 mock 没有该 getter → 倍率 1（旧行为逐位一致）。
+ * 灵兽经验倍率 = **词条区 × 功法区**（《功法系统》§5.4 第 2 条：跨系统乘算）：
+ *   · 词条区：桂冈抢夺词条「灵宠经验」（`u_pet_xp`，M4 第 10 批 C，2026-12-24，cap +100%）
+ *   · 功法区：御兽诀（`petXp` 通道，2026-12-26，T1 中品满级 +11.2%，cap +50%）
+ * 同修（出战）与兽苑（未出战）两份经验统一乘该倍率；
+ * 无词条 / 无御兽诀 / 轻量 mock 没有该 getter → 因子 1（旧行为逐位一致）。
  */
-const petXpTraitFactorOf = store =>
-  1 + Math.max(Number(store?.gangTraitBonusOf?.('u_pet_xp')) || 0, 0)
+const petXpTraitFactorOf = store => {
+  const trait = Math.max(Number(store?.gangTraitBonusOf?.('u_pet_xp')) || 0, 0)
+  const art = Math.max(Number(store?.nonArtEffects?.petXp) || 0, 0)
+  return (1 + trait) * (1 + art)
+}
 
 export const actions = {
   /** 同修经验入账（只给**出战**的那只；它才是随桂冈打坐的灵兽） */

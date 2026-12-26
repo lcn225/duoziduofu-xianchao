@@ -58,9 +58,10 @@
           <!-- 2026-12-25 补动画：探索场景接入（P28.2 横版卷轴）。
                纯表现层，不读不写结算：长岭乡远景 / 近景滚动 + 人物皮肤（练气走路 walk-alpha.webm /
                筑基骑黑猪「悟能」ride-pig.webm / 金丹御盾飞行 ride-shield.webm，按 playerStore.realmTier 切）。
-               ⚠ 整幅画面按卡片宽度等比缩放（基准 = #/animtest 用户调好时的 1028px 舞台：场景高 220 /
-               人物 94 / 脚底离地 26% / 远景 36 / 近景 480 px/s / 远景放大 1 / 近景放大 1.14）——只改高度不改人物和速度
-               会让人物占比变大、地面滚动相对变快（2026-12-25 两次修正）。
+               ⚠ 整幅画面按卡片宽度等比缩放（基准 = #/animtest 用户调好的 1028px 舞台）。
+               2026-12-26 #50 起三皮肤各有一套基准（SCENE_BASE_BY_SKIN）：场景高都 220，但人物高 / 脚底离地 /
+               远景近景速度 / 放大倍数分开——走路慢、骑猪中速、御盾最快且人物更小、离地更高；
+               只改高度不改人物和速度会让人物占比变大、地面滚动相对变快（2026-12-25 两次修正）。
                切页随组件销毁停，后台由 ExploreScene 自己暂停（不补播）；叙事弹窗弹出时停背景。 -->
           <n-card :bordered="false" class="scene-card">
             <div ref="sceneBox" class="scene-box">
@@ -70,10 +71,10 @@
                 :hero-height="scene.heroHeight"
                 :far-speed="scene.farSpeed"
                 :near-speed="scene.nearSpeed"
-                :hero-ground="SCENE_BASE.ground"
-                :hero-x="SCENE_BASE.x"
-                :far-scale="SCENE_BASE.farScale"
-                :near-scale="SCENE_BASE.nearScale"
+                :hero-ground="sceneBase.ground"
+                :hero-x="sceneBase.x"
+                :far-scale="sceneBase.farScale"
+                :near-scale="sceneBase.nearScale"
                 :paused="!!narrative"
               />
             </div>
@@ -231,29 +232,39 @@
   syncColumns()
 
   /**
-   * 探索场景等比缩放（2026-12-25）：基准是 #/animtest 用户重新调好的舞台（1280 视口下 1028px 宽，
-   * 场景高 220 / 人物 94 / 脚底离地 26% / 横向 46% / 远景 36 / 近景 480 px/s / 远景放大 1 / 近景放大 1.14）。
-   * 按卡片实际宽度算同一个系数 k，场景高 / 人物高 / 两层速度四项同乘；离地%、横向% 与放大倍数
-   * （相对场景高）不乘，自动跟着缩。这样任何容器宽度下人物占画面比、画面长宽比、地面滚动观感都和调参页一致。
+   * 探索场景等比缩放：基准是 #/animtest 用户调好的 1028px 宽舞台，按卡片实际宽度算同一个系数 k，
+   * 场景高 / 人物高 / 两层速度同乘；离地%、横向% 与放大倍数（相对场景高）不乘，自动跟着缩。
    * 只缩场景不缩人物 → 人物显得巨大、滚动相对变快（12-25 踩过）。
+   *
+   * 2026-12-26 #50 三皮肤分别调定（此前三套皮肤共用一组基准，现已拆开）：
+   *   walk  练气步行：场景高 220 / 人物 94 / 离地 8%  / 远景 9  / 近景 20  / 远景放大 1.06 / 近景放大 2.14
+   *   pig   筑基骑猪：场景高 220 / 人物 104 / 离地 10% / 远景 28 / 近景 108 / 远景放大 1.06 / 近景放大 2.14
+   *   float 金丹御盾：场景高 220 / 人物 78 / 离地 30% / 远景 60 / 近景 480 / 远景放大 1.06 / 近景放大 1.42
+   * 三套横向都是 46%；御盾浮空四参（4px·5.2s / ±9px·8.4s）三皮肤相同，沿用 ExploreScene 默认值。
    */
   const TUNED_STAGE_WIDTH = 1028
-  const SCENE_BASE = { height: 220, hero: 94, far: 36, near: 480, ground: 26, x: 46, farScale: 1, nearScale: 1.14 }
+  const SCENE_BASE_BY_SKIN = {
+    walk: { height: 220, hero: 94, far: 9, near: 20, ground: 8, x: 46, farScale: 1.06, nearScale: 2.14 },
+    pig: { height: 220, hero: 104, far: 28, near: 108, ground: 10, x: 46, farScale: 1.06, nearScale: 2.14 },
+    float: { height: 220, hero: 78, far: 60, near: 480, ground: 30, x: 46, farScale: 1.06, nearScale: 1.42 }
+  }
   /**
    * 人物皮肤按玩家内功境界段切：练气步行 `walk` / 筑基骑黑猪「悟能」`pig` / 金丹御盾飞行 `float`。
-   * 三套素材像素级同高（走路 309 / 骑猪 313 / 御盾 313，底边同在 y≈336），故 heroHeight 共用同一个 94 基准，不单独调。
+   * 三套素材同画布 640×360、人物像素级同高，但各皮肤在探索页的显示高度 / 速度 / 落点各自调定（见上表）。
    * 御盾的上下浮动与前后微摆由 ExploreScene 的 float CSS 动画叠（连续缓动），素材本身是原地循环。
    */
   const heroSkin = computed(() => (playerStore.realmTier === 'qi' ? 'walk' : playerStore.realmTier === 'core' ? 'float' : 'pig'))
+  const sceneBase = computed(() => SCENE_BASE_BY_SKIN[heroSkin.value] || SCENE_BASE_BY_SKIN.walk)
   const sceneBox = ref(null)
   const sceneWidth = ref(TUNED_STAGE_WIDTH)
   const scene = computed(() => {
     const k = Math.min(Math.max(sceneWidth.value / TUNED_STAGE_WIDTH, 0.35), 1.35)
+    const base = sceneBase.value
     return {
-      sceneHeight: +(SCENE_BASE.height * k).toFixed(1),
-      heroHeight: +(SCENE_BASE.hero * k).toFixed(1),
-      farSpeed: +(SCENE_BASE.far * k).toFixed(2),
-      nearSpeed: +(SCENE_BASE.near * k).toFixed(2)
+      sceneHeight: +(base.height * k).toFixed(1),
+      heroHeight: +(base.hero * k).toFixed(1),
+      farSpeed: +(base.far * k).toFixed(2),
+      nearSpeed: +(base.near * k).toFixed(2)
     }
   })
   let sceneRo = null

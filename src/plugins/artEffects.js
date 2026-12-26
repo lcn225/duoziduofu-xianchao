@@ -3,6 +3,7 @@
 // 真源文档：《功法系统》§四/§五/§8.1 #4~#7（数值 2026-10-31 已定稿）。
 //
 //   法术 → 攻击     身法 → 速度     炼体 → 气血 + 防御（2:1）     器诀 → 装备百分比
+//   法术（单本覆盖）→ 灵宠经验（御兽诀，2026-12-26；`effectBase` 取代类别基准）
 //
 //   coef          = 1.12^score，score = 3×(阶−1) + 品序（low 0 / mid 1 / high 2 / peak 3）
 //   totalAtMax    = categoryBase × coef
@@ -43,8 +44,11 @@ export const TUNING = {
    * 软上限 cap（《功法系统》§8.1 #4）：攻击 +80% / 速度 +60% / 气血 +80% / 防御 +80%。
    * 旧设计里的「修炼速度 +100% / 熟练度 +100%」两项**已删除**
    * （心法不直接加速度，熟练度已并入心法等级）。
+   *
+   * `petXp`（灵宠经验，2026-12-26 御兽诀）是**单本 `effectBase` 覆盖**才出现的新通道，
+   * cap 暂定 +50%（留给后续同类功法叠加）；御兽诀 T1 中品满级只有 +11.2%，远未到 cap。
    */
-  softCap: { attack: 0.8, speed: 0.6, health: 0.8, defense: 0.8 },
+  softCap: { attack: 0.8, speed: 0.6, health: 0.8, defense: 0.8, petXp: 0.5 },
   /**
    * 器诀**没有单独 cap** —— §8.1 #4 只给了四项 cap，器诀落在「装备百分比」加区，
    * 与专精词条同区相加。单本满级最高 = 4% × 3.896 ≈ 15.6%。
@@ -60,8 +64,24 @@ export const QUALITY_INDEX = { low: 0, mid: 1, high: 2, peak: 3 }
 /** 四属性通道（器诀的 `equip` 不在这里 —— 它走装备区） */
 export const NON_ART_STATS = ['attack', 'speed', 'health', 'defense']
 
+/**
+ * 四属性之外、同样走「软上限聚合」的额外通道：
+ *   `petXp` = 灵宠经验（御兽诀 2026-12-26 以 `effectBase` 单本覆盖接入）。
+ * 它们**不进战斗面板**（`combatPanel` 只读 `NON_ART_STATS`），只给对应系统乘因子。
+ */
+export const ART_EXTRA_STATS = ['petXp']
+
+/** 聚合通道全集 = 四属性 + 额外通道（UI 增减益提示 / `nonArtEffects` 输出用） */
+export const NON_ART_CHANNEL_STATS = [...NON_ART_STATS, ...ART_EXTRA_STATS]
+
 /** 吃非心法效果的四大类（心法不在内） */
 export const NON_ART_CATEGORIES = Object.keys(TUNING.categoryBase)
+
+/**
+ * 某本功法的效果基准：**单本 `effectBase` 优先**，缺省走类别基准。
+ * 2026-12-26 御兽诀（法术类但加强灵兽）是当前唯一带 `effectBase` 的书；其余 90 本不动。
+ */
+export const statsOf = art => art?.effectBase || TUNING.categoryBase[art?.category]
 
 /** `score = 3×(阶−1) + 品序`（《功法系统》§5.2） */
 export const artEffectScoreOf = art =>
@@ -72,7 +92,7 @@ export const artEffectCoefOf = art => Math.pow(TUNING.coefBase, artEffectScoreOf
 
 /** 满级总效果（小数，0.05 = +5%）；未知类别 / 通道返回 0 */
 export const artEffectMaxOf = (art, stat) => {
-  const base = TUNING.categoryBase[art?.category]?.[stat]
+  const base = statsOf(art)?.[stat]
   return base ? base * artEffectCoefOf(art) : 0
 }
 
@@ -99,7 +119,7 @@ export const nonArtEffectPartsOf = practice => {
   for (const [id, entry] of Object.entries(known)) {
     const art = QI_ART_MAP[id]
     if (!art || !NON_ART_CATEGORIES.includes(art.category)) continue
-    const stats = TUNING.categoryBase[art.category]
+    const stats = statsOf(art)
     const value = {}
     for (const stat of Object.keys(stats)) value[stat] = artEffectValueOf(art, entry, stat)
     out.push({
@@ -126,20 +146,20 @@ export const artEffectSoftCapOf = (raw, cap) => {
   return c * (1 - Math.exp(-r / c))
 }
 
-/** 四属性的**原始**加成（未套软上限），供 UI 判断「是否已进收益递减区」 */
+/** 所有通道（四属性 + `petXp`）的**原始**加成（未套软上限），供 UI 判断「是否已进收益递减区」 */
 export const nonArtRawEffectsOf = practice => {
-  const out = { attack: 0, speed: 0, health: 0, defense: 0 }
+  const out = { attack: 0, speed: 0, health: 0, defense: 0, petXp: 0 }
   for (const part of nonArtEffectPartsOf(practice)) {
-    for (const stat of NON_ART_STATS) out[stat] += part.value[stat] || 0
+    for (const stat of NON_ART_CHANNEL_STATS) out[stat] += part.value[stat] || 0
   }
   return out
 }
 
-/** 四属性的**实际**加成（已套软上限）—— `combatPanel` 直接乘这个 */
+/** 所有通道的**实际**加成（已套软上限）—— `combatPanel` 只读四属性；`petXp` 给灵兽成长 */
 export const nonArtEffectsOf = practice => {
   const raw = nonArtRawEffectsOf(practice)
   const out = {}
-  for (const stat of NON_ART_STATS) out[stat] = artEffectSoftCapOf(raw[stat], TUNING.softCap[stat])
+  for (const stat of NON_ART_CHANNEL_STATS) out[stat] = artEffectSoftCapOf(raw[stat], TUNING.softCap[stat])
   return out
 }
 
@@ -170,7 +190,7 @@ export const vesselArtBonusForTypeOf = (map, itemType) => {
 }
 
 /** 通道 → 中文名（器诀按器型显示） */
-export const STAT_NAMES = { attack: '攻击', speed: '速度', health: '气血', defense: '防御' }
+export const STAT_NAMES = { attack: '攻击', speed: '速度', health: '气血', defense: '防御', petXp: '灵宠经验' }
 
 const fmtPct = v => `${((Number(v) || 0) * 100).toFixed(1)}%`
 
@@ -179,7 +199,7 @@ const fmtPct = v => `${((Number(v) || 0) * 100).toFixed(1)}%`
  * 例：`攻击 +5.0%` / `气血 +3.1% · 防御 +1.6%` / `剑装备 +7.9%`
  */
 export const artEffectTextOf = (art, entry) => {
-  const stats = TUNING.categoryBase[art?.category]
+  const stats = statsOf(art)
   if (!stats) return ''
   return Object.keys(stats)
     .map(stat => {

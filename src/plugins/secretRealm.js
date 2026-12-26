@@ -30,6 +30,7 @@ import { REALM_COEF, realmCoefAt as realmCoefAtOf, realmCoefOf as realmCoefOfOf 
 import { PET_TUNING, petPanelOf } from './petUnit.js'
 // 境界名只认 realm.js 的 30 级表（11 层起 = 筑基，别再硬拼「练气N层」）
 import { getRealmName, realmPanelMultiplierOf } from './realm.js'
+import { fateDefOf } from './items.js'
 
 const DAY = 86400
 
@@ -520,7 +521,9 @@ export const offspringBareStatsOf = (child, { tuning = TUNING } = {}) => {
   const root = child.hasRoot
     ? num(tuning.offspring.rootCoef[child.rootCount], 1)
     : num(tuning.offspring.rootlessMultiplier, 1)
-  const fateTier = clamp(Math.floor(num(child.fate?.tier, 1)), 1, 5)
+  // B②（2026-12-26）：fates 存底材 id 字符串（老档完整对象 / 单件 fate 兼容），统一经 fateDefOf 取第一件
+  const firstFate = fateDefOf((Array.isArray(child.fates) && child.fates[0]) || child.fate)
+  const fateTier = clamp(Math.floor(num(firstFate?.tier, 1)), 1, 5)
   const fate = num(tuning.offspring.fateTierCoef[fateTier], 1)
   // 词条：**修炼 + 战力两个通道都进四属性乘区**（P60，2026-10-31）。
   // 功法 / 岗位 / 专精 / 闲趣对战力本身没有贡献：专精走装备面板（offspringPanelOf），

@@ -17,7 +17,8 @@ import {
   rootCountName,
   fateLabelOf,
   offspringRealmNameOf,
-  offspringDisplayNameOf
+  offspringDisplayNameOf,
+  offspringRootElementsOf
 } from '../plugins/innerCourt'
 import { formatAmount } from '../plugins/currency'
 import { traitSetSummaryTextOf } from '../plugins/traitRoll'
@@ -162,6 +163,8 @@ export function createOffspringColumns(deps) {
       width: 130,
       render: row => {
         if (!row.hasRoot) return h('span', { style: 'color:#999' }, '—')
+        // E（2026-12-26）：已故归档骨架不留功法字段
+        if (row.libraryArtId === undefined) return h('span', { style: 'color:#999' }, '—')
         if (!row.libraryArtName) return h('span', { style: 'color:#999' }, '未习得')
         return h('span', { title: '传功阁功法：只加修炼速度' }, `${row.libraryArtName}（+${row.libraryArtBonusPct.toFixed(1)}%）`)
       }
@@ -319,7 +322,7 @@ export function createOffspringColumns(deps) {
       width: 170,
       ellipsis: { tooltip: true },
       sorter: (a, b) => (a.rootCount || 0) - (b.rootCount || 0),
-      render: row => (row.hasRoot ? `${row.rootCount} 系 · ${elementNames(row.roots)}` : '—')
+      render: row => (row.hasRoot ? `${row.rootCount} 系 · ${elementNames(offspringRootElementsOf(row))}` : '—')
     },
     {
       title: '本命',
@@ -363,7 +366,13 @@ export function createOffspringColumns(deps) {
       key: 'motherName',
       width: 150,
       ellipsis: { tooltip: true },
-      render: row => `${row.motherName || '—'}（${rankName(row.motherRankAtBirth)}）`
+      render: row => {
+        const name = row.motherName || '—'
+        // E（2026-12-26）：已故归档骨架不保留母亲位阶（不显示成「凡女」）
+        return row.motherRankAtBirth === undefined
+          ? name
+          : `${name}（${rankName(row.motherRankAtBirth)}）`
+      }
     }
   ]
 }

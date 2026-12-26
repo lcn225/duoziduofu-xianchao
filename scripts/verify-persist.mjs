@@ -21,6 +21,8 @@ import {
   decryptData,
   encryptText,
   decryptText,
+  encryptCipher,
+  cipherToSaveText,
   validateData
 } from '../src/plugins/crypto.js'
 import { SAVE_INTERVAL_MS, createSaveScheduler } from '../src/plugins/saveThrottle.js'
@@ -102,6 +104,29 @@ const cipher2 = await encryptText(JSON.stringify(sample))
 check('同一份明文两次加密结果不同（IV 随机）', cipher === cipher2, false)
 check('第二份也解得回原文', (await decryptText(cipher2)) === JSON.stringify(sample), true)
 check('对象往返（encryptData / decryptData）', JSON.stringify(await decryptData(cipher)), JSON.stringify(sample))
+
+// ---------- 存储层二进制（2026-12-26 P0·D）：库里存 Uint8Array，导出仍回 vux2: 文本 ----------
+const binCipher = await encryptCipher(JSON.stringify(sample))
+check('二进制密文：是 Uint8Array', binCipher instanceof Uint8Array, true)
+check('二进制密文：解密回原文', await decryptText(binCipher), JSON.stringify(sample))
+check('二进制密文：对象往返（decryptData）', JSON.stringify(await decryptData(binCipher)), JSON.stringify(sample))
+const binCipher2 = await encryptCipher(JSON.stringify(sample))
+check('二进制密文：两次加密不同（IV 随机）', Buffer.from(binCipher).equals(Buffer.from(binCipher2)), false)
+check(
+  '二进制密文：ArrayBuffer 也解得开',
+  JSON.stringify(
+    await decryptData(binCipher.buffer.slice(binCipher.byteOffset, binCipher.byteOffset + binCipher.byteLength))
+  ),
+  JSON.stringify(sample)
+)
+const binText = cipherToSaveText(binCipher)
+check('二进制密文→导出文本带 vux2: 前缀', binText.startsWith(SAVE_FORMAT_V2), true)
+check('二进制密文→导出文本可再解', JSON.stringify(await decryptData(binText)), JSON.stringify(sample))
+check('导出文本：老文本原样返回', cipherToSaveText(cipher), cipher)
+check('导出文本：null → null', cipherToSaveText(null), null)
+check('二进制密文：被截断 → null', await decryptText(binCipher.slice(0, 8)), null)
+check('二进制密文：空数组 → null', await decryptText(new Uint8Array(0)), null)
+check('二进制密文体积：比 vux2 文本小约 1/4 以上', binCipher.length < cipher.length * 0.8, true)
 
 // 跨分块的 base64（B64_CHUNK = 32KB）：200KB 中文，验证不从中间断掉
 const big = { blob: '灵'.repeat(100000) }
@@ -642,9 +667,21 @@ check(
 check('静态：persistSnapshot 不再在主线程加密（encryptData 已移除）', /encryptData/.test(persistenceSource), false)
 const saveWorkerSource = readFileSync(new URL('../src/plugins/saveWorker.js', import.meta.url), 'utf8')
 check(
-  '静态：Worker 复用 encryptText 加密（不另抄口令）',
-  /import \{ encryptText \} from '\.\/crypto'/.test(saveWorkerSource) &&
-    /await encryptText\(json\)/.test(saveWorkerSource),
+  '静态：Worker 复用 encryptCipher 加密（不另抄口令）',
+  /import \{ encryptCipher \} from '\.\/crypto'/.test(saveWorkerSource) &&
+    /await encryptCipher\(json\)/.test(saveWorkerSource),
+  true
+)
+check('静态：Worker 写库的是二进制密文（不再转 base64）', /bytesToBase64/.test(saveWorkerSource), false)
+check(
+  '静态：主线程兜底用 encryptCipher 写二进制密文',
+  /const encryptedData = await encryptCipher\(json\)/.test(persistenceSource) &&
+    /GameDB\.setData\('playerData', encryptedData\)/.test(persistenceSource),
+  true
+)
+check(
+  '静态：导出存档把库内密文转回 vux2 文本',
+  /cipherToSaveText\(data\)/.test(persistenceSource),
   true
 )
 check(

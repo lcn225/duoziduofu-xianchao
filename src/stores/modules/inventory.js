@@ -57,7 +57,8 @@ import {
   adoptLegacyCraftedItems,
   fragmentsNeededOf,
   recipeFragmentChestTierOf,
-  recipeFragmentNameOf
+  recipeFragmentNameOf,
+  refreshConsumableNames
 } from '../../plugins/arts.js'
 import { emptyOffspringEquipment } from '../../plugins/offspringEquipment.js'
 import { planAutoEquip } from '../../plugins/autoEquip.js'
@@ -483,6 +484,19 @@ export const actions = {
     this.items = items.list
     this.herbs = herbs.list
     this.stackVersion = STACK_VERSION
+    return true
+  },
+
+  /**
+   * 2026-12-26（快办批-2）：老档消耗品堆的丹名快照刷新。
+   *
+   * 聚气丹 → 回气丹、凝神丹 → 清心丹：堆的 `name` 是出货时抄的配方名，老档不刷新会
+   * 一直显示旧名。按 `baseId` 对回配方表只改 `name`，幂等（无变更返回 false ⇒ 不落盘）。
+   */
+  migrateConsumableNames() {
+    const res = refreshConsumableNames(this.items)
+    if (!res.changed) return false
+    this.items = res.list
     return true
   },
 

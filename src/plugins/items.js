@@ -89,6 +89,77 @@ export const baseSnapshot = item => {
   }
 }
 
+/**
+ * B②（2026-12-26）：子嗣本命在存档里只存**底材 id 字符串**（`child.fates = ['x_...', ...]`）。
+ *
+ * 老档里的完整快照对象继续可读：字段与当前底材一致 → 解析 / 落档都归并成 id；
+ * 对不上（老底材后来改过名或调过阶，例如真档里的 `x_lingshou_0032`）→ 原样保留对象，
+ * 展示 / 战力继续用旧快照，不悄悄改玩法数值。`tags` 不落盘，读取时由 `baseSnapshot` 现算。
+ */
+const FATE_SNAPSHOT_FIELDS = [
+  'id',
+  'baseId',
+  'name',
+  'category',
+  'type',
+  'series',
+  'tier',
+  'fateElement',
+  'description',
+  'kind'
+]
+
+/** 老本命对象是否与当前底材快照逐字段一致（`tags` 除外，读取时现算） */
+const sameFateSnapshotOf = (legacy, fresh) => {
+  if (!legacy || !fresh) return false
+  for (const key of FATE_SNAPSHOT_FIELDS) {
+    if (legacy[key] !== fresh[key]) return false
+  }
+  return true
+}
+
+/** 本命引用 → 底材 id（字符串 / 老对象都吃；无效返回 null） */
+export const fateIdOf = ref => {
+  if (!ref) return null
+  if (typeof ref === 'string') return ref
+  if (typeof ref !== 'object') return null
+  return ref.id || ref.baseId || null
+}
+
+/**
+ * 本命引用 → 底材快照（展示 / 战力 / 词条判定统一入口）。
+ * 字符串走物品池现算；老对象与当前底材一致也走现算，对不上的老快照原样兜底。
+ */
+export const fateDefOf = ref => {
+  if (!ref) return null
+  if (typeof ref === 'string') {
+    const base = itemById(ref)
+    return base ? baseSnapshot(base) : null
+  }
+  if (typeof ref !== 'object') return null
+  const id = fateIdOf(ref)
+  const base = id ? itemById(id) : null
+  if (!base) return ref
+  const fresh = baseSnapshot(base)
+  return sameFateSnapshotOf(ref, fresh) ? fresh : ref
+}
+
+/** 落档前把一条本命引用压成 id 字符串；对不上当前底材的老快照原样保留对象 */
+export const fateRefOf = ref => {
+  if (!ref) return null
+  if (typeof ref === 'string') return ref
+  if (typeof ref !== 'object') return null
+  const id = fateIdOf(ref)
+  const base = id ? itemById(id) : null
+  if (!base) return ref
+  const fresh = baseSnapshot(base)
+  return sameFateSnapshotOf(ref, fresh) ? id : ref
+}
+
+/** 批量落档（无效项丢弃；返回 `(string | 老对象)[]`） */
+export const fateRefsOf = list =>
+  Array.isArray(list) ? list.map(fateRefOf).filter(Boolean) : []
+
 /** 同参判定用的 key（同 category 内 series 唯一） */
 export const seriesKeyOf = item => `${item?.category || ''}:${item?.series || ''}`
 
