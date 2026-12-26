@@ -51,34 +51,74 @@ const equipSlotKeyOf = item => {
   if (EQUIP_SLOT_KEYS.includes(item?.type)) return item.type
   return item?.type ? equipSlotOfType(item.type) : ''
 }
-const artifactsOf = player => {
-  const out = []
-  for (const entry of arr(player?.items)) {
-    if (entry?.category !== '灵器') continue
-    const count = unitsOf(entry)
-    for (let i = 0; i < count; i += 1) out.push(entry)
+// ⚠ 2026-12-26 紧急修（0.12.1 线上卡顿）：原先 `artifactsOf` 把背包里每摞按 `count`
+//   逐件展开成数组再 filter/reduce —— 真档灵器合计 **898,923 件**（9,161 条里多摞高 count），
+//   每次检查要铺 90 万项，且 9 条装备成就各铺一遍；日钩子（金丹 0.57 秒一游戏天）跑
+//   `checkAchievementsNow` ⇒ 单次 ~350ms、天天卡死。现在**不展开**：按条目直接 visit
+//   （带 `units` 供「件数」类用；「部位 / 强化上限」类与件数无关，每条看一次即可）。
+const scanArtifactsOf = player => {
+  const acc = {
+    count: 0,
+    extremeCount: 0,
+    slots: new Set(),
+    extremeSlots: new Set(),
+    maxEnhance: 0,
+    enhanceBySlot: new Map()
   }
-  for (const item of Object.values(player?.equippedArtifacts || {})) {
-    if (item) out.push(item)
-  }
-  for (const child of arr(player?.offspring?.list)) {
-    for (const item of Object.values(child?.equipment || {})) {
-      if (item && item.category === '灵器') out.push(item)
+  const visit = (item, units) => {
+    acc.count += units
+    if (item.quality === '极') acc.extremeCount += units
+    const slot = equipSlotKeyOf(item)
+    if (slot) {
+      acc.slots.add(slot)
+      if (item.quality === '极') acc.extremeSlots.add(slot)
+    }
+    const level = num(item.enhanceLevel)
+    if (level > acc.maxEnhance) acc.maxEnhance = level
+    if (slot && level > 0) {
+      const prev = acc.enhanceBySlot.get(slot) || 0
+      if (level > prev) acc.enhanceBySlot.set(slot, level)
     }
   }
-  return out
+  for (const entry of arr(player?.items)) {
+    if (entry?.category === '灵器') visit(entry, unitsOf(entry))
+  }
+  for (const item of Object.values(player?.equippedArtifacts || {})) {
+    if (item) visit(item, 1)
+  }
+  for (const child of arr(player?.offspring?.list)) {
+    const equipment = child?.equipment
+    if (!equipment) continue
+    for (const item of Object.values(equipment)) {
+      if (item && item.category === '灵器') visit(item, 1)
+    }
+  }
+  return acc
 }
-const artifactCountOf = player => artifactsOf(player).length
-const extremeArtifactsOf = player => artifactsOf(player).filter(item => item.quality === '极')
-const maxEnhanceLevelOf = player =>
-  artifactsOf(player).reduce((max, item) => Math.max(max, num(item.enhanceLevel)), 0)
-const enhancedSlotCountOf = (level, player) =>
-  new Set(
-    artifactsOf(player)
-      .filter(item => num(item.enhanceLevel) >= level)
-      .map(equipSlotKeyOf)
-      .filter(Boolean)
-  ).size
+
+/** 一次 `checkAchievements` 调用内的装备扫描缓存（WeakMap 只在这次调用期间存在，不留脏缓存） */
+let artifactScanMemo = null
+const artifactScanOf = player => {
+  if (!artifactScanMemo) return scanArtifactsOf(player)
+  let acc = artifactScanMemo.get(player)
+  if (!acc) {
+    acc = scanArtifactsOf(player)
+    artifactScanMemo.set(player, acc)
+  }
+  return acc
+}
+const artifactCountOf = player => artifactScanOf(player).count
+const extremeArtifactCountOf = player => artifactScanOf(player).extremeCount
+const artifactSlotCountOf = player => artifactScanOf(player).slots.size
+const extremeArtifactSlotCountOf = player => artifactScanOf(player).extremeSlots.size
+const maxEnhanceLevelOf = player => artifactScanOf(player).maxEnhance
+const enhancedSlotCountOf = (level, player) => {
+  let n = 0
+  for (const slotMax of artifactScanOf(player).enhanceBySlot.values()) {
+    if (slotMax >= level) n += 1
+  }
+  return n
+}
 
 // ---------- 百艺（炼丹 / 制符 / 炼阵 / 炼器共用一套口径） ----------
 // `arts.crafted[art]` = 累计**完成批数**（一批 = 丹药 5 / 符箓 10 / 阵法 1 / 灵器 1）；
@@ -194,7 +234,7 @@ const RAW_ACHIEVEMENTS = {
       name: '装备大师',
       description: '拥有一件极成色灵器',
       target: 1,
-      current: player => extremeArtifactsOf(player).length
+      current: extremeArtifactCountOf
     },
     { id: 'equipment_4', name: '炼器宗师', description: '将任意灵器强化到 +10', target: 10, current: maxEnhanceLevelOf },
     {
@@ -202,8 +242,7 @@ const RAW_ACHIEVEMENTS = {
       name: '装备之王',
       description: '集齐五个部位的极成色灵器',
       target: 5,
-      current: player =>
-        new Set(extremeArtifactsOf(player).map(equipSlotKeyOf).filter(Boolean)).size
+      current: extremeArtifactSlotCountOf
     },
     { id: 'equipment_6', name: '炼器新秀', description: '初次强化灵器', target: 1, current: maxEnhanceLevelOf },
     {
@@ -211,14 +250,14 @@ const RAW_ACHIEVEMENTS = {
       name: '装备鉴赏家',
       description: '集齐五个部位的灵器',
       target: 5,
-      current: player => new Set(artifactsOf(player).map(equipSlotKeyOf).filter(Boolean)).size
+      current: artifactSlotCountOf
     },
     {
       id: 'equipment_8',
       name: '神装收集者',
       description: '拥有 5 件极成色灵器',
       target: 5,
-      current: player => extremeArtifactsOf(player).length
+      current: extremeArtifactCountOf
     },
     { id: 'equipment_9', name: '强化大师', description: '将一件灵器强化到 +15', target: 15, current: maxEnhanceLevelOf },
     {
@@ -488,14 +527,21 @@ export const checkAchievements = player => {
   if (!Array.isArray(player.completedAchievements)) player.completedAchievements = []
   const done = new Set(player.completedAchievements)
   const newly = []
-  for (const list of Object.values(achievements)) {
-    for (const achievement of list) {
-      if (achievement.deprecated || done.has(achievement.id)) continue
-      if (!achievement.condition(player)) continue
-      player.completedAchievements.push(achievement.id)
-      done.add(achievement.id)
-      newly.push(achievement)
+  // 一次检查内共享同一次装备扫描（装备类成就共用 `artifactScanOf`）；调用结束即弃，不跨调用缓存
+  const prevScanMemo = artifactScanMemo
+  artifactScanMemo = new WeakMap()
+  try {
+    for (const list of Object.values(achievements)) {
+      for (const achievement of list) {
+        if (achievement.deprecated || done.has(achievement.id)) continue
+        if (!achievement.condition(player)) continue
+        player.completedAchievements.push(achievement.id)
+        done.add(achievement.id)
+        newly.push(achievement)
+      }
     }
+  } finally {
+    artifactScanMemo = prevScanMemo
   }
   return newly
 }

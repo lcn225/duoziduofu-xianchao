@@ -11,10 +11,11 @@
 // ⚠ 老档没有 `bath` 字段：靠 `persistence.deepMerge` 按默认值补齐，
 //   **不写 migrate、不动 `SAVE_VERSION`**。
 
-import { addUnits, nextInstanceIdOf, planFromUnits, takeUnits } from '../../plugins/stacks.js'
+import { addUnits, countUnits, planFromUnits, takeUnits, unitsOf } from '../../plugins/stacks.js'
 import {
   BATH_ELEMENTS,
   BATH_POOL_UNLOCK_MANOR_LEVEL,
+  addBathPoolStock,
   bathParamsOf,
   bathPoolCapMultiplierOf,
   bathPoolLevelOf,
@@ -109,18 +110,20 @@ export const getters = {
     const level = this.bathPoolLevel
     const pool = normalizeBathPool(this.bath?.pool)
     const params = this.bathParams
+    // 池内存量自 2026-12-26 起是「一摞一条」，展示 / 上限 / 诊断一律按件数（unitsOf）
+    const stockCount = countUnits(pool.stock)
     return {
       level,
       built: level > 0,
       unlocked: this.bathPoolUnlocked,
-      stockCount: pool.stock.length,
+      stockCount,
       stockLimit: bathPoolStockLimitOf(level),
       capMultiplier: bathPoolCapMultiplierOf(level),
       convertedTotal: pool.convertedTotal,
       /** 每小时恒定 1 件（§9.2） */
       perHour: 1,
       /** 转完现货需要多久（游戏小时）；用于文案提示 */
-      hoursToConvert: pool.stock.length,
+      hoursToConvert: stockCount,
       medicine: this.bathMedicine,
       medicinePct: this.bathMedicinePct,
       cap: params.cap,
@@ -237,7 +240,7 @@ export const actions = {
     if (!this.bathPoolBuilt) return { ok: false, message: '药浴池还没建' }
     const pool = normalizeBathPool(this.bath?.pool)
     const limit = bathPoolStockLimitOf(this.bathPoolLevel)
-    if (pool.stock.length >= limit) return { ok: false, message: '池子已经装满' }
+    if (countUnits(pool.stock) >= limit) return { ok: false, message: '池子已经装满' }
     const picks = planPoolFill({
       items: this.items || [],
       stock: pool.stock,
@@ -253,20 +256,12 @@ export const actions = {
     // P57：一条现在可能是整摞，`picks` 是「一件一个」的清单 —— 按 id 汇总扣数量
     this.items = takeUnits(this.items, planFromUnits(picks))
     // `location:'estate'` = 不占背包容量；取出时再改回 'inventory'。
-    // 池子库存仍是「一件一条」（`count: 1`），转换/取出逻辑不变。
-    // ⚠ **每件必须发一个新的唯一 `id`**（2026-11-30 修）：`picks` 里同一摞的每一件
-    //   都是同一个对象、共用同一个 `id`；直接铺成 N 条会让池内出现 N 条同 id 的条目。
-    //   转换层虽然已改成按对象引用删，但「一件一条」的 id 唯一是池子的原始契约，
-    //   留着重复 id 迟早再坑一次（2026-11-30 真档：一摞 500 件投进去、转 6 件就整摞消失）。
-    const moved = picks.map(item => ({
-      ...item,
-      id: nextInstanceIdOf(item),
-      count: 1,
-      location: 'estate'
-    }))
-    this.bath = { ...this.bath, pool: { ...pool, stock: [...pool.stock, ...moved] } }
+    // 2026-12-26 存档瘦身 A：池内存量改**堆叠**（一摞带 `count`），由 `addBathPoolStock`
+    // 按堆叠键并进原有堆（命中累加 count，新堆才发新 id）；不再「一件一条」铺 9 千条。
+    const { stock } = addBathPoolStock(pool.stock, picks)
+    this.bath = { ...this.bath, pool: { ...pool, stock } }
     this.saveData()
-    return { ok: true, count: moved.length }
+    return { ok: true, count: picks.length }
   },
 
   /**
@@ -275,12 +270,14 @@ export const actions = {
   emptyBathPool() {
     const pool = normalizeBathPool(this.bath?.pool)
     if (!pool.stock.length) return { ok: false, message: '池子里没有材料' }
-    const back = pool.stock.map(item => ({ ...item, count: 1, location: 'inventory' }))
+    // 一摞一条后按 `unitsOf` 整摞退回；`addUnits` 会自动并进背包原有堆
+    const back = pool.stock.map(item => ({ ...item, location: 'inventory' }))
     // 退回时要合并回原摞，不能一件一条 append（那等于又把碎片塞回去）
-    this.items = back.reduce((list, item) => addUnits(list, item), this.items || [])
+    this.items = back.reduce((list, item) => addUnits(list, item, unitsOf(item)), this.items || [])
+    const count = countUnits(pool.stock)
     this.bath = { ...this.bath, pool: { ...pool, stock: [] } }
     this.saveData()
-    return { ok: true, count: back.length }
+    return { ok: true, count }
   },
 
   /**

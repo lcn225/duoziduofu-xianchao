@@ -14,7 +14,7 @@
 //   按 tick 结算会一轮吸 4 次，日修为直接翻四倍。
 
 import { itemById, qualityOfBaseOf } from './items.js'
-import { unitsOf } from './stacks.js'
+import { countUnits, isStackable, nextInstanceIdOf, stackKeyOf, unitsOf } from './stacks.js'
 
 /** 五系药力（顺序即 UI 展示顺序，与 `FATE_ELEMENTS` 前五项一致） */
 export const BATH_ELEMENTS = ['metal', 'wood', 'water', 'fire', 'earth']
@@ -435,16 +435,80 @@ export const createBathPoolState = () => ({
  * 读档归一化。
  * ⚠ 老档没有 `bath.pool`：靠 `persistence.deepMerge` 补默认值，这里只处理脏数据。
  *   数组是**整体替换**（`deepMerge` 不按元素合并），所以 stock 必须自己兜成数组。
+ *
+ * 2026-12-26 池内存量改**堆叠**（存档瘦身 A）：老档 / 旧格式是「一件一条」，
+ * 这里按 `stackKeyOf` 合并成「一摞带 `count`」，同键取第一条的 `id` /
+ * 全部 `count` 相加（位置取首次出现处，保持顺序）。非可堆叠脏条目原样保留。
+ * 只改存储形态、不改件数与产气口径 —— 转换 / 投入 / 取出 / 诊断都按 `unitsOf` 计件。
  */
 export const normalizeBathPool = raw => {
   const base = createBathPoolState()
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base
-  const stock = Array.isArray(raw.stock) ? raw.stock.filter(item => item && item.id) : []
+  const src = Array.isArray(raw.stock) ? raw.stock.filter(item => item && item.id) : []
+  const stock = []
+  const indexByKey = new Map()
+  for (const item of src) {
+    if (!isStackable(item)) {
+      stock.push(item)
+      continue
+    }
+    const key = stackKeyOf(item)
+    const at = indexByKey.get(key)
+    if (at === undefined) {
+      indexByKey.set(key, stock.length)
+      stock.push({ ...item, count: unitsOf(item) })
+    } else {
+      stock[at] = { ...stock[at], count: unitsOf(stock[at]) + unitsOf(item) }
+    }
+  }
   return {
     stock,
     lastConvertSeconds: Math.max(num(raw.lastConvertSeconds), 0),
     convertedTotal: Math.max(num(raw.convertedTotal), 0)
   }
+}
+
+/**
+ * 把「一件一条」的 picks（`planPoolFill` 的清单）按堆叠键并进池内存量。
+ *
+ * —— 2026-12-26 存档瘦身 A：池内不再「一件一条」。真档 9,228 条只对应 5 种灵材
+ *   （4.12 MB），改成 5 摞带 `count` 后不到 2 KB；件数 / 消耗 / 产出一样。
+ * 命中原有堆 → 累加 `count`（保留原 `id`）；新堆 → 发新 `id`、`location:'estate'`。
+ * 返回新数组（不改入参）；`moved` = 并入的件数。
+ *
+ * @param {Array} stock 归一化后的池内存量（一摞一条）
+ * @param {Array} picks 一件一条的投入清单（count:1）
+ * @param {(item:object)=>string} [makeId] 新堆 id 生成器（测试可注入）
+ */
+export const addBathPoolStock = (stock = [], picks = [], makeId = nextInstanceIdOf) => {
+  const out = [...(stock || [])]
+  const indexByKey = new Map()
+  for (let i = 0; i < out.length; i += 1) {
+    const entry = out[i]
+    if (!isStackable(entry)) continue
+    const key = stackKeyOf(entry)
+    if (!indexByKey.has(key)) indexByKey.set(key, i)
+  }
+  let moved = 0
+  for (const item of picks || []) {
+    if (!item) continue
+    moved += unitsOf(item)
+    if (!isStackable(item)) {
+      for (let u = 0; u < unitsOf(item); u += 1) {
+        out.push({ ...item, id: makeId(item), count: 1, location: 'estate' })
+      }
+      continue
+    }
+    const key = stackKeyOf(item)
+    const at = indexByKey.get(key)
+    if (at === undefined) {
+      indexByKey.set(key, out.length)
+      out.push({ ...item, id: makeId(item), count: unitsOf(item), location: 'estate' })
+    } else {
+      out[at] = { ...out[at], count: unitsOf(out[at]) + unitsOf(item) }
+    }
+  }
+  return { stock: out, moved }
 }
 
 /** 池子里的材料能不能转（只看品类 + 五系 + 产气；装备 / 灵宠已经拦在投入那一步） */
@@ -476,12 +540,12 @@ export const convertBathPool = (pool, { nowSeconds = 0, medicine, params, maxed 
   const isCapped = el => num(med[el]) >= p.cap - BATH_EPS
   const converted = []
   /**
-   * ⚠ 按**对象引用**记「转走了哪几件」，不能按 `id`（2026-11-30 修）。
-   *   堆叠上线（P57）后同摞每件共用同一个 `id`，池子又是「一件一条」——
-   *   按 id 删会把同 id 的整摞都从存量里抹掉（真档：一摞 500 件只转 6 件就剩 0）。
-   *   `ordered` 里的元素就是 `src.stock` 里的同一批对象，引用相等可靠。
+   * ⚠ 2026-12-26 池内存量改**堆叠**（一摞带 `count`）后，按「每条实际转走几件」记账：
+   *   `used` 映射键是 `src.stock` 里的条目，构造新数组时只对用过的堆扣数量。
+   *   （旧实现按对象引用删整条 —— 那是「一件一条」时代的写法。）
    */
-  const taken = new Set()
+  const used = new Map()
+  let convertedCount = 0
   // P62 第二刀（2026-11-15）：五系已经全满 / 外功满级 ⇒ 这几十个小时就是空转
   //（口径「空转不攒」），**一件都不用看**，连排序都省掉。与旧实现逐件 `continue`
   // 的结果完全相同：函数结尾只推游标、加 `convertedTotal`，转换数必为 0。
@@ -490,24 +554,47 @@ export const convertBathPool = (pool, { nowSeconds = 0, medicine, params, maxed 
     // 排序只做一次：转换过程中某系只会「更满」，不会从满变不满，所以一次扫描就够
     const ordered = sortBathCandidates(src.stock.filter(isConvertible))
     const budget = hours * BATH_POOL_CONVERT_PER_HOUR
-    for (const item of ordered) {
-      if (converted.length >= budget) break
-      // 五系全满 ⇒ 剩下的逐件都会被 cap 挡掉，直接收尾（旧实现要扫完整池）
+    for (const entry of ordered) {
+      if (convertedCount >= budget) break
+      // 五系全满 ⇒ 剩下的逐件都会被 cap 挡掉，直接收尾
       if (capped.size >= BATH_ELEMENTS.length) break
-      const el = elementOf(item)
-      if (capped.has(el)) continue
-      med[el] += yieldOf(item)
-      taken.add(item)
-      converted.push(item)
-      if (isCapped(el)) capped.add(el)
+      const el = elementOf(entry)
+      if (!el || capped.has(el)) continue
+      const add = yieldOf(entry)
+      const want = Math.min(unitsOf(entry), budget - convertedCount)
+      let take = 0
+      while (take < want) {
+        if (capped.has(el)) break
+        med[el] += add
+        take += 1
+        converted.push({ ...entry, count: 1 })
+        if (isCapped(el)) capped.add(el)
+      }
+      if (take > 0) {
+        convertedCount += take
+        used.set(entry, take)
+      }
+    }
+  }
+
+  let stock = src.stock
+  if (used.size) {
+    stock = []
+    for (const entry of src.stock) {
+      const takenUnits = used.get(entry) || 0
+      if (!takenUnits) {
+        stock.push(entry)
+        continue
+      }
+      const left = unitsOf(entry) - takenUnits
+      if (left > 0) stock.push({ ...entry, count: left })
     }
   }
 
   return {
     pool: {
-      // 一件没转时（空转）原样带走，不复制整池数组。
-      // 删的是「转走的那些对象」本身 —— 同 id 的其余件必须留在池里（见 `taken` 注释）。
-      stock: taken.size ? src.stock.filter(item => !taken.has(item)) : src.stock,
+      // 一条没转时（空转）原样带走，不复制整池数组。
+      stock,
       // 游标**无条件**推到 now 所在的整小时点：空转的那几个小时不攒（见上面第 2 条）
       lastConvertSeconds: src.lastConvertSeconds + hours * SECONDS_PER_HOUR,
       convertedTotal: src.convertedTotal + converted.length
@@ -538,7 +625,8 @@ export const convertBathPool = (pool, { nowSeconds = 0, medicine, params, maxed 
  *
  * 与浴桶共用 `bathCandidates` 的漏斗（装备中 / 品种锁 / 同参 / 出战灵宠全部跳过）。
  *
- * @returns 一件一个的清单（池内存量就是这样存的）
+ * @returns 一件一个的清单（`picks` 仍是 `count:1` 副本，扣料走 `planFromUnits`；
+ *   入池后由 `addBathPoolStock` 按堆叠键并进存量 —— 2026-12-26 起池内存量是一摞一条）
  */
 export const planPoolFill = ({
   items = [],
@@ -547,17 +635,18 @@ export const planPoolFill = ({
   medicine = emptyMedicine(),
   opts = {}
 } = {}) => {
-  const room = Math.max(num(stockLimit) - (stock?.length || 0), 0)
+  const stocked = countUnits(stock)
+  const room = Math.max(num(stockLimit) - stocked, 0)
   if (!room) return []
   const params = opts.params || bathParamsOf(opts.bodyLevel, { capMultiplier: opts.capMultiplier })
   const cap = num(params.cap)
   const med = { ...emptyMedicine(), ...(medicine || {}) }
 
-  // 池子里五系各有多少件（存量均衡的起点）
+  // 池子里五系各有多少件（存量均衡的起点）—— 按 `unitsOf` 计件，堆叠后与旧口径等值
   const have = emptyMedicine()
   for (const entry of stock || []) {
     const el = elementOf(entry)
-    if (el) have[el] += 1
+    if (el) have[el] += unitsOf(entry)
   }
   // 每系一条队列：`bathCandidates` 已按「低阶 → 低成色 → 原序」排好，分队列后顺序不变
   const queues = {}
@@ -567,7 +656,7 @@ export const planPoolFill = ({
     if (el) queues[el].push({ item, left: unitsOf(item) })
   }
 
-  const total = num(stock?.length) + room
+  const total = stocked + room
   const target = total / BATH_ELEMENTS.length
   const deficitOf = el => target - have[el]
   const gapOf = el => cap - num(med[el])
@@ -615,7 +704,7 @@ export const medicinePctOf = (medicine, cap) => {
  * 供页内提示与补料路径使用，**不改任何结算口径、不登 R**。
  *
  * 背包计数走 `isBathEligible` 同一套防呆漏斗（品种锁 / 同参 / 出战灵宠 / 装备中全跳过），
- * 并按 `unitsOf` 计**件数**而非条目数；池内 `stock` 是「一件一条」，逐条计即可。
+ * 并按 `unitsOf` 计**件数**而非条目数；池内 `stock` 自 2026-12-26 起按 `unitsOf` 计件（一摞一条）。
  *
  * @param {object} opts `medicine / params / stock / items / ...bathExcludeOptions`
  * @returns {{ready:boolean, shortages:Array, poolStockByElement:object, bagByElement:object, summaryText:string}}
@@ -626,7 +715,7 @@ export const diagnoseBathShortageOf = (opts = {}) => {
   const poolStockByElement = emptyMedicine()
   for (const entry of opts.stock || []) {
     const el = elementOf(entry)
-    if (el) poolStockByElement[el] += 1
+    if (el) poolStockByElement[el] += unitsOf(entry)
   }
   const bagByElement = emptyMedicine()
   for (const item of opts.items || []) {

@@ -4,6 +4,16 @@
 
 ## [未发布]
 
+## [0.12.2] - 2026-12-26
+
+**大存档卡顿热修与药浴池瘦身**：修复 0.12.1 新接入的成就日检在大存档下按堆叠件数逐件展开造成的周期性卡顿（实测档单次 230~320ms → 6~16ms），并把药浴池存量由「一件一条」改为堆叠记录（实测档 9,228 条 → 5 摞，4.12MB → 0.002MB）。回滚等级：成就修复 R0、药浴池并摞 R2（旧版换算会把整摞当一件扣，不建议回退旧前端，优先前向热修）。
+
+### 变更
+- **药浴池存量改为堆叠记录**：池内材料按堆叠键（品种 / 成色 / 阶位，同参）合并为带 `count` 的摞，投入命中即并摞（`addBathPoolStock`），转换按件扣减 1 件 / 小时、扣光才删条目；容量上限、五系存量诊断、「一键投入 / 全部取出」均按件数（`unitsOf`）结算；`normalizeBathPool` 读档自动把老档「一件一条」并摞（保留首条 id、count 累加）。件数、每小时转换速度与药力产出均不变，无迁移脚本。
+
+### 修复
+- **成就检查周期性卡顿**：成就检查此前把背包灵器按 `count` 逐件展开（实测档 9,161 条灵器 → 898,923 件），装备类成就在同一轮里各自重复展开；现改为单次扫描汇总（件数 / 极成色 / 五部位 / 最高强化 / 各部位最高强化，`scanArtifactsOf`），同一轮检查内共用，判定与解锁结果不变。
+
 ## [0.12.1] - 2026-12-26
 
 ### 新增
@@ -150,6 +160,7 @@
 - `verify:quiet` 4,514 / 4,514 通过，`check:docs` 60 份文档无残留、无坏链接。
 - 无头 Chrome 玩法全链路 150 / 150、十二路由冒烟通过；数值审计 13 条命令 + 3 项人工确认全过。
 
+[0.12.2]: https://github.com/lcn225/duoziduofu-xianchao/releases/tag/duoziduofu-v0.12.2
 [0.12.1]: https://github.com/lcn225/duoziduofu-xianchao/releases/tag/duoziduofu-v0.12.1
 [0.12.0]: https://github.com/lcn225/duoziduofu-xianchao/releases/tag/duoziduofu-v0.12.0
 [0.11.1]: https://github.com/lcn225/duoziduofu-xianchao/releases/tag/duoziduofu-v0.11.1

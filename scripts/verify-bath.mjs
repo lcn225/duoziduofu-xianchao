@@ -31,6 +31,7 @@ import {
   QUALITY_COEF,
   TIER_BASE_YIELD,
   absorbOnce,
+  addBathPoolStock,
   bathCandidates,
   bathLogText,
   bathParamsOf,
@@ -53,6 +54,7 @@ import {
   yieldOf
 } from '../src/plugins/bath.js'
 import { ITEM_POOL } from '../src/plugins/items.js'
+import { countUnits } from '../src/plugins/stacks.js'
 import { actions as bathActions, getters as bathGetters } from '../src/stores/modules/bath.js'
 import { actions as coreActions } from '../src/stores/modules/core.js'
 
@@ -407,6 +409,29 @@ check('缺 id 的脏条目 → 扔掉', normalizeBathPool({ stock: [{ name: 'x' 
 check('负数游标 → 夹到 0', normalizeBathPool({ lastConvertSeconds: -5 }).lastConvertSeconds, 0)
 check('累计转换保留', normalizeBathPool({ convertedTotal: 42 }).convertedTotal, 42)
 
+// ---- 2026-12-26 存档瘦身 A：池内存量堆叠（一件一条 → 一摞带 count） ----
+const legacyWood = byTier(1, '中', '灵材', 'wood')
+const legacyStock = [
+  { ...legacyWood, id: 'lg_1', count: 1, location: 'estate' },
+  { ...legacyWood, id: 'lg_2', count: 1, location: 'estate' },
+  { ...legacyWood, id: 'lg_3', count: 1, location: 'estate' }
+]
+const normLegacy = normalizeBathPool({ stock: legacyStock, lastConvertSeconds: 0, convertedTotal: 0 })
+check('老档一件一条 → 并成 1 摞', normLegacy.stock.length, 1)
+check('老档并摞后件数不变（3 件）', countUnits(normLegacy.stock), 3)
+check('并摞保留第一条 id（身份不重发）', normLegacy.stock[0].id, 'lg_1')
+check('并摞不改入参（纯函数）', legacyStock.length, 3)
+const mergedAdd = addBathPoolStock(
+  normLegacy.stock,
+  [{ ...legacyWood, id: 'pick_same', count: 1, location: 'inventory' }, byTier(2, '中', '灵材', 'wood')],
+  item => `new_${item.baseId}`
+)
+check('投入并入已有堆：不新开条目', mergedAdd.stock.length, 2)
+check('投入并入已有堆：count 累加 3+1', mergedAdd.stock[0].count, 4)
+check('投入并入已有堆：保留池内原 id', mergedAdd.stock[0].id, 'lg_1')
+check('新堆发新 id + location=estate', `${mergedAdd.stock[1].id}/${mergedAdd.stock[1].location}`, 'new_' + mergedAdd.stock[1].baseId + '/estate')
+check('投入件数返回', mergedAdd.moved, 2)
+
 // ---- 转换：1 件/小时 ----
 const poolStock = () => [byTier(1, '中'), byTier(1, '中')]
 const conv0 = convertBathPool(
@@ -503,8 +528,20 @@ const convSharedId = convertBathPool(
   { nowSeconds: 3600 * 6, medicine: emptyMedicine(), params: bathParamsOf(20, { capMultiplier: 2 }) }
 )
 check('同 id 摞：6 小时只转 6 件', convSharedId.converted.length, 6)
-check('同 id 摞：池内剩 494 件（不再整摞消失）', convSharedId.pool.stock.length, 494)
+check('同 id 摞：池内剩 494 件（并成 1 摞后 count=494）', countUnits(convSharedId.pool.stock), 494)
+check('同 id 摞：并成 1 摞而非 494 条', convSharedId.pool.stock.length, 1)
 check('同 id 摞：药力只按转走的 6 件加（72）', convSharedId.medicine.wood, 72)
+
+// 堆叠存量转换：每小时从摞里扣 1 件，扣光才删条目
+const stackConvStock = [{ ...byTier(1, '中'), id: 'st_wood', count: 5, location: 'estate' }]
+const stackConv = convertBathPool(
+  { stock: stackConvStock, lastConvertSeconds: 0, convertedTotal: 0 },
+  { nowSeconds: 7200, medicine: emptyMedicine(), params: p1 }
+)
+check('堆叠转换：2 小时转 2 件', stackConv.converted.length, 2)
+check('堆叠转换：摞内剩 3 件', stackConv.pool.stock[0].count, 3)
+check('堆叠转换：药力 +24', stackConv.medicine.wood, 24)
+check('堆叠转换：不改入参 count', stackConvStock[0].count, 5)
 
 // ---- 一键投入 ----
 const fillItems = [byTier(2, '中'), byTier(1, '极'), byTier(1, '下')]
@@ -512,6 +549,11 @@ const fillPlan = planPoolFill({ items: fillItems, stock: [], stockLimit: 100 })
 check('一键投入按优先级抓料', fillPlan.map(item => `${item.tier}:${item.quality}`), ['1:下', '1:极', '2:中'])
 check('存量已满 → 一件不抓', planPoolFill({ items: fillItems, stock: new Array(100).fill({ id: 'x' }), stockLimit: 100 }).length, 0)
 check('容量只剩 2 件 → 只抓 2 件', planPoolFill({ items: fillItems, stock: new Array(98).fill({ id: 'x' }), stockLimit: 100 }).length, 2)
+check(
+  '存量一摞 98 件 → 按件数只抓 2 件（不按条目数）',
+  planPoolFill({ items: fillItems, stock: [{ ...byTier(1, '中'), id: 'st98', count: 98 }], stockLimit: 100 }).length,
+  2
+)
 check(
   '品种锁 / 装备中 / 灵兽都不抓',
   planPoolFill({
@@ -592,19 +634,20 @@ const stackPlayer = makePlayer({
 })
 const stackFill = stackPlayer.fillBathPool()
 check('运行时：一摞 40 件全部投入', stackFill.count, 40)
-check('运行时：投入后池内 40 条', stackPlayer.bath.pool.stock.length, 40)
-check(
-  '运行时：池内每件 id 唯一（堆叠后不再共用 id）',
-  new Set(stackPlayer.bath.pool.stock.map(item => item.id)).size,
-  40
-)
+check('运行时：投入后池内堆成 1 摞（不再 40 条）', stackPlayer.bath.pool.stock.length, 1)
+check('运行时：池内那一摞 count=40', stackPlayer.bath.pool.stock[0].count, 40)
+check('运行时：池内堆 id 唯一（1 条）', new Set(stackPlayer.bath.pool.stock.map(item => item.id)).size, 1)
 stackPlayer.settleBathPool(3600 * 2)
-check('运行时：转 2 件只少 2 件', stackPlayer.bath.pool.stock.length, 38)
+check('运行时：转 2 件只少 2 件', countUnits(stackPlayer.bath.pool.stock), 38)
 check('运行时：药力只按 2 件加', stackPlayer.bath.medicine.wood, 24)
 const stackEmpty = stackPlayer.emptyBathPool()
 check('运行时：剩余 38 件全部取回', stackEmpty.count, 38)
 check('运行时：取回后合并回一摞', stackPlayer.items.length, 1)
 check('运行时：取回的件数守恒', stackPlayer.items[0].count, 38)
+check('运行时：堆叠后 bathPoolView 仍按件数展示', makePlayer({
+  estate: { buildings: { manor: 2, bathhouse: 1 } },
+  bath: { medicine: emptyMedicine(), pool: { stock: [{ ...byTier(1, '中'), id: 'view_st', count: 7, location: 'estate' }], lastConvertSeconds: 0, convertedTotal: 0 } }
+}).bathPoolView.stockCount, 7)
 
 const noPool = makePlayer({ items: fiveOfAKind() })
 check('运行时：没建池 settleBathPool 返回 null', noPool.settleBathPool(3600 * 10), null)
